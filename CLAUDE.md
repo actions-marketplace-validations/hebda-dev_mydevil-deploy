@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+Unofficial GitHub Action (and a `mydevil-deploy` CLI) that deploys to MyDevil.net via rsync over SSH.
+It handles users' SSH private keys, so security beats convenience in every trade-off.
+
+## Commands
+
+```bash
+npm test                                    # unit + local end-to-end (real rsync, fake local "ssh", no network)
+node --test test/lib.test.js                # a single test file
+node scripts/build-docs.js --out /tmp/site  # docs site build; needs GITHUB_TOKEN (GitHub Markdown API)
+```
+
+Integration tests (`.github/workflows/integration.yml`) run only in CI. Don't try to reproduce them locally.
+
+## Hard rules
+
+- **Zero npm dependencies.** Node.js built-ins only, no `package-lock.json`. CI fails otherwise.
+  `src/lib.js` replaces `@actions/core`.
+- **No build step.** `action.yml` runs `src/main.js` (with `src/post.js` as the post step) directly on `node24`.
+  Code must run on Node 24. CI tests on Node 26.
+- **ESM** (`"type": "module"`).
+- **Pin GitHub Actions to a full commit SHA** with a `# vX.Y.Z` comment, never to a tag.
+  `test/readme-pins.test.js` checks that the SHAs in the READMEs and `docs/` examples match the workflows.
+- **Never let secrets reach logs.** Mask generated keys line by line (`::add-mask::`) before use. Never echo
+  user-controlled text that could be read as a workflow command (`::…::`). Clean up temporary keys,
+  including on cancellation.
+- **Remote commands run on FreeBSD 14 (bash login shell, OpenSSH 9.9).** Use POSIX `sh` and BSD-compatible
+  tool flags. The default `node` there is old, so pin versions by absolute path.
+  The verified server facts are in `design/mydevil-server-tests.md` of the private repository
+  `hebda-dev/mydevil-deploy-docs` (checked out next to this one, in `../mydevil-deploy-docs`).
+
+## Documentation
+
+- Bilingual: `README.md` ↔ `README.pl.md`, `docs/*.md` ↔ `docs/pl/*.md`. A change to one language needs
+  the same change in the other, in the same commit. Polish docs are natural Polish, not word-for-word.
+- Every page must be listed in `docs/site.json`, with the same list for both languages.
+- `test/docs.test.js` checks relative links and anchors. Run `npm test` after doc edits.
+- Docs are user-facing and published at https://mydevil-deploy.hebda.dev (see `docs/docs-site.md`).
+- Design drafts (server agent, forced-command guard) live only in the private `hebda-dev/mydevil-deploy-docs`.
+  Never copy them back here, and never describe anything they plan as existing behavior.
+
+## Privacy
+
+This repository is public. Never commit the maintainer's MyDevil login, server number (`sX`), real domains
+(use `example.com`), uid or any server output that has not been anonymized.
+
+## Working agreements
+
+- Don't connect to a real MyDevil server or run `verify-server.sh` (in the private docs repository) without
+  asking first. It changes the account with `--cron-test`, `--ssh-test` or `--web-test`. Prepare the command
+  for the user instead.
+- New behavior needs tests. Prefer the local e2e harness in `test/e2e.test.js` / `test/cli.test.js`,
+  which uses real rsync with a substituted ssh, over mocks.
+- Keep `action.yml` inputs, `docs/inputs.md` and `docs/pl/inputs.md` in sync. Do the same for CLI options
+  and `docs/cli.md` / `docs/pl/cli.md`.

@@ -1,0 +1,215 @@
+# Integration tests: runs the action itself (uses: ./) on a real GitHub runner against a throwaway
+# OpenSSH server on 127.0.0.1, then a second job downloads the first job's log and annotations
+# through the API and checks that nothing secret leaked and no injected workflow command ran.
+# No secrets are used, so this is safe to run for pull requests from forks.
+name: integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Same pattern as the README examples: the site is built in a job without the key and handed over
+  # as an artifact, so no build code ever runs next to the deploy key.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build test site
+        run: |
+          set -euo pipefail
+          mkdir -p it-site/sub it-site/.git
+          echo release-1 > it-site/index.html
+          echo a > it-site/sub/a.txt
+          echo '[core]' > it-site/.git/config
+          # A file name that is a workflow command: it must reach the log only as plain text.
+          touch 'it-site/::warning title=IT_INJECTED_7f3a::file-name'
+          # tar keeps permissions, hidden files and names an artifact cannot store (":" here).
+          tar -cf "$RUNNER_TEMP/site.tar" -C it-site .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: it-site
+          path: ${{ runner.temp }}/site.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  integration:
+    name: integration
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      key_hashes: ${{ steps.server.outputs.key_hashes }}
+    steps:
+      # Pin actions to a full commit SHA (not a tag) — tags can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start throwaway SSH server
+        id: server
+        run: test/integration/start-sshd.sh
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: it-site
+          path: ${{ runner.temp }}
+
+      - name: Unpack test site and prepare server state
+        run: |
+          set -euo pipefail
+          mkdir it-site
+          tar -xf "$RUNNER_TEMP/site.tar" -C it-site --no-same-owner
+          test -f 'it-site/::warning title=IT_INJECTED_7f3a::file-name'
+          test -f it-site/.git/config
+          site="$HOME/domains/it.example.test/public_html"
+          mkdir -p "$site"
+          echo stale > "$site/stale.txt"
+
+      # 1. Default mode -------------------------------------------------------------------------
+      - name: Deploy (default mode)
+        uses: ./
+        with:
+          host: 127.0.0.1
+          port: ${{ steps.server.outputs.port }}
+          username: ${{ steps.server.outputs.user }}
+          ssh_private_key: ${{ steps.server.outputs.private_key }}
+          known_hosts: ${{ steps.server.outputs.known_hosts }}
+          source: it-site
+          target: domains/it.example.test/public_html
+          delete: true
+          # Overrides the default excludes: .git must still never be uploaded.
+          exclude: .github/
+          # Simulates a compromised server printing a workflow command, plus a canary for verify-logs.
+          post_deploy_command: printf '::%s title=IT_INJECTED_7f3a::remote-output\n' warning; echo IT_CANARY_REMOTE_OK
+          restart_domain: it.example.test
+
+      - name: Verify default-mode deployment
+        run: |
+          set -euo pipefail
+          site="$HOME/domains/it.example.test/public_html"
+          grep -qx release-1 "$site/index.html"
+          test -f "$site/sub/a.txt"
+          test ! -e "$site/.git"
+          test ! -e "$site/stale.txt"
+          grep -qx 'devil www restart it.example.test' "$HOME/it-devil.log"
+          if ls -d "$RUNNER_TEMP"/mydevil-deploy-* 2>/dev/null; then
+            echo "::error::temporary key directory was not removed"; exit 1
+          fi
+
+      # 2. Atomic mode + database backup + migrations -----------------------------------------
+      - name: Prepare atomic deployment
+        run: |
+          set -euo pipefail
+          echo release-2 > it-site/index.html
+          site="$HOME/domains/it.example.test/public_html"
+          mkdir -p "$site/uploads"
+          echo jpg > "$site/uploads/photo.jpg"
+          echo SECRET=server > "$site/.env"
+          printf '[client]\nuser=it\npassword=not-a-real-password\n' > "$HOME/.my.cnf"
+          chmod 600 "$HOME/.my.cnf"
+
+      - name: Deploy (atomic, backup, migrations)
+        id: atomic
+        uses: ./
+        with:
+          host: 127.0.0.1
+          port: ${{ steps.server.outputs.port }}
+          username: ${{ steps.server.outputs.user }}
+          ssh_private_key: ${{ steps.server.outputs.private_key }}
+          known_hosts: ${{ steps.server.outputs.known_hosts }}
+          source: it-site
+          target: domains/it.example.test/public_html
+          atomic: true
+          preserve: |
+            .env
+            uploads
+          migrate_command: pwd > migrated-in.txt
+          db_backup: mysql
+          db_host: mysql.it.example.test
+          db_name: it_app
+          db_user: it
+          db_backup_keep: 3
+          restart_domain: it.example.test
+
+      - name: Verify atomic deployment
+        env:
+          BACKUP_FILE: ${{ steps.atomic.outputs.db_backup_file }}
+        run: |
+          set -euo pipefail
+          site="$HOME/domains/it.example.test/public_html"
+          grep -qx release-2 "$site/index.html"
+          grep -qx SECRET=server "$site/.env"
+          grep -qx jpg "$site/uploads/photo.jpg"
+          grep -q 'public_html\.next$' "$site/migrated-in.txt"
+          grep -qx release-1 "$site.prev/index.html"
+          test ! -e "$site.next"
+          test -n "$BACKUP_FILE"
+          test -s "$HOME/$BACKUP_FILE"
+          test "$(stat -c %a "$HOME/$BACKUP_FILE")" = 600
+          grep -q -- '--no-tablespaces' "$HOME/it-mysqldump.args"
+          if grep -qi password "$HOME/it-mysqldump.args"; then
+            echo "::error::password passed on the mysqldump command line"; exit 1
+          fi
+
+      # 3. Wrong host key must be rejected ------------------------------------------------------
+      - name: Change the release
+        run: echo release-3 > it-site/index.html
+
+      - name: Deploy with a wrong host key (must fail)
+        id: badhost
+        continue-on-error: true
+        uses: ./
+        with:
+          host: 127.0.0.1
+          port: ${{ steps.server.outputs.port }}
+          username: ${{ steps.server.outputs.user }}
+          ssh_private_key: ${{ steps.server.outputs.private_key }}
+          known_hosts: ${{ steps.server.outputs.wrong_known_hosts }}
+          source: it-site
+          target: domains/it.example.test/public_html
+
+      - name: Verify the wrong host key was rejected
+        env:
+          OUTCOME: ${{ steps.badhost.outcome }}
+        run: |
+          set -euo pipefail
+          test "$OUTCOME" = failure
+          grep -qx release-2 "$HOME/domains/it.example.test/public_html/index.html"
+
+      - name: Stop SSH server
+        if: always()
+        run: kill "$(cat "$RUNNER_TEMP/it-sshd/sshd.pid")" 2>/dev/null || true
+
+  verify-logs:
+    name: verify-logs
+    needs: integration
+    # Runs even if the integration job failed, as long as it got far enough to create the key.
+    if: always() && needs.integration.outputs.key_hashes != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # download the integration job's log
+      checks: read # read its annotations
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Check the integration job's log for leaks and executed injections
+        run: node test/integration/verify-logs.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IT_JOB_NAME: integration
+          IT_KEY_HASHES: ${{ needs.integration.outputs.key_hashes }}
+          IT_CANARY: IT_CANARY_REMOTE_OK
+          IT_INJECTED_MARKER: IT_INJECTED_7f3a
+          IT_INJECTED_LINE: '::warning title=IT_INJECTED_7f3a::remote-output'

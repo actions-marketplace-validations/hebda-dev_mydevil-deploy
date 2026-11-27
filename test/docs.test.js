@@ -1,0 +1,215 @@
+// Documentation: offline checks of docs/*.md (links, anchors, page list) and tests of the site
+// builder against a fake GitHub Markdown API.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import * as docs from '../scripts/build-docs.js';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const DOCS = path.join(ROOT, 'docs');
+const BUILD = path.join(ROOT, 'scripts', 'build-docs.js');
+const site = JSON.parse(fs.readFileSync(path.join(DOCS, 'site.json'), 'utf8'));
+
+// ---------------------------------------------------------------------------
+// Offline link check over the Markdown sources
+// ---------------------------------------------------------------------------
+
+function stripCode(md) {
+  return md.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, (m) => m.replace(/[[\]()]/g, ' '));
+}
+
+function anchors(md) {
+  const seen = new Map();
+  const out = new Set();
+  for (const line of md.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').split('\n')) {
+    const m = line.match(/^#{1,6} (.+)$/);
+    if (!m) continue;
+    const text = m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+    const base = docs.slug(text);
+    const n = seen.get(base) || 0;
+    seen.set(base, n + 1);
+    out.add(n === 0 ? base : `${base}-${n}`);
+  }
+  return out;
+}
+
+const MD_FILES = [
+  'README.md',
+  'README.pl.md',
+  ...site.languages.flatMap((l) => l.pages.map((p) => path.join('docs', l.dir, `${p}.md`))),
+];
+
+test('site.json lists the same pages for every language, and every page file exists', () => {
+  const [first, ...rest] = site.languages;
+  for (const l of rest) assert.deepEqual(l.pages, first.pages, `${l.code} pages differ from ${first.code}`);
+  for (const f of MD_FILES) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} is missing`);
+});
+
+test('every docs page is listed in site.json (nothing is silently left out of the site)', () => {
+  const listed = new Set(MD_FILES.filter((f) => f.startsWith('docs')).map((f) => path.normalize(f)));
+  for (const l of site.languages) {
+    const dir = path.join(DOCS, l.dir);
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+      assert.ok(listed.has(path.join('docs', l.dir, f)), `docs/${l.dir ? `${l.dir}/` : ''}${f} is not in site.json`);
+    }
+  }
+});
+
+test('relative links in the READMEs and docs point to existing files and anchors', () => {
+  const problems = [];
+  for (const file of MD_FILES) {
+    const md = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    for (const [, href] of stripCode(md).matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^(https?:|mailto:)/.test(href)) continue;
+      const [target, anchor] = href.split('#');
+      const resolved = target ? path.join(path.dirname(file), target) : file;
+      if (!fs.existsSync(path.join(ROOT, resolved))) {
+        problems.push(`${file}: ${href} (no such file)`);
+        continue;
+      }
+      if (anchor && resolved.endsWith('.md')) {
+        const known = anchors(fs.readFileSync(path.join(ROOT, resolved), 'utf8'));
+        if (!known.has(anchor)) problems.push(`${file}: ${href} (no such heading in ${resolved})`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+// ---------------------------------------------------------------------------
+// Site builder
+// ---------------------------------------------------------------------------
+
+test('slug follows GitHub: lower case, punctuation dropped, spaces to dashes, letters kept', () => {
+  assert.equal(docs.slug('Atomic deployments (near zero-downtime)'), 'atomic-deployments-near-zero-downtime');
+  assert.equal(docs.slug('4. Workflow'), '4-workflow');
+  assert.equal(docs.slug('Przykład: deploy przy GitHub Release'), 'przykład-deploy-przy-github-release');
+  assert.equal(docs.slug('`db_backup` & co'), 'db_backup--co');
+});
+
+test('addHeadingIds adds ids with GitHub-style suffixes for duplicates', () => {
+  const html = docs.addHeadingIds('<h2>Usage</h2><h3 dir="auto">Usage</h3><h2><code>a&amp;b</code> x</h2>');
+  assert.match(html, /<h2 id="usage">/);
+  assert.match(html, /<h3 id="usage-1" dir="auto">/);
+  assert.match(html, /<h2 id="ab-x">/);
+});
+
+test('rewriteLinks maps pages to .html, repository files to GitHub, and rejects unknown pages', () => {
+  const opts = { pageFile: 'pl/atomic.md', pages: new Set(['index.md', 'atomic.md', 'pl/index.md', 'pl/atomic.md']), repository: 'o/r', ref: 'abc123' };
+  const html = docs.rewriteLinks(
+    '<a href="index.md#a">1</a><a href="../atomic.md">2</a><a href="../../SECURITY.md">3</a><a href="https://x.test/a.md">4</a><a href="#local">5</a>',
+    opts,
+  );
+  assert.match(html, /href="index\.html#a"/);
+  assert.match(html, /href="\.\.\/atomic\.html"/);
+  assert.match(html, /href="https:\/\/github\.com\/o\/r\/blob\/abc123\/SECURITY\.md"/);
+  assert.match(html, /href="https:\/\/x\.test\/a\.md"/);
+  assert.match(html, /href="#local"/);
+  assert.throws(() => docs.rewriteLinks('<a href="design/x.md">x</a>', { ...opts, pageFile: 'index.md' }), /not a page of the site/);
+  assert.throws(() => docs.rewriteLinks('<a href="../../../etc/passwd">x</a>', opts), /leaves the repository/);
+});
+
+function listen(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function runBuild(args, env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [BUILD, ...args], { env: { PATH: process.env.PATH, ...env } });
+    let out = '';
+    child.stdout.on('data', (b) => (out += b));
+    child.stderr.on('data', (b) => (out += b));
+    child.on('close', (status) => resolve({ status, out }));
+  });
+}
+
+test('build renders every page through the API and writes a complete static site', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-build-'));
+  const src = path.join(tmp, 'docs');
+  fs.mkdirSync(path.join(src, 'pl'), { recursive: true });
+  fs.writeFileSync(
+    path.join(src, 'site.json'),
+    JSON.stringify({
+      title: 'T & Co',
+      repository: 'o/r',
+      languages: [
+        { code: 'en', dir: '', label: 'English', pages: ['index', 'guide'] },
+        { code: 'pl', dir: 'pl', label: 'Polski', pages: ['index', 'guide'] },
+      ],
+    }),
+  );
+  for (const [f, title] of [['index.md', 'Home'], ['guide.md', 'Guide <b>'], ['pl/index.md', 'Start'], ['pl/guide.md', 'Przewodnik']]) {
+    fs.writeFileSync(path.join(src, f), `# ${title}\n\nbody of ${f}\n`);
+  }
+  const seen = [];
+  const api = await listen((req, res) => {
+    let body = '';
+    req.on('data', (b) => (body += b));
+    req.on('end', () => {
+      const { text, mode, context } = JSON.parse(body);
+      seen.push({ url: req.url, auth: req.headers.authorization, mode, context, text });
+      const title = text.split('\n')[0].slice(2).replace(/</g, '&lt;');
+      res.end(`<h1>${title}</h1>\n<p><a href="guide.md#guide">g</a> <a href="${text.includes('pl/') ? '../../' : '../'}LICENSE">l</a></p>`);
+    });
+  });
+  try {
+    const out = path.join(tmp, 'site');
+    const r = await runBuild(['--docs', src, '--out', out, '--ref', 'deadbeef'], {
+      GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
+      GITHUB_TOKEN: 'test-token',
+    });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(seen.length, 4);
+    assert.ok(seen.every((s) => s.url === '/markdown' && s.auth === 'Bearer test-token' && s.mode === 'gfm' && s.context === 'o/r'));
+
+    for (const f of ['index.html', 'guide.html', 'pl/index.html', 'pl/guide.html', 'style.css', '404.html', 'version.txt']) {
+      assert.ok(fs.existsSync(path.join(out, f)), `${f} missing`);
+    }
+    const guide = fs.readFileSync(path.join(out, 'guide.html'), 'utf8');
+    assert.match(guide, /<title>Guide &lt;b&gt; — T &amp; Co<\/title>/);
+    assert.match(guide, /<h1 id="guide-b">/);
+    assert.match(guide, /href="guide\.html#guide"/);
+    assert.match(guide, /href="https:\/\/github\.com\/o\/r\/blob\/deadbeef\/LICENSE"/);
+    assert.match(guide, /<a href="guide\.html" aria-current="page">/);
+    assert.match(guide, /href="pl\/guide\.html" hreflang="pl"/);
+    assert.match(guide, /Content-Security-Policy" content="default-src 'none'/);
+    assert.ok(!/<script/i.test(guide), 'no scripts on the page');
+
+    const plGuide = fs.readFileSync(path.join(out, 'pl', 'guide.html'), 'utf8');
+    assert.match(plGuide, /<html lang="pl">/);
+    assert.match(plGuide, /href="\.\.\/style\.css"/);
+    assert.match(plGuide, /href="\.\.\/guide\.html" hreflang="en"/);
+
+    assert.equal(fs.readFileSync(path.join(out, 'version.txt'), 'utf8'), 'deadbeef\n');
+    assert.match(fs.readFileSync(path.join(out, '404.html'), 'utf8'), /href="\/style\.css"/);
+
+    // A second build into the same, now non-empty, directory is refused.
+    const again = await runBuild(['--docs', src, '--out', out], { GITHUB_API_URL: `http://127.0.0.1:${api.address().port}` });
+    assert.equal(again.status, 1);
+    assert.match(again.out, /not empty/);
+  } finally {
+    api.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('build fails with the API status when GitHub rejects the request', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-build-'));
+  const api = await listen((req, res) => res.writeHead(401).end('{"message":"Bad credentials"}'));
+  try {
+    const r = await runBuild(['--out', path.join(tmp, 'site')], { GITHUB_API_URL: `http://127.0.0.1:${api.address().port}` });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /HTTP 401/);
+  } finally {
+    api.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

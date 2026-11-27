@@ -1,0 +1,129 @@
+# MyDevil Deploy — GitHub Action
+
+**English** | [Polski](README.pl.md)
+
+> **Unofficial.** This project is not created, endorsed, or supported by MyDevil.net.
+>
+> **Referral links:** links to MyDevil.net in this documentation are referral links — if you sign up through them,
+> the author of this action receives a commission, and you get a 20% discount on your new account.
+
+A Node.js GitHub Action for securely deploying code from your repository to
+[MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) hosting via **rsync over SSH**, with an optional
+post-deploy command and application restart (`devil www restart`).
+
+**Zero npm dependencies.** The action uses only Node.js built-in modules and the system
+`ssh` and `rsync` binaries available on `ubuntu-*` runners. There is no build step and no
+bundled `dist/` — the code you audit in `src/` is exactly the code that runs (~950 lines).
+
+## Features
+
+- **Fast, precise sync:** rsync over SSH transfers only files whose content changed. `delete`, `exclude` and
+  `dry_run` are supported, and `.git` is never uploaded.
+- **[Atomic deployments](docs/atomic.md):** the new release is prepared in
+  `<target>.next` and swapped in with two renames. The previous release stays in `<target>.prev` for an
+  instant rollback, and excluded paths such as `uploads/` stay on the server, just like in the default mode.
+- **[Database migrations with automatic backup](docs/migrations.md):** works with any migration tool
+  (Prisma, Knex, Laravel, Django, Alembic, …). MySQL and PostgreSQL are dumped right before migrations,
+  and database passwords never leave the server.
+- **Built for MyDevil:** `devil www restart` for Node.js, Python and Ruby apps, plus a warm-up request,
+  so the first visitor does not hit the cold start.
+- **[Release-based deploys](docs/releases.md):** an example workflow deploys when you
+  publish a GitHub release; redeploying an older tag is your rollback.
+- **[Command-line tool](docs/cli.md):** the same deployment via `npx`, from your own machine or another CI
+  system (GitLab, Bitbucket, …).
+- **[Security first](docs/security.md):**
+  - zero npm dependencies,
+  - strict host key checking,
+  - no shell on the runner,
+  - the key is masked in logs and removed after the run,
+  - workflow-command injection through logs is blocked,
+  - every input is validated against an allowlist.
+- **[Tested end to end](docs/development.md):** unit tests, local end-to-end tests with real rsync, and
+  integration tests on a real GitHub runner that automatically check the logs for leaks.
+
+## Usage
+
+Before the first run, create a deploy key, verify the server's host key and store both as environment
+secrets: see [Quick start](docs/getting-started.md). Then add a workflow:
+
+```yaml
+# .github/workflows/deploy.yml
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No build here: code from npm packages must never run in the job that holds the deploy key.
+      # To build first, use a separate job, as in "Example: deploy on GitHub release" below.
+
+      - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
+        with:
+          host: s1.mydevil.net
+          username: ${{ secrets.MYDEVIL_USER }}
+          ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
+          known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
+          source: .
+          target: domains/example.com/public_nodejs
+          delete: true
+          exclude: |
+            .github/
+            node_modules/
+            .env
+          post_deploy_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          restart_domain: example.com
+```
+
+For a static/PHP site use `target: domains/example.com/public_html` and omit `restart_domain`.
+`npm24` stands for the npm of the Node.js version you chose for the site in the MyDevil panel
+([why](docs/getting-started.md#use-the-npm-of-your-sites-nodejs-version)).
+
+The full documentation is in [`docs/`](docs/index.md) and online at **<https://mydevil-deploy.hebda.dev>**.
+
+## Documentation
+
+| Page | What it covers |
+|---|---|
+| [Quick start](docs/getting-started.md) | deploy key, host key, secrets and your first workflow |
+| [Deploy on GitHub release](docs/releases.md) | build and deploy in separate jobs, release tags, rollback |
+| [Atomic deployments](docs/atomic.md) | near zero-downtime releases with `<target>.next` / `.prev` |
+| [Database migrations](docs/migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
+| [Inputs](docs/inputs.md) | every input and output, order of steps, limitations |
+| [Command-line tool](docs/cli.md) | `npx` deploys from your machine or another CI, with the same validation |
+| [Security model](docs/security.md) | what the action guarantees and how to harden the deploy key |
+| [Documentation site](docs/docs-site.md) | how this site is built and deployed with the action itself |
+| [Development](docs/development.md) | tests, integration tests and the log-leak check |
+
+## Supporting the project
+
+This action is free and maintained in spare time. If it saves you time, you can help keep it going:
+
+- **Star the repository** — it helps other MyDevil users find the action.
+- **Create your MyDevil.net account through [this referral link](https://www.mydevil.net/pp/50Z9OOPPVA).** You get a 20% discount on your new
+  account, and the project receives a commission at no extra cost to you.
+- **Report bugs and suggest features** in [Issues](https://github.com/hebda-dev/mydevil-deploy/issues). Security issues go through
+  [private reporting](SECURITY.md) instead.
+- **Contribute:** pull requests are welcome. Run `npm test` before opening one, and keep the project at zero
+  npm dependencies.
+- **Share it** with others who deploy to MyDevil.net.
+
+## License
+
+MIT

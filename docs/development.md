@@ -1,0 +1,56 @@
+# Development
+
+```bash
+npm test     # = node --test 'test/*.test.js'
+```
+
+The tests come in three layers:
+
+| Layer | Where | What it covers |
+|-------|-------|----------------|
+| **Unit** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js` | validation, argument and remote-script building, key parsing, the log scanner, SHA pins in the README and docs examples, links and anchors between docs pages, the docs site builder, the syntax of `action.yml`, the npm package metadata and file list |
+| **Local end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | the real `rsync` with a substituted local "ssh" (no network): syncing, `exclude`, `delete`, `dry_run`, post-deploy commands, restart, cancellation, key cleanup, malicious inputs, atomic mode, warm-up, database backups and migrations; for the [CLI](cli.md): options and the config file, local and CI SSH modes, temporary key cleanup, the `init` wizard |
+| **Integration** | `.github/workflows/integration.yml` (CI only) | the action itself (`uses: ./`) on a real GitHub runner against a throwaway OpenSSH server on `127.0.0.1` with an ephemeral key, followed by a log-safety check |
+
+The integration workflow uses no secrets, so it also runs for pull requests from forks. Its first job
+deploys in default and atomic mode (with a database backup and migrations, using fake `devil` and
+`mysqldump` on the "server") and confirms that a wrong host key is rejected. It also deliberately feeds
+workflow commands to the runner, through a file name and through remote command output.
+A second job, `verify-logs`, then downloads that job's **log and annotations through the GitHub API** and fails if:
+
+- any line of the private key appears in the log — it compares SHA-256 hashes, so the key itself never
+  leaves the job that created it,
+- a private key header (`-----BEGIN … PRIVATE KEY-----`) appears unmasked,
+- an injected workflow command was executed (became an annotation) instead of being printed as text,
+- the injected text or a canary is missing — which would mean the check scanned the wrong log and proved nothing.
+
+`verify-logs` prints only PASS/FAIL and counts, never log content. It sends the API token only to the
+GitHub API; the log download redirect is followed without it.
+
+> **Lesson for your own workflows:** the runner prints the `with:` inputs of every step. Secrets
+> (`${{ secrets.* }}`) are masked automatically, but values from step outputs or variables are not. If you
+> ever generate a key inside a job, register it with `::add-mask::` (line by line) *before* passing it on,
+> as `test/integration/start-sshd.sh` does.
+
+Runner requirements: Linux/macOS with `ssh` and `rsync` (available on `ubuntu-latest`). Windows is not supported.
+
+CI runs the tests on Node.js 26; the action itself runs on the runner's Node.js 24 runtime. Dependabot keeps the SHA-pinned actions in the
+workflows up to date; there are no npm packages to update. Dependabot cannot edit Markdown, so
+`test/readme-pins.test.js` fails a Dependabot pull request until the examples in the READMEs and in `docs/` use the new SHA —
+update them in the same pull request.
+
+## Releasing
+
+1. Set `version` in `package.json` and the `npx --yes mydevil-deploy@…` examples in `docs/cli.md` and
+   `docs/pl/cli.md` to the new version (`test/package.test.js` checks they match), and wait for green CI on `main`.
+2. Publish a GitHub release with the tag `v<version>` on that commit. For the
+   [GitHub Marketplace](https://github.com/marketplace?type=actions), tick "Publish this Action to the
+   GitHub Marketplace" in the release form.
+3. The release starts `.github/workflows/publish.yml`. In the `npm` environment it checks that the tag
+   matches `package.json`, runs the tests and publishes the CLI to npm with
+   [trusted publishing](https://docs.npmjs.com/trusted-publishers): an OIDC token instead of a stored npm
+   token, and an automatic provenance statement. The package settings on npmjs.com name this repository,
+   `publish.yml` and the `npm` environment as the only trusted publisher, and disallow tokens.
+
+Users pin the action to the release commit's full SHA with a `# v<version>` comment, which lets Dependabot
+propose updates. A released tag is never moved.

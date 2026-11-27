@@ -1,0 +1,99 @@
+# Quick start
+
+You need a MyDevil.net account with SSH access. Don't have one yet? [Create an account on MyDevil.net with a 20% discount](https://www.mydevil.net/pp/50Z9OOPPVA).
+
+## 1. A deploy-only SSH key
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "github-deploy" -f mydevil_deploy
+```
+
+Add the contents of `mydevil_deploy.pub` to `~/.ssh/authorized_keys` on the server
+(or via the DevilWEB panel). Restricting the key in `authorized_keys` is recommended:
+
+```
+restrict,expiry-time="20270301" ssh-ed25519 AAAA... github-deploy
+```
+
+`restrict` disables port forwarding, agent forwarding, X11 and PTY allocation — rsync and commands still work.
+`expiry-time` makes the key stop working on that date, so a forgotten or leaked key does not stay valid forever
+(see [Hardening the deploy key](security.md#hardening-the-deploy-key)).
+
+## 2. Server host key (known_hosts)
+
+```bash
+ssh-keyscan -t ed25519 s1.mydevil.net
+```
+
+**Compare the fingerprint** (`ssh-keygen -lf <(ssh-keyscan -t ed25519 s1.mydevil.net)`) with the
+one you see on your first manual login from a trusted network, or with MyDevil's documentation/panel.
+The action **never** runs `ssh-keyscan` itself and always enforces `StrictHostKeyChecking=yes` —
+this protects against man-in-the-middle attacks.
+
+## 3. Environment secrets
+
+Settings → Environments → `production` → add them as **environment secrets** (not repository secrets),
+with the protection rules from [Hardening the deploy key](security.md#hardening-the-deploy-key):
+
+| Secret                  | Value                                 |
+|-------------------------|---------------------------------------|
+| `MYDEVIL_SSH_KEY`       | contents of the `mydevil_deploy` file |
+| `MYDEVIL_KNOWN_HOSTS`   | the line from `ssh-keyscan`           |
+| `MYDEVIL_USER`          | your MyDevil login                    |
+
+## 4. Workflow
+
+```yaml
+# .github/workflows/deploy.yml
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No build here: code from npm packages must never run in the job that holds the deploy key.
+      # To build first, use a separate job, as in "Example: deploy on GitHub release" below.
+
+      - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
+        with:
+          host: s1.mydevil.net
+          username: ${{ secrets.MYDEVIL_USER }}
+          ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
+          known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
+          source: .
+          target: domains/example.com/public_nodejs
+          delete: true
+          exclude: |
+            .github/
+            node_modules/
+            .env
+          post_deploy_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          restart_domain: example.com
+```
+
+For a static/PHP site use `target: domains/example.com/public_html` and omit `restart_domain`.
+
+### Use the npm of your site's Node.js version
+
+A plain `npm` or `npx` in a command run over SSH belongs to MyDevil's default Node.js (currently 22),
+whatever version you chose for the site in the panel. Call `/usr/local/bin/npmNN` or `/usr/local/bin/npxNN`
+with the site's version instead, e.g. `npm24` for Node.js 24. It puts that Node.js first on `PATH`, so
+install scripts and native modules (`bcrypt`, `sharp`, `better-sqlite3`, …) are built for the version that
+runs the app. With the default `npm` they would be built for Node.js 22 and could crash the app on start.

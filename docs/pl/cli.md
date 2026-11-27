@@ -1,0 +1,182 @@
+# Narzędzie wiersza poleceń
+
+Ten sam deployment jest dostępny także jako narzędzie wiersza poleceń, `mydevil-deploy`. Możesz go używać do
+deployu z własnego komputera albo z innego systemu CI niż GitHub Actions (GitLab CI, Bitbucket Pipelines,
+zadanie cron, …). CLI i akcja korzystają z tego samego kodu (`src/deploy.js`). Każde ustawienie jest sprawdzane
+według tych samych zasad, a kroki wykonują się w tej samej kolejności, opisanej w [Parametrach](inputs.md).
+
+Uruchamiaj je przez `npx`, z przypiętą dokładną wersją:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 --help
+```
+
+Pakiet nie ma zależności, więc `npx` pobiera wyłącznie kod tego projektu. Publikuje go w npm workflow
+`publish` z tego repozytorium, gdy na GitHubie zostanie opublikowane wydanie, przez
+[trusted publishing](https://docs.npmjs.com/trusted-publishers): nie istnieje żaden token npm, który dałoby
+się ukraść, a strona pakietu na npmjs.com pokazuje dla każdej wersji poświadczenie pochodzenia (provenance)
+z commitem i uruchomieniem workflow, które ją zbudowały. Opublikowanej wersji nie da się zmienić, więc
+przypięta wersja zawsze uruchamia ten sam kod. Jeśli wolisz przypiąć konkretny commit, uruchom CLI prosto z GitHuba:
+`npx --yes github:hebda-dev/mydevil-deploy#<full-commit-sha>`.
+
+## Wymagania
+
+- Node.js 24 lub nowszy oraz `ssh` i `rsync` w `PATH`.
+- Linux albo macOS. Na Windowsie użyj WSL. macOS ma stary albo zastępczy `rsync`; jeśli odrzuci jakąś
+  opcję, zainstaluj aktualny (np. `brew install rsync`).
+- Klucz hosta serwera w `~/.ssh/known_hosts` (albo w pliku podanym przez `--known-hosts`). Weryfikacja klucza
+  hosta jest zawsze ścisła, więc CLI nigdy nie zaakceptuje nieznanego klucza przy pierwszym połączeniu. Jak
+  dodać klucz, opisuje [Szybki start](getting-started.md).
+
+## Użycie
+
+Najszybciej zacząć od interaktywnego polecenia [`init`](#tworzenie-konfiguracji-przez-init). Pyta ono
+o każde ustawienie i zapisuje plik konfiguracyjny. Wszystko można też podać jako opcje. Najpierw podgląd,
+potem deploy:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 \
+  --host s1.mydevil.net --username login \
+  --source dist --target domains/example.com/public_html --delete --dry-run
+```
+
+Bez `--dry-run` deploy wykona się naprawdę. Opcje mają nazwy [parametrów](inputs.md) w formie `--kebab-case`,
+np. `post_deploy_command` → `--post-deploy-command`:
+
+| Opcja | Parametr / znaczenie |
+|---|---|
+| `--host`, `--port`, `--username` (`-u`) | `host`, `port`, `username`. W trybie lokalnym `--host` może być też aliasem `Host` z `~/.ssh/config` |
+| `--source` | `source`, względem bieżącego katalogu. Musi leżeć wewnątrz niego, więc `..` jest odrzucane |
+| `--target` | `target` |
+| `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
+| `--delete`, `--atomic`, `--dry-run` (`-n`) | `delete`, `atomic`, `dry_run` |
+| `--preserve <ścieżka>` | `preserve`, można powtarzać |
+| `--post-deploy-command`, `--migrate-command` | `post_deploy_command`, `migrate_command` |
+| `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | parametry [kopii bazy](migrations.md) |
+| `--restart-domain`, `--warmup-url` | `restart_domain`, `warmup_url` |
+| `--identity <plik>` (`-i`) | klucz prywatny do użycia (zob. [Uwierzytelnianie](#uwierzytelnianie)) |
+| `--known-hosts <plik>` | plik known_hosts do weryfikacji serwera |
+| `--config <plik>` (`-c`) | plik z ustawieniami (zob. [Plik konfiguracyjny](#plik-konfiguracyjny)) |
+| `--help` (`-h`), `--version` (`-v`) | |
+
+Polecenie kończy się kodem 0 po sukcesie i 1 przy każdym błędzie. Komunikaty błędów trafiają na stderr. Jeśli
+powstała kopia bazy, na końcu wypisywana jest jej ścieżka (`Database backup file: ~/…`).
+
+## Tworzenie konfiguracji przez `init`
+
+```bash
+npx --yes mydevil-deploy@1.0.0 init
+```
+
+`init` zadaje jedno pytanie na ustawienie, każde z jedno- lub dwuzdaniowym wyjaśnieniem:
+
+- połączenie (host, port, login),
+- co wysłać (źródło, tryb atomowy albo usuwanie, wykluczenia, preserve),
+- dokąd (target),
+- co uruchomić potem (komenda po deployu, migracje, kopia bazy, restart, URL do rozgrzewki).
+
+Pytania, które nie mają zastosowania, są pomijane. Na przykład o usuwanie plików pyta tylko bez trybu
+atomowego, a o bazę tylko wtedy, gdy podano komendę migracji. Enter przyjmuje wartość w `[nawiasach]`.
+Elementy list oddziel przecinkami, a `-` oznacza pustą listę.
+
+Każda odpowiedź jest od razu sprawdzana tymi samymi walidatorami co deployment, a błędna jest wyjaśniana
+i zadawana ponownie. Przed zapisem całość jest sprawdzana jeszcze raz. Kilka przykładów tego, co zostanie
+wychwycone:
+
+- target zbyt płytki dla `delete`,
+- komenda po deployu, która w trybie atomowym robi `cd` do działającego katalogu,
+- wzorzec wykluczenia niedozwolony w trybie atomowym.
+
+Część wartości domyślnych wynika z wcześniejszych odpowiedzi. Na przykład domena do restartu jest
+podpowiadana na podstawie targetu `domains/<domena>/public_nodejs`.
+
+Plik zawiera tylko wartości różne od domyślnych. Trafia do `mydevil-deploy.json` albo do
+`--output <plik>` (`-o`). Istniejący plik jest zastępowany dopiero po potwierdzeniu albo z `--force`.
+`init` nigdy nie pyta o klucz SSH ani o known_hosts. Ctrl+C albo koniec wejścia przerywa kreator bez
+zapisywania czegokolwiek. Plik można commitować razem z projektem.
+
+## Plik konfiguracyjny
+
+Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzonym przez `init` albo ręcznie. Kluczami są nazwy parametrów w formie
+`snake_case`, a listy mogą być tablicami. Opcje z wiersza poleceń nadpisują plik:
+
+```json
+{
+  "host": "s1.mydevil.net",
+  "username": "login",
+  "source": ".",
+  "target": "domains/example.com/public_nodejs",
+  "atomic": true,
+  "exclude": [".github/", "node_modules/", ".env"],
+  "post_deploy_command": "/usr/local/bin/npm24 ci --omit=dev",
+  "restart_domain": "example.com",
+  "warmup_url": "https://example.com/"
+}
+```
+
+```bash
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --dry-run
+```
+
+Nieznany klucz to błąd, więc literówka nie wyłączy po cichu żadnego ustawienia. `ssh_private_key` i
+`known_hosts` są w pliku odrzucane, bo pliki konfiguracyjne zwykle trafiają do repozytorium. Klucz przekaż
+w jeden ze sposobów opisanych niżej.
+
+## Uwierzytelnianie
+
+**Na własnym komputerze (domyślnie)** CLI wywołuje `ssh` z Twoją zwykłą konfiguracją: ssh-agentem,
+`~/.ssh/config` i `~/.ssh/known_hosts`. Klucz z hasłem działa. ssh zapyta o hasło, gdy uruchomisz CLI
+w terminalu, ale agent oszczędzi Ci wpisywania go przy każdym połączeniu, bo deploy otwiera ich kilka.
+Kilka ustawień jest zawsze wymuszanych, niezależnie od `~/.ssh/config`:
+
+- weryfikacja klucza hosta jest ścisła,
+- logowanie hasłem i keyboard-interactive jest wyłączone,
+- przekazywanie agenta, X11 i portów jest wyłączone.
+
+`--identity <plik>` używa wyłącznie tego klucza (`IdentitiesOnly=yes`). `--known-hosts <plik>` weryfikuje
+serwer wyłącznie według tego pliku.
+
+**W CI (bez agenta)** ustaw dwie zmienne środowiskowe z magazynu sekretów systemu CI:
+
+| Zmienna | Zawartość |
+|---|---|
+| `MYDEVIL_SSH_KEY` | klucz prywatny, jak dla parametru akcji `ssh_private_key` (bez hasła) |
+| `MYDEVIL_KNOWN_HOSTS` | wpisy known_hosts serwera (albo podaj `--known-hosts <plik>`) |
+
+W tym trybie CLI izoluje SSH tak samo jak akcja:
+
+- klucz trafia do pliku `0600` w nowym katalogu `0700` w systemowym katalogu tymczasowym, a katalog jest
+  usuwany przy wyjściu z CLI (po sukcesie, po błędzie i po przerwaniu przez Ctrl+C albo SIGTERM),
+- `~/.ssh/config`, agent i systemowe pliki known_hosts są ignorowane.
+
+Przykład dla GitLab CI:
+
+```yaml
+deploy:
+  image: node:24
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends rsync openssh-client
+    - npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json
+  # MYDEVIL_SSH_KEY i MYDEVIL_KNOWN_HOSTS: Settings → CI/CD → Variables (protected, masked)
+```
+
+## Różnice względem akcji
+
+- **Procesy potomne dostają minimalne środowisko.** `ssh` i `rsync` otrzymują tylko `PATH`, `HOME`, zmienne
+  locale, a w trybie lokalnym także `SSH_AUTH_SOCK`. `MYDEVIL_SSH_KEY` i inne zmienne nie są przekazywane.
+- **Wewnątrz GitHub Actions** (`GITHUB_ACTIONS=true`) CLI zachowuje się jak akcja:
+  - `MYDEVIL_SSH_KEY` jest maskowany w logu,
+  - wyjście rsync i ssh jest objęte `::stop-commands::`, więc nazwa pliku nie uruchomi komendy workflow,
+  - błędy stają się adnotacjami `::error::`,
+  - `db_backup_file` jest zapisywany do `GITHUB_OUTPUT`.
+
+  W workflow lepiej jednak użyć samej [akcji](getting-started.md). Nie wymaga ona pobierania przez `npx`
+  w jobie, który ma dostęp do klucza.
+- **W trybie lokalnym obowiązuje Twój `~/.ssh/config`.** Działają w nim opcje takie jak `ProxyJump` czy
+  `HostName` dla nazwy serwera, więc `--host` może być aliasem `Host` (np. `--host mydevil` dla
+  `Host mydevil`). `--username` podaj i tak: ma pierwszeństwo przed `User` z konfiguracji. Opcji
+  wymuszonych, wymienionych w [Uwierzytelnianiu](#uwierzytelnianie), nie da się nadpisać. Z `MYDEVIL_SSH_KEY`
+  konfiguracja jest pomijana, więc alias zostanie wtedy odrzucony.
+- **Ustawienia podane jako opcje są widoczne na liście procesów** Twojego komputera (`ps`). Nie ma w nich
+  sekretów: klucz idzie przez agenta, plik albo zmienną środowiskową. Hasła do baz zostają na serwerze, jak
+  opisują [Migracje bazy danych](migrations.md).

@@ -1,0 +1,39 @@
+{
+  "name": "mydevil-deploy",
+  "version": "1.0.0",
+  "description": "Unofficial: secure deployment to MyDevil.net via rsync over SSH (GitHub Action and CLI), with zero npm dependencies",
+  "license": "MIT",
+  "homepage": "https://mydevil-deploy.hebda.dev",
+  "bugs": "https://github.com/hebda-dev/mydevil-deploy/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hebda-dev/mydevil-deploy.git"
+  },
+  "keywords": [
+    "mydevil",
+    "deploy",
+    "rsync",
+    "ssh",
+    "github-action",
+    "cli",
+    "atomic-deployment"
+  ],
+  "type": "module",
+  "bin": {
+    "mydevil-deploy": "bin/mydevil-deploy.js"
+  },
+  "files": [
+    "bin/",
+    "src/deploy.js",
+    "src/init.js",
+    "src/lib.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.js'"
+  }
+}

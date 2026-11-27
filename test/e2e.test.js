@@ -1,0 +1,755 @@
+// Network-free end-to-end test: "ssh" is replaced with a script that runs the remote command locally
+// (with $HOME set to the "server" directory), so the real rsync actually syncs files.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const MAIN = path.join(import.meta.dirname, '..', 'src', 'main.js');
+const POST = path.join(import.meta.dirname, '..', 'src', 'post.js');
+// Synthetic unencrypted OpenSSH key (magic + "none" cipher + a recognisable marker).
+const FAKE_KEY_BODY = Buffer.concat([
+  Buffer.from('openssh-key-v1\0', 'latin1'),
+  Buffer.from([0, 0, 0, 4]),
+  Buffer.from('none', 'latin1'),
+  Buffer.from('FAKE-KEY-MATERIAL-FOR-TESTS', 'latin1'),
+]).toString('base64');
+const FAKE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${FAKE_KEY_BODY}\n-----END OPENSSH PRIVATE KEY-----`;
+
+const hasRsync = spawnSync('rsync', ['--version']).status === 0;
+
+function setup() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-'));
+  const dirs = {};
+  for (const d of ['ws', 'remote', 'temp', 'bin']) {
+    dirs[d] = path.join(root, d);
+    fs.mkdirSync(dirs[d]);
+  }
+  // Fake ssh: skips options, checks strict known_hosts is enforced, runs the command in "remote".
+  const log = path.join(root, 'ssh.log');
+  fs.writeFileSync(
+    path.join(dirs.bin, 'ssh'),
+    `#!/bin/sh
+echo "$@" >> '${log}'
+case "$*" in *StrictHostKeyChecking=yes*) ;; *) echo "missing StrictHostKeyChecking" >&2; exit 99;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -F|-i|-p|-o|-l) shift 2 ;;
+    -T|--) shift ;;
+    *) break ;;
+  esac
+done
+shift # user@host
+cd '${dirs.remote}' && HOME='${dirs.remote}' exec sh -c "$*"
+`,
+    { mode: 0o755 },
+  );
+  // Fake "devil" CLI on the server.
+  fs.writeFileSync(path.join(dirs.bin, 'devil'), `#!/bin/sh\necho "devil $*" > '${dirs.remote}/devil.log'\n`, {
+    mode: 0o755,
+  });
+  // Fake dump tools: record their arguments and write a dump to the requested file.
+  for (const [tool, fileFlag] of [['mysqldump', '--result-file='], ['pg_dump', '--file=']]) {
+    fs.writeFileSync(
+      path.join(dirs.bin, tool),
+      `#!/bin/sh
+echo "$@" >> "$HOME/${tool}.args"
+# With $HOME/dump.fail present it fails like the real tool on a wrong login: the file is created, then exit 2.
+for a in "$@"; do case "$a" in ${fileFlag}*)
+  if [ -e "$HOME/dump.fail" ]; then : > "\${a#${fileFlag}}"; echo "${tool}: Access denied" >&2; exit 2; fi
+  echo "-- dump $(date +%s%N)" > "\${a#${fileFlag}}";; esac; done
+`,
+      { mode: 0o755 },
+    );
+  }
+  fs.mkdirSync(path.join(dirs.ws, 'dist', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(dirs.ws, 'dist', 'index.html'), 'hello');
+  fs.mkdirSync(path.join(dirs.ws, 'dist', '.git'));
+  fs.writeFileSync(path.join(dirs.ws, 'dist', '.git', 'config'), '[core]');
+  fs.writeFileSync(path.join(dirs.ws, 'dist', 'sub', 'a.txt'), 'a');
+  fs.writeFileSync(path.join(dirs.ws, 'dist', 'secret.env'), 'x');
+  return { root, log, ...dirs };
+}
+
+function actionEnv(d, inputs) {
+  const stateFile = path.join(d.root, 'state');
+  fs.writeFileSync(stateFile, '');
+  return {
+    PATH: `${d.bin}:${process.env.PATH}`,
+    HOME: d.root,
+    GITHUB_WORKSPACE: d.ws,
+    RUNNER_TEMP: d.temp,
+    GITHUB_STATE: stateFile,
+    INPUT_HOST: 's1.mydevil.net',
+    INPUT_PORT: '22',
+    INPUT_USERNAME: 'jan',
+    INPUT_SSH_PRIVATE_KEY: FAKE_KEY,
+    INPUT_KNOWN_HOSTS: 's1.mydevil.net ssh-ed25519 AAAAC3Nza',
+    INPUT_SOURCE: 'dist',
+    INPUT_TARGET: 'domains/x.pl/public_html',
+    INPUT_EXCLUDE: '*.env',
+    INPUT_DELETE: 'false',
+    INPUT_DRY_RUN: 'false',
+    ...inputs,
+  };
+}
+
+function runAction(d, inputs) {
+  return spawnSync(process.execPath, [MAIN], { env: actionEnv(d, inputs), encoding: 'utf8' });
+}
+
+// Async variant, needed when the test process itself must keep serving (e.g. a local HTTP server).
+function runActionAsync(d, inputs) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [MAIN], { env: actionEnv(d, inputs) });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (b) => (stdout += b));
+    child.stderr.on('data', (b) => (stderr += b));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+test('e2e: rsync + post_deploy_command + restart, key removed', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl', 'public_html'), { recursive: true });
+    fs.writeFileSync(path.join(d.remote, 'domains', 'x.pl', 'public_html', 'old.txt'), 'old');
+
+    const r = runAction(d, {
+      INPUT_DELETE: 'true',
+      INPUT_POST_DEPLOY_COMMAND: 'echo ok > after.txt',
+      INPUT_RESTART_DOMAIN: 'x.pl',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+
+    const pub = path.join(d.remote, 'domains', 'x.pl', 'public_html');
+    assert.equal(fs.readFileSync(path.join(pub, 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.readFileSync(path.join(pub, 'sub', 'a.txt'), 'utf8'), 'a');
+    assert.ok(!fs.existsSync(path.join(pub, 'secret.env')), 'exclude did not work');
+    // The user's exclude ("*.env") replaces the defaults, but .git must still never be uploaded.
+    assert.ok(!fs.existsSync(path.join(pub, '.git')), '.git was uploaded');
+    assert.ok(!fs.existsSync(path.join(pub, 'old.txt')), 'delete did not work');
+    assert.equal(fs.readFileSync(path.join(d.remote, 'after.txt'), 'utf8').trim(), 'ok');
+    assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
+
+    // The key was removed and did not leak into the log.
+    assert.deepEqual(fs.readdirSync(d.temp), []);
+    const leaked = (r.stdout + r.stderr).split('\n').filter((l) => l.includes(FAKE_KEY_BODY) && !l.startsWith('::add-mask::'));
+    assert.deepEqual(leaked, []);
+    // Child process output is wrapped in stop-commands.
+    assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: dry_run changes nothing', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const r = runAction(d, { INPUT_DRY_RUN: 'true', INPUT_POST_DEPLOY_COMMAND: 'touch should-not-exist' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html', 'index.html')));
+    assert.ok(!fs.existsSync(path.join(d.remote, 'should-not-exist')));
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: malicious target rejected before connecting', () => {
+  const d = setup();
+  try {
+    const r = runAction(d, { INPUT_TARGET: 'x; touch pwned' });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /::error::/);
+    assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+    assert.deepEqual(fs.readdirSync(d.temp), []);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: cancelling the job stops the running remote command', { skip: !hasRsync }, async () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl', 'public_html'), { recursive: true });
+    const pidFile = path.join(d.remote, 'cmd.pid');
+    const stateFile = path.join(d.root, 'state');
+    fs.writeFileSync(stateFile, '');
+    const child = spawn(process.execPath, [MAIN], {
+      env: {
+        PATH: `${d.bin}:${process.env.PATH}`,
+        HOME: d.root,
+        GITHUB_WORKSPACE: d.ws,
+        RUNNER_TEMP: d.temp,
+        GITHUB_STATE: stateFile,
+        INPUT_HOST: 's1.mydevil.net',
+        INPUT_USERNAME: 'jan',
+        INPUT_SSH_PRIVATE_KEY: FAKE_KEY,
+        INPUT_KNOWN_HOSTS: 's1.mydevil.net ssh-ed25519 AAAAC3Nza',
+        INPUT_SOURCE: 'dist',
+        INPUT_TARGET: 'domains/x.pl/public_html',
+        // The fake ssh execs the command, so this pid is the pid of the "ssh" child itself.
+        INPUT_POST_DEPLOY_COMMAND: `echo $$ > '${pidFile}'; exec sleep 30`,
+      },
+      stdio: 'ignore',
+    });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+
+    // Wait until the remote command is running.
+    const deadline = Date.now() + 10000;
+    while (!fs.existsSync(pidFile) || fs.readFileSync(pidFile, 'utf8').trim() === '') {
+      if (Date.now() > deadline) throw new Error('remote command did not start');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+
+    child.kill('SIGINT');
+    assert.equal(await exited, 1);
+
+    // The child is gone (give the kernel a moment to reap it).
+    const isAlive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const until = Date.now() + 3000;
+    while (isAlive() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(isAlive(), false, 'remote command still running after cancel');
+    assert.deepEqual(fs.readdirSync(d.temp), [], 'key not removed after cancel');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('post.js only removes its own directory in RUNNER_TEMP', () => {
+  const d = setup();
+  try {
+    const mine = fs.mkdtempSync(path.join(d.temp, 'mydevil-deploy-'));
+    const other = path.join(d.root, 'ws');
+    const env = { PATH: process.env.PATH, RUNNER_TEMP: d.temp };
+    spawnSync(process.execPath, [POST], { env: { ...env, STATE_tmp_dir: other } });
+    assert.ok(fs.existsSync(other));
+    spawnSync(process.execPath, [POST], { env: { ...env, STATE_tmp_dir: mine } });
+    assert.ok(!fs.existsSync(mine));
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Atomic mode
+// ---------------------------------------------------------------------------
+
+function siteDirs(d) {
+  const domain = path.join(d.remote, 'domains', 'x.pl');
+  return {
+    domain,
+    live: path.join(domain, 'public_html'),
+    next: path.join(domain, 'public_html.next'),
+    prev: path.join(domain, 'public_html.prev'),
+  };
+}
+
+test('e2e atomic: swap, preserve, post command runs in the new release', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(path.join(s.live, 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    fs.writeFileSync(path.join(s.live, 'index.html'), 'hello'); // unchanged -> copied on the server
+    fs.writeFileSync(path.join(s.live, '.env'), 'SECRET=server');
+    fs.writeFileSync(path.join(s.live, 'uploads', 'photo.jpg'), 'jpg');
+    // A placeholder committed to the repo must not overwrite the server's uploads.
+    fs.mkdirSync(path.join(d.ws, 'dist', 'uploads'));
+    fs.writeFileSync(path.join(d.ws, 'dist', 'uploads', '.gitkeep'), '');
+
+    const r = runAction(d, {
+      INPUT_ATOMIC: 'true',
+      INPUT_PRESERVE: '.env\nuploads/\nmissing-dir',
+      INPUT_POST_DEPLOY_COMMAND: 'pwd > built.txt && test ! -e old.txt',
+      INPUT_RESTART_DOMAIN: 'x.pl',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.readFileSync(path.join(s.live, 'sub', 'a.txt'), 'utf8'), 'a');
+    assert.ok(!fs.existsSync(path.join(s.live, 'old.txt')), 'stale file survived the swap');
+    assert.ok(!fs.existsSync(path.join(s.live, '.git')), '.git was uploaded');
+    assert.ok(!fs.existsSync(path.join(s.live, 'secret.env')), 'exclude did not work');
+    assert.equal(fs.readFileSync(path.join(s.live, '.env'), 'utf8'), 'SECRET=server');
+    assert.equal(fs.readFileSync(path.join(s.live, 'uploads', 'photo.jpg'), 'utf8'), 'jpg');
+    assert.ok(!fs.existsSync(path.join(s.live, 'uploads', '.gitkeep')), 'server copy of uploads/ must win');
+    // post_deploy_command ran inside the new release, before it went live.
+    assert.match(fs.readFileSync(path.join(s.live, 'built.txt'), 'utf8').trim(), /public_html\.next$/);
+    // Previous release kept for rollback, no leftovers.
+    assert.equal(fs.readFileSync(path.join(s.prev, 'old.txt'), 'utf8'), 'old');
+    assert.ok(!fs.existsSync(s.next));
+    assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
+
+    // Second deployment: .prev now holds the first atomic release.
+    const r2 = runAction(d, { INPUT_ATOMIC: 'true', INPUT_PRESERVE: '.env' });
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.ok(fs.existsSync(path.join(s.prev, 'built.txt')));
+    assert.ok(!fs.existsSync(path.join(s.prev, 'old.txt')));
+    assert.equal(fs.readFileSync(path.join(s.live, '.env'), 'utf8'), 'SECRET=server');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: first deployment without a live directory', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.domain, { recursive: true });
+    const r = runAction(d, { INPUT_ATOMIC: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.ok(!fs.existsSync(s.prev));
+    assert.ok(!fs.existsSync(s.next));
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: failing post_deploy_command leaves the live site untouched', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'exit 3', INPUT_RESTART_DOMAIN: 'x.pl' });
+    assert.equal(r.status, 1);
+    assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
+    assert.ok(!fs.existsSync(path.join(s.live, 'index.html')));
+    assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')), 'must not restart after a failure');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: dry run changes nothing', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /deleting\s+old\.txt/);
+    assert.deepEqual(fs.readdirSync(s.domain), ['public_html']);
+    assert.deepEqual(fs.readdirSync(s.live), ['old.txt']);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: preserve without atomic and shallow atomic target are rejected', () => {
+  const d = setup();
+  try {
+    const r1 = runAction(d, { INPUT_PRESERVE: '.env' });
+    assert.equal(r1.status, 1);
+    assert.match(r1.stdout, /preserve can only be used with atomic/);
+    const r2 = runAction(d, { INPUT_ATOMIC: 'true', INPUT_TARGET: 'domains' });
+    assert.equal(r2.status, 1);
+    assert.match(r2.stdout, /too shallow/);
+    assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: warm-up succeeds on 200, retries 5xx, fails at once on 4xx', { skip: !hasRsync }, async () => {
+  let status = 200;
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    hits++;
+    res.writeHead(status).end('ok');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    const ok = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.equal(hits, 1);
+    assert.match(ok.stdout, /Warm-up response: HTTP 200/);
+
+    status = 503;
+    hits = 0;
+    const bad = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    assert.equal(bad.status, 1);
+    assert.equal(hits, 3, '5xx is retried');
+    assert.match(bad.stdout, /Warm-up failed/);
+
+    // 4xx will not fix itself: fail at once, without retries.
+    status = 404;
+    hits = 0;
+    const notFound = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    assert.equal(notFound.status, 1);
+    assert.equal(hits, 1, '4xx is not retried');
+    assert.match(notFound.stdout, /answered HTTP 404/);
+  } finally {
+    server.close();
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Database backup + migrations
+// ---------------------------------------------------------------------------
+
+const MYSQL_INPUTS = {
+  INPUT_DB_BACKUP: 'mysql',
+  INPUT_DB_HOST: 'mysql1.mydevil.net',
+  INPUT_DB_NAME: 'm1111_app',
+  INPUT_DB_USER: 'm1111',
+};
+
+function backupFiles(d, dir = 'mydevil-deploy-backups') {
+  const p = path.join(d.remote, dir);
+  return fs.existsSync(p) ? fs.readdirSync(p).sort() : [];
+}
+
+test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\npassword=x\n', { mode: 0o600 });
+    const outFile = path.join(d.root, 'output');
+    fs.writeFileSync(outFile, '');
+
+    const r = runAction(d, {
+      ...MYSQL_INPUTS,
+      GITHUB_OUTPUT: outFile,
+      INPUT_ATOMIC: 'true',
+      // Proves the backup exists before migrations run, and that they run in the new release.
+      INPUT_MIGRATE_COMMAND: 'ls "$HOME"/mydevil-deploy-backups/m1111_app-*.sql.gz && pwd > migrated.txt',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+
+    const files = backupFiles(d);
+    assert.equal(files.length, 1);
+    assert.match(files[0], /^m1111_app-\d{8}-\d{9}Z\.sql\.gz$/);
+    const args = fs.readFileSync(path.join(d.remote, 'mysqldump.args'), 'utf8');
+    for (const flag of ['--host=mysql1.mydevil.net', '--user=m1111', '--single-transaction', '--no-tablespaces', 'm1111_app']) {
+      assert.ok(args.includes(flag), `missing ${flag}`);
+    }
+    assert.ok(!/password/i.test(args), 'no password on the command line');
+    // Backups are private (umask 077) and outside the web root.
+    assert.equal(fs.statSync(path.join(d.remote, 'mydevil-deploy-backups', files[0])).mode & 0o077, 0);
+    assert.match(fs.readFileSync(path.join(s.live, 'migrated.txt'), 'utf8').trim(), /public_html\.next$/);
+    assert.equal(fs.readFileSync(outFile, 'utf8'), `db_backup_file=mydevil-deploy-backups/${files[0]}\n`);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e migrate (atomic): failed migration keeps the old release live', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\n', { mode: 0o600 });
+    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_ATOMIC: 'true', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_RESTART_DOMAIN: 'x.pl' });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /Migration failed.*NOT activated.*gunzip -c mydevil-deploy-backups\/m1111_app-.*\| mysql/);
+    assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
+    assert.ok(!fs.existsSync(path.join(s.live, 'index.html')));
+    assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')), 'must not restart after a failed migration');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e migrate: missing ~/.my.cnf stops before migrations', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /\.my\.cnf.*not found/);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')), 'migrations must not run without a backup');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+for (const [engine, cred, host, ext] of [
+  ['mysql', '.my.cnf', 'mysql1.mydevil.net', '.sql.gz'],
+  ['postgresql', '.pgpass', 'pgsql1.mydevil.net', '.dump'],
+]) {
+  test(`e2e migrate (${engine}): failed dump leaves no file, skips migrations, keeps older backups`, { skip: !hasRsync }, () => {
+    const d = setup();
+    try {
+      const s = siteDirs(d);
+      fs.mkdirSync(s.live, { recursive: true });
+      fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+      fs.writeFileSync(path.join(d.remote, cred), 'x\n', { mode: 0o600 });
+      const inputs = {
+        INPUT_DB_BACKUP: engine,
+        INPUT_DB_HOST: host,
+        INPUT_DB_NAME: 'm1111_app',
+        INPUT_DB_USER: 'm1111',
+        INPUT_DB_BACKUP_KEEP: '1',
+        INPUT_ATOMIC: 'true',
+        INPUT_MIGRATE_COMMAND: 'touch "$HOME/migrated"',
+      };
+      const ok = runAction(d, inputs);
+      assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+      const good = backupFiles(d);
+      assert.equal(good.length, 1);
+      fs.rmSync(path.join(d.remote, 'migrated'));
+
+      fs.writeFileSync(path.join(d.remote, 'dump.fail'), '');
+      for (let i = 0; i < 2; i++) {
+        const r = runAction(d, inputs);
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        assert.ok(!fs.existsSync(path.join(d.remote, 'migrated')), 'migrations must not run without a backup');
+      }
+      // No partial file, and the failed attempts did not push the good backup out of retention.
+      assert.deepEqual(backupFiles(d), good);
+      assert.ok(good[0].endsWith(ext));
+      assert.ok(fs.existsSync(path.join(s.live, 'index.html')), 'the first deploy stays live');
+    } finally {
+      fs.rmSync(d.root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('e2e migrate: postgresql backup and retention', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    fs.writeFileSync(path.join(d.remote, '.pgpass'), 'pgsql1.mydevil.net:5432:p1111_app:p1111_app:x\n', { mode: 0o600 });
+    // An unrelated database's backup with a similar prefix must survive retention.
+    fs.mkdirSync(path.join(d.remote, 'mydevil-deploy-backups'));
+    fs.writeFileSync(path.join(d.remote, 'mydevil-deploy-backups', 'p1111_app2-20200101-000000000Z.dump'), 'other');
+    const inputs = {
+      INPUT_DB_BACKUP: 'postgresql',
+      INPUT_DB_HOST: 'pgsql1.mydevil.net',
+      INPUT_DB_NAME: 'p1111_app',
+      INPUT_DB_BACKUP_KEEP: '2',
+      INPUT_MIGRATE_COMMAND: 'true',
+    };
+    for (let i = 0; i < 3; i++) {
+      const r = runAction(d, inputs);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    }
+    const files = backupFiles(d);
+    assert.equal(files.filter((f) => /^p1111_app-.*\.dump$/.test(f)).length, 2, files.join(','));
+    assert.ok(files.includes('p1111_app2-20200101-000000000Z.dump'));
+    const args = fs.readFileSync(path.join(d.remote, 'pg_dump.args'), 'utf8');
+    for (const flag of ['--host=pgsql1.mydevil.net', '--username=p1111_app', '--no-password', '--format=custom']) {
+      assert.ok(args.includes(flag), `missing ${flag}`);
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e migrate: dry run skips backup and migrations; invalid settings rejected', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\n', { mode: 0o600 });
+    const dry = runAction(d, { ...MYSQL_INPUTS, INPUT_DRY_RUN: 'true', INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.deepEqual(backupFiles(d), []);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')));
+
+    for (const [inputs, msg] of [
+      [{ ...MYSQL_INPUTS }, /db_backup requires migrate_command/],
+      [{ ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'true', INPUT_DB_NAME: 'x;rm' }, /Invalid db_name/],
+      [{ ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'true', INPUT_DB_BACKUP_DIR: 'domains/x.pl/public_html/b' }, /web root/],
+      [{ ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'true', INPUT_DB_BACKUP: 'mongodb' }, /db_backup must be one of/],
+    ]) {
+      const r = runAction(d, inputs);
+      assert.equal(r.status, 1, JSON.stringify(inputs));
+      assert.match(r.stdout, msg);
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Atomic mode safety guards
+// ---------------------------------------------------------------------------
+
+test('e2e atomic: dry run does not report preserved files as deleted', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, '.env'), 'SECRET=server');
+    fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_PRESERVE: '.env', INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /deleting\s+\.env/);
+    assert.match(r.stdout, /deleting\s+old\.txt/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: target inside a web root and commands touching the live dir are rejected', () => {
+  const d = setup();
+  try {
+    const nested = runAction(d, { INPUT_ATOMIC: 'true', INPUT_TARGET: 'domains/x.pl/public_html/app' });
+    assert.equal(nested.status, 1);
+    assert.match(nested.stdout, /inside a web root/);
+    const live = runAction(d, {
+      INPUT_ATOMIC: 'true',
+      INPUT_POST_DEPLOY_COMMAND: 'cd /usr/home/jan/domains/x.pl/public_html && npm ci',
+    });
+    assert.equal(live.status, 1);
+    assert.match(live.stdout, /post_deploy_command refers to the live directory/);
+    assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: at most two copies of the site exist during deployment', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.mkdirSync(s.prev); // release from two deployments ago
+    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'ls -a .. > ../dirs-during-deploy.txt' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const during = fs.readFileSync(path.join(s.domain, 'dirs-during-deploy.txt'), 'utf8').split('\n').filter((l) => l.startsWith('public_html'));
+    assert.deepEqual(during.sort(), ['public_html', 'public_html.next']);
+    assert.ok(fs.existsSync(s.prev), 'the replaced release is kept as .prev');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Security hardening
+// ---------------------------------------------------------------------------
+
+test('e2e: rsync rule syntax in exclude is rejected (would re-include .git)', () => {
+  const d = setup();
+  try {
+    for (const pattern of ['!', '+ .git', '- foo']) {
+      const r = runAction(d, { INPUT_EXCLUDE: pattern });
+      assert.equal(r.status, 1, pattern);
+      assert.match(r.stdout, /must not start with/);
+    }
+    assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e migrate: credentials file readable by others stops the backup', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\npassword=x\n', { mode: 0o644 });
+    fs.chmodSync(path.join(d.remote, '.my.cnf'), 0o644);
+    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /readable or writable by other users\. Run: chmod 600 ~\/\.my\.cnf/);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')));
+    assert.deepEqual(backupFiles(d), []);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: workflow commands are resumed even if remote output has no trailing newline', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    const r = runAction(d, { INPUT_POST_DEPLOY_COMMAND: 'printf no-newline' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const stops = r.stdout.match(/^::stop-commands::([0-9a-f]{32})$/gm) || [];
+    const resumes = r.stdout.match(/^::[0-9a-f]{32}::$/gm) || [];
+    assert.ok(stops.length >= 2);
+    assert.equal(resumes.length, stops.length, 'every stop-commands must be resumed on its own line');
+    assert.match(r.stdout, /no-newline\n::[0-9a-f]{32}::\n/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Atomic mode: excluded paths are carried over (same meaning as in the default mode)
+// ---------------------------------------------------------------------------
+
+test('e2e atomic: excluded server data survives repeated deployments', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(path.join(s.live, 'uploads', '2026'), { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'uploads', '2026', 'photo.jpg'), 'jpg');
+    fs.writeFileSync(path.join(s.live, 'old.php'), 'old');
+    const inputs = { INPUT_ATOMIC: 'true', INPUT_EXCLUDE: 'uploads/' };
+
+    const dry = runAction(d, { ...inputs, INPUT_DRY_RUN: 'true' });
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.doesNotMatch(dry.stdout, /deleting\s+uploads/);
+    assert.match(dry.stdout, /deleting\s+old\.php/);
+
+    for (let i = 1; i <= 2; i++) {
+      const r = runAction(d, inputs);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(fs.readFileSync(path.join(s.live, 'uploads', '2026', 'photo.jpg'), 'utf8'), 'jpg', `deploy ${i}`);
+      assert.ok(!fs.existsSync(path.join(s.live, 'old.php')), 'files that are not excluded are still replaced');
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: rebuilding a carried-over dir never touches the live release', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(path.join(s.live, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'v1');
+    // Overwrites the carried-over file IN PLACE (like some package managers do), then adds a new one.
+    const r = runAction(d, {
+      INPUT_ATOMIC: 'true',
+      INPUT_EXCLUDE: 'node_modules/',
+      INPUT_POST_DEPLOY_COMMAND: 'test -f node_modules/pkg/index.js && printf v2 > node_modules/pkg/index.js && touch node_modules/new.js',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v2');
+    assert.ok(fs.existsSync(path.join(s.live, 'node_modules', 'new.js')));
+    // The previous release (which was live while the command ran) still has its own copy.
+    assert.equal(fs.readFileSync(path.join(s.prev, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v1');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: unsafe exclude characters and ../<target> commands are rejected', () => {
+  const d = setup();
+  try {
+    const bad = runAction(d, { INPUT_ATOMIC: 'true', INPUT_EXCLUDE: 'a"; touch pwned; "' });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /exclude patterns may only contain/);
+    const rel = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'cd ../public_html && npm ci' });
+    assert.equal(rel.status, 1);
+    assert.match(rel.stdout, /refers to the live directory/);
+    assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

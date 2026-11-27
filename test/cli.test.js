@@ -1,0 +1,201 @@
+// Network-free tests of the CLI (bin/mydevil-deploy.js): "ssh" is replaced with a script that runs the
+// remote command locally (with $HOME set to the "server" directory), so the real rsync syncs files.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const CLI = path.join(import.meta.dirname, '..', 'bin', 'mydevil-deploy.js');
+const FAKE_KEY_BODY = Buffer.concat([
+  Buffer.from('openssh-key-v1\0', 'latin1'),
+  Buffer.from([0, 0, 0, 4]),
+  Buffer.from('none', 'latin1'),
+  Buffer.from('FAKE-KEY-MATERIAL-FOR-TESTS', 'latin1'),
+]).toString('base64');
+const FAKE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${FAKE_KEY_BODY}\n-----END OPENSSH PRIVATE KEY-----`;
+const KNOWN_HOSTS = 's1.mydevil.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTestsOnly000000000000000000';
+
+const hasRsync = spawnSync('rsync', ['--version']).status === 0;
+
+function setup() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'));
+  const d = { root, log: path.join(root, 'ssh.log'), envLog: path.join(root, 'ssh.env') };
+  for (const n of ['project', 'remote', 'temp', 'bin']) {
+    d[n] = path.join(root, n);
+    fs.mkdirSync(d[n]);
+  }
+  fs.writeFileSync(
+    path.join(d.bin, 'ssh'),
+    `#!/bin/sh
+echo "$@" >> '${d.log}'
+env >> '${d.envLog}'
+case "$*" in *StrictHostKeyChecking=yes*) ;; *) echo "missing StrictHostKeyChecking" >&2; exit 99;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -F|-i|-p|-o|-l) shift 2 ;;
+    -T|--) shift ;;
+    *) break ;;
+  esac
+done
+shift # user@host
+cd '${d.remote}' && HOME='${d.remote}' exec sh -c "$*"
+`,
+    { mode: 0o755 },
+  );
+  for (const site of ['example.com', 'other.com']) fs.mkdirSync(path.join(d.remote, 'domains', site), { recursive: true });
+  fs.mkdirSync(path.join(d.project, 'dist', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(d.project, '.github'));
+  fs.writeFileSync(path.join(d.project, 'dist', 'index.html'), 'hello');
+  fs.writeFileSync(path.join(d.project, 'dist', '.git', 'config'), '[core]');
+  fs.writeFileSync(path.join(d.project, '.github', 'ci.yml'), 'x');
+  return d;
+}
+
+function cli(d, args, env = {}) {
+  return spawnSync(process.execPath, [CLI, ...args], {
+    cwd: d.project,
+    encoding: 'utf8',
+    env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: d.root, TMPDIR: d.temp, ...env },
+  });
+}
+
+const BASE = ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains/example.com/public_html'];
+
+test('CLI --help and --version', () => {
+  const d = setup();
+  const help = cli(d, ['--help']);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /Usage: mydevil-deploy/);
+  const version = cli(d, ['--version']);
+  assert.equal(version.stdout.trim(), JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'))).version);
+});
+
+test('CLI rejects unknown options and invalid settings before touching the server', () => {
+  const d = setup();
+  const unknown = cli(d, [...BASE, '--bogus']);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /Unknown option '--bogus'/);
+  const shallow = cli(d, ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains', '--delete']);
+  assert.equal(shallow.status, 1);
+  assert.match(shallow.stderr, /too shallow/);
+  const outside = cli(d, [...BASE, '--source', '..']);
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /inside the current directory/);
+  assert.equal(fs.existsSync(d.log), false);
+});
+
+test('CLI uses the local ssh setup (agent, config) with strict host keys', { skip: !hasRsync }, () => {
+  const d = setup();
+  const r = cli(d, [...BASE, '--source', 'dist', '--post-deploy-command', 'echo done > post.txt'], {
+    SSH_AUTH_SOCK: '/tmp/agent.sock',
+    MYDEVIL_UNRELATED_SECRET: 'nope',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const target = path.join(d.remote, 'domains', 'example.com', 'public_html');
+  assert.equal(fs.readFileSync(path.join(target, 'index.html'), 'utf8'), 'hello');
+  assert.equal(fs.existsSync(path.join(target, '.git')), false);
+  assert.equal(fs.readFileSync(path.join(d.remote, 'post.txt'), 'utf8').trim(), 'done');
+  const log = fs.readFileSync(d.log, 'utf8');
+  assert.match(log, /PasswordAuthentication=no/);
+  assert.doesNotMatch(log, /IdentityAgent=none|-F \/dev\/null/);
+  const env = fs.readFileSync(d.envLog, 'utf8');
+  assert.match(env, /^SSH_AUTH_SOCK=\/tmp\/agent\.sock$/m);
+  assert.doesNotMatch(env, /MYDEVIL_UNRELATED_SECRET/);
+  assert.doesNotMatch(r.stdout, /::stop-commands::/);
+});
+
+test('CLI --identity and --known-hosts pin the key and the known_hosts file', { skip: !hasRsync }, () => {
+  const d = setup();
+  const key = path.join(d.root, 'id_test');
+  const kh = path.join(d.root, 'kh');
+  fs.writeFileSync(key, FAKE_KEY, { mode: 0o600 });
+  fs.writeFileSync(kh, KNOWN_HOSTS);
+  const r = cli(d, [...BASE, '--source', 'dist', '-i', key, '--known-hosts', kh]);
+  assert.equal(r.status, 0, r.stderr);
+  const log = fs.readFileSync(d.log, 'utf8');
+  assert.match(log, new RegExp(`-i ${key} -o IdentitiesOnly=yes`));
+  assert.match(log, new RegExp(`UserKnownHostsFile=${kh}`));
+  const missing = cli(d, [...BASE, '-i', path.join(d.root, 'nope')]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Identity file not found/);
+});
+
+test('CLI --config file, overridden by the command line; secrets and typos are rejected', { skip: !hasRsync }, () => {
+  const d = setup();
+  const cfg = path.join(d.project, 'mydevil-deploy.json');
+  fs.writeFileSync(
+    cfg,
+    JSON.stringify({ host: 's1.mydevil.net', username: 'login', target: 'domains/example.com/public_html', source: 'dist', dry_run: true }),
+  );
+  const r = cli(d, ['-c', cfg, '--target', 'domains/other.com/public_html']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Dry run: dist\/ -> s1\.mydevil\.net:domains\/other\.com\/public_html\//);
+  assert.equal(fs.existsSync(path.join(d.remote, 'domains', 'other.com', 'public_html', 'index.html')), false);
+
+  fs.writeFileSync(cfg, JSON.stringify({ host: 's1.mydevil.net', ssh_private_key: 'x' }));
+  assert.match(cli(d, ['-c', cfg]).stderr, /ssh_private_key must not be stored in a config file/);
+  fs.writeFileSync(cfg, JSON.stringify({ hots: 's1.mydevil.net' }));
+  assert.match(cli(d, ['-c', cfg]).stderr, /Unknown setting in .*: hots/);
+});
+
+test('CLI CI mode (MYDEVIL_SSH_KEY): isolated ssh, temporary key removed, workflow commands blocked', { skip: !hasRsync }, () => {
+  const d = setup();
+  const noHosts = cli(d, [...BASE], { MYDEVIL_SSH_KEY: FAKE_KEY });
+  assert.equal(noHosts.status, 1);
+  assert.match(noHosts.stderr, /requires MYDEVIL_KNOWN_HOSTS/);
+
+  const r = cli(d, [...BASE, '--source', 'dist'], {
+    MYDEVIL_SSH_KEY: FAKE_KEY,
+    MYDEVIL_KNOWN_HOSTS: KNOWN_HOSTS,
+    GITHUB_ACTIONS: 'true',
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const log = fs.readFileSync(d.log, 'utf8');
+  assert.match(log, /-F \/dev\/null/);
+  assert.match(log, /IdentityAgent=none/);
+  assert.match(r.stdout, /::add-mask::/);
+  assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
+  assert.doesNotMatch(fs.readFileSync(d.envLog, 'utf8'), /MYDEVIL_SSH_KEY|FAKE-KEY/);
+  assert.deepEqual(fs.readdirSync(d.temp).filter((n) => n.startsWith('mydevil-deploy-')), []);
+});
+
+test('CLI never uploads group- or world-writable modes (local umask 002)', { skip: !hasRsync }, () => {
+  const d = setup();
+  const src = path.join(d.project, 'dist');
+  fs.mkdirSync(path.join(src, 'sub'));
+  fs.writeFileSync(path.join(src, 'sub', 'run.sh'), '#!/bin/sh\n');
+  fs.chmodSync(path.join(src, 'sub', 'run.sh'), 0o777);
+  fs.chmodSync(path.join(src, 'index.html'), 0o666);
+  fs.chmodSync(path.join(src, 'sub'), 0o777);
+  fs.chmodSync(src, 0o775);
+  const target = path.join(d.remote, 'domains', 'example.com', 'public_html');
+  // A loose mode already on the server (from an earlier deployment) is tightened too.
+  fs.mkdirSync(target);
+  fs.chmodSync(target, 0o777);
+  const r = cli(d, [...BASE, '--source', 'dist']);
+  assert.equal(r.status, 0, r.stderr);
+  const mode = (p) => fs.statSync(path.join(target, p)).mode & 0o777;
+  assert.equal(mode('.'), 0o755);
+  assert.equal(mode('sub'), 0o755);
+  assert.equal(mode('index.html'), 0o644);
+  assert.equal(mode('sub/run.sh'), 0o755, 'execute bits are kept');
+});
+
+test('CLI accepts a ~/.ssh/config Host alias in local mode only', { skip: !hasRsync }, () => {
+  const d = setup();
+  const r = cli(d, ['--host', 'mydevil', '--username', 'login', '--target', 'domains/example.com/public_html', '--source', 'dist']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(d.log, 'utf8'), /-l login mydevil rsync --server /);
+  assert.equal(fs.readFileSync(path.join(d.remote, 'domains', 'example.com', 'public_html', 'index.html'), 'utf8'), 'hello');
+  // With MYDEVIL_SSH_KEY ~/.ssh/config is ignored, so an alias could never resolve.
+  const ci = cli(d, ['--host', 'mydevil', '--username', 'login', '--target', 'domains/example.com/public_html'], {
+    MYDEVIL_SSH_KEY: FAKE_KEY,
+    MYDEVIL_KNOWN_HOSTS: KNOWN_HOSTS,
+  });
+  assert.equal(ci.status, 1);
+  assert.match(ci.stderr, /Invalid host: mydevil/);
+  assert.match(cli(d, ['--host=-oProxyCommand=x', '--username', 'login', '--target', 'domains/example.com/public_html']).stderr, /Invalid host/);
+});

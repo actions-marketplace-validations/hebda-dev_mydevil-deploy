@@ -1,0 +1,101 @@
+name: 'MyDevil Deploy'
+description: 'Unofficial: secure deployment to MyDevil.net hosting via rsync over SSH, with zero npm dependencies.'
+author: 'hebda-dev'
+branding:
+  icon: 'upload-cloud'
+  color: 'red'
+
+inputs:
+  host:
+    description: 'MyDevil SSH server, e.g. s1.mydevil.net'
+    required: true
+  port:
+    description: 'SSH port'
+    required: false
+    default: '22'
+  username:
+    description: 'MyDevil account login'
+    required: true
+  ssh_private_key:
+    description: 'SSH private key (pass it via secrets!). Preferably a dedicated, passphrase-less ed25519 key used only for deployment.'
+    required: true
+  known_hosts:
+    description: 'known_hosts entry/entries for the server (pass via secrets or vars). Host key verification is always strict.'
+    required: true
+  source:
+    description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.'
+    required: false
+    default: '.'
+  target:
+    description: 'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute.'
+    required: true
+  delete:
+    description: 'Delete files on the server that do not exist in the source (rsync --delete).'
+    required: false
+    default: 'false'
+  exclude:
+    description: 'rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected.'
+    required: false
+    default: |
+      .github/
+  atomic:
+    description: 'Upload to "<target>.next" (unchanged files are copied on the server), run post_deploy_command there, then swap it with the live directory. The previous release is kept in "<target>.prev". Paths matching exclude are copied over from the live release (they belong to the server, as in the default mode); other files that exist only on the server are dropped. Exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ]. The target must not be nested inside a web root (public_*).'
+    required: false
+    default: 'false'
+  preserve:
+    description: 'Atomic mode only: paths relative to target whose server copy replaces the uploaded one (e.g. .env), one per line. Excluded paths are carried over automatically.'
+    required: false
+    default: ''
+  warmup_url:
+    description: 'Optional URL requested from the runner after deployment (and restart) to trigger the cold start; redirects are followed and the final response must be 2xx/3xx. 5xx is retried (the app may still be starting); 4xx fails at once.'
+    required: false
+    default: ''
+  dry_run:
+    description: 'Only show what would change (rsync --dry-run); post-deploy commands are skipped.'
+    required: false
+    default: 'false'
+  post_deploy_command:
+    description: 'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). In atomic mode it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
+    required: false
+    default: ''
+  migrate_command:
+    description: 'Optional command that applies database migrations on the server (e.g. "/usr/local/bin/npx24 prisma migrate deploy", "php artisan migrate --force"). Runs after post_deploy_command; in atomic mode inside the new release, before the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
+    required: false
+    default: ''
+  db_backup:
+    description: 'Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub.'
+    required: false
+    default: 'none'
+  db_host:
+    description: 'Database host for the backup, e.g. mysql1.mydevil.net or pgsql1.mydevil.net.'
+    required: false
+    default: ''
+  db_name:
+    description: 'Database name for the backup.'
+    required: false
+    default: ''
+  db_user:
+    description: 'Database user for the backup (defaults to db_name).'
+    required: false
+    default: ''
+  db_backup_dir:
+    description: 'Backup directory relative to the home directory; must not be inside a web root (public_*).'
+    required: false
+    default: 'mydevil-deploy-backups'
+  db_backup_keep:
+    description: 'Number of newest backups of this database to keep.'
+    required: false
+    default: '10'
+  restart_domain:
+    description: 'Optional: domain to restart with "devil www restart <domain>".'
+    required: false
+    default: ''
+
+outputs:
+  db_backup_file:
+    description: 'Path (relative to the home directory) of the database backup made before migrations.'
+
+runs:
+  using: 'node24'
+  main: 'src/main.js'
+  post: 'src/post.js'

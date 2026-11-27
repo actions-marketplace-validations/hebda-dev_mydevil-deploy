@@ -1,0 +1,324 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as lib from '../src/lib.js';
+
+test('getInput / getBooleanInput / getMultilineInput', () => {
+  const env = { INPUT_HOST: '  s1.mydevil.net ', INPUT_DELETE: 'true', INPUT_EXCLUDE: 'a\n\n# c\nb\r\n' };
+  assert.equal(lib.getInput('host', { env }), 's1.mydevil.net');
+  assert.throws(() => lib.getInput('missing', { env, required: true }));
+  assert.equal(lib.getBooleanInput('delete', { env }), true);
+  assert.equal(lib.getBooleanInput('nope', { env }), false);
+  assert.throws(() => lib.getBooleanInput('host', { env }));
+  assert.deepEqual(lib.getMultilineInput('exclude', { env }), ['a', 'b']);
+});
+
+test('escapeData prevents newline injection', () => {
+  assert.equal(lib.escapeData('a\n::set-output::x%'), 'a%0A::set-output::x%25');
+});
+
+test('validateHost / validateDomain', () => {
+  assert.equal(lib.validateHost('S1.MyDevil.net'), 's1.mydevil.net');
+  for (const bad of ['', 'localhost', '-oProxyCommand=x', 'a b.pl', 'a;b.pl', 'host.pl:22', 'x@y.pl']) {
+    assert.throws(() => lib.validateHost(bad), bad);
+  }
+  assert.equal(lib.validateSshHost('s1.mydevil.net'), 's1.mydevil.net');
+  assert.throws(() => lib.validateSshHost('mydevil'), /Invalid host/);
+  assert.equal(lib.validateSshHost('MyDevil', { allowAlias: true }), 'mydevil');
+  assert.equal(lib.validateSshHost('my_devil-2', { allowAlias: true }), 'my_devil-2');
+  for (const bad of ['', '-oProxyCommand=x', '-x', 'a b', 'a;b', 'host:22', 'x@y', 'a*', '.pl']) {
+    assert.throws(() => lib.validateSshHost(bad, { allowAlias: true }), /expected a host name or a Host alias/, bad);
+  }
+  assert.equal(lib.validateDomain('example.com'), 'example.com');
+  assert.throws(() => lib.validateDomain('example.com; rm -rf ~'));
+});
+
+test('validatePort', () => {
+  assert.equal(lib.validatePort('22'), 22);
+  for (const bad of ['0', '65536', '-1', '22 ', 'abc', '1e3']) assert.throws(() => lib.validatePort(bad), bad);
+});
+
+test('validateUsername', () => {
+  assert.equal(lib.validateUsername('jan_kowalski'), 'jan_kowalski');
+  for (const bad of ['-oX', 'a b', 'a@b', 'a;b', '']) assert.throws(() => lib.validateUsername(bad), bad);
+});
+
+test('validateTarget', () => {
+  assert.equal(lib.validateTarget('domains/example.com/public_html'), 'domains/example.com/public_html/');
+  assert.equal(lib.validateTarget('/usr/home/jan/domains/x.pl/public_nodejs/'), '/usr/home/jan/domains/x.pl/public_nodejs/');
+  assert.equal(lib.validateTarget('domains//x.pl'), 'domains/x.pl/');
+  for (const bad of ['', '/', '../etc', 'domains/../..', 'a b', '~/x', 'x;rm', '$(id)', '`id`', '-x/y', 'a/./b', 'a\nb']) {
+    assert.throws(() => lib.validateTarget(bad), JSON.stringify(bad));
+  }
+});
+
+test('validateTarget with delete=true requires a specific directory', () => {
+  assert.throws(() => lib.validateTarget('domains', { allowDelete: true }));
+  assert.throws(() => lib.validateTarget('/usr/home/jan', { allowDelete: true }));
+  assert.ok(lib.validateTarget('domains/x.pl/public_html', { allowDelete: true }));
+  assert.ok(lib.validateTarget('/usr/home/jan/domains', { allowDelete: true }));
+});
+
+test('resolveSource does not escape the workspace', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'out-'));
+  try {
+    fs.mkdirSync(path.join(ws, 'dist'));
+    fs.writeFileSync(path.join(ws, 'file.txt'), 'x');
+    fs.symlinkSync(outside, path.join(ws, 'link'));
+    assert.equal(lib.resolveSource('.', ws), fs.realpathSync(ws) + path.sep);
+    assert.equal(lib.resolveSource('dist', ws), path.join(fs.realpathSync(ws), 'dist') + path.sep);
+    assert.throws(() => lib.resolveSource('..', ws));
+    assert.throws(() => lib.resolveSource(outside, ws));
+    assert.throws(() => lib.resolveSource('link', ws));
+    assert.throws(() => lib.resolveSource('file.txt', ws));
+    assert.throws(() => lib.resolveSource('nope', ws));
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+// Minimal synthetic OpenSSH key: magic + ciphername (enough for the cipher check).
+function fakeOpensshKey(cipher, eol = '\n') {
+  const name = Buffer.from(cipher, 'latin1');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(name.length);
+  const body = Buffer.concat([Buffer.from('openssh-key-v1\0', 'latin1'), len, name, Buffer.alloc(32)]);
+  return `-----BEGIN OPENSSH PRIVATE KEY-----${eol}${body.toString('base64')}${eol}-----END OPENSSH PRIVATE KEY-----`;
+}
+
+test('normalizePrivateKey', () => {
+  const key = fakeOpensshKey('none', '\r\n');
+  assert.equal(lib.normalizePrivateKey(`  ${key}  `), key.replace(/\r\n/g, '\n') + '\n');
+  assert.throws(() => lib.normalizePrivateKey(fakeOpensshKey('aes256-ctr')), /Passphrase-protected/);
+  assert.throws(() => lib.normalizePrivateKey('-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----'));
+  assert.throws(() =>
+    lib.normalizePrivateKey('-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nabc\n-----END RSA PRIVATE KEY-----'),
+    /Passphrase-protected/,
+  );
+  assert.ok(lib.normalizePrivateKey('-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----'));
+  assert.throws(() => lib.normalizePrivateKey('-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END EC PRIVATE KEY-----'));
+  assert.throws(() => lib.normalizePrivateKey('ssh-ed25519 AAAA public'));
+  assert.throws(() =>
+    lib.normalizePrivateKey('-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n-----END ENCRYPTED PRIVATE KEY-----'),
+  );
+});
+
+test('normalizePrivateKey with real ssh-keygen keys', { skip: spawnSync('ssh-keygen', ['-?']).error !== undefined }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keys-'));
+  try {
+    const gen = (name, pass) => {
+      const r = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', pass, '-C', '', '-f', path.join(dir, name)]);
+      assert.equal(r.status, 0, String(r.stderr));
+      return fs.readFileSync(path.join(dir, name), 'utf8');
+    };
+    assert.ok(lib.normalizePrivateKey(gen('plain', '')));
+    assert.throws(() => lib.normalizePrivateKey(gen('enc', 'secret-pass')), /Passphrase-protected/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('validateExcludes always excludes .git', () => {
+  assert.deepEqual(lib.validateExcludes([]), ['.git']);
+  assert.deepEqual(lib.validateExcludes(['node_modules/', '.git']), ['.git', 'node_modules/']);
+  assert.throws(() => lib.validateExcludes(['a\nb']));
+  for (const bad of ['!', '+ .git', '+ .git/***', '- x', '-x']) assert.throws(() => lib.validateExcludes([bad]), bad);
+  assert.deepEqual(lib.validateExcludes(['*.log', 'node_modules/']), ['.git', '*.log', 'node_modules/']);
+});
+
+test('normalizeKnownHosts', () => {
+  assert.equal(lib.normalizeKnownHosts('# c\n\ns1.mydevil.net ssh-ed25519 AAAA\n'), 's1.mydevil.net ssh-ed25519 AAAA\n');
+  assert.throws(() => lib.normalizeKnownHosts(''));
+  assert.throws(() => lib.normalizeKnownHosts('garbage'));
+});
+
+test('sshOptions enforces strict host key checking', () => {
+  const opts = lib.sshOptions({ keyFile: '/t/k', knownHostsFile: '/t/kh', port: 22 }).join(' ');
+  assert.match(opts, /StrictHostKeyChecking=yes/);
+  assert.match(opts, /UserKnownHostsFile=\/t\/kh/);
+  assert.match(opts, /-F \/dev\/null/);
+  assert.match(opts, /BatchMode=yes/);
+  assert.doesNotMatch(opts, /StrictHostKeyChecking=no/);
+});
+
+test('quoteForRsyncShell', () => {
+  assert.equal(lib.quoteForRsyncShell('/a/b'), '/a/b');
+  assert.equal(lib.quoteForRsyncShell('/a b/c'), "'/a b/c'");
+  assert.throws(() => lib.quoteForRsyncShell("/a'b"));
+});
+
+test('buildRsyncArgs', () => {
+  const args = lib.buildRsyncArgs({
+    sourceDir: '/ws/',
+    target: 'domains/x.pl/public_html/',
+    user: 'jan',
+    host: 's1.mydevil.net',
+    sshOpts: ['-p', '22'],
+    excludes: ['.git/'],
+    del: true,
+    dryRun: true,
+  });
+  assert.ok(args.includes('--safe-links'));
+  assert.ok(args.includes('--chmod=go-w'));
+  assert.ok(args.includes('--delete-after'));
+  assert.ok(args.includes('--dry-run'));
+  assert.ok(args.includes('--exclude=.git/'));
+  assert.deepEqual(args.slice(-3), ['--', '/ws/', 'jan@s1.mydevil.net:domains/x.pl/public_html/']);
+  assert.equal(args[args.indexOf('--rsh') + 1], 'ssh -p 22');
+});
+
+test('buildRsyncArgs: --checksum always, --copy-dest only when given', () => {
+  const base = { sourceDir: '/ws/', target: 't/', user: 'u', host: 'h.pl', sshOpts: [], excludes: [] };
+  assert.ok(lib.buildRsyncArgs(base).includes('--checksum'));
+  assert.ok(!lib.buildRsyncArgs(base).some((a) => a.startsWith('--copy-dest')));
+  assert.ok(lib.buildRsyncArgs({ ...base, copyDest: '../public_html' }).includes('--copy-dest=../public_html'));
+});
+
+test('atomicPaths', () => {
+  assert.deepEqual(lib.atomicPaths('domains/x.pl/public_html/'), {
+    live: 'domains/x.pl/public_html',
+    next: 'domains/x.pl/public_html.next',
+    prev: 'domains/x.pl/public_html.prev',
+    name: 'public_html',
+  });
+  assert.equal(lib.atomicPaths('/usr/home/jan/domains/x.pl/public_nodejs/').name, 'public_nodejs');
+  assert.throws(() => lib.atomicPaths("a/b'c/"));
+  assert.throws(() => lib.atomicPaths('a/../b/'));
+});
+
+test('validatePreserve', () => {
+  assert.deepEqual(lib.validatePreserve(['.env', 'uploads/', 'storage/app']), ['.env', 'uploads', 'storage/app']);
+  for (const bad of ['/etc/passwd', '../x', 'a/../b', 'a b', '$(id)', '-rf', 'a/./b', '/']) {
+    assert.throws(() => lib.validatePreserve([bad]), bad);
+  }
+});
+
+test('remoteSh / assertSafeRemotePath reject shell syntax', () => {
+  assert.equal(lib.remoteSh('echo hi'), "sh -c 'echo hi'");
+  for (const bad of ["a'b", 'a!b', 'a\nb']) assert.throws(() => lib.remoteSh(bad), JSON.stringify(bad));
+  for (const bad of ['a;b', 'a b', '$x', '-x', 'a/../b', '`id`']) assert.throws(() => lib.assertSafeRemotePath(bad), bad);
+});
+
+test('atomic scripts', () => {
+  const paths = lib.atomicPaths('d/x.pl/public_html/');
+  assert.equal(
+    lib.atomicPrepareScript(paths),
+    "sh -c 'set -e; rm -rf d/x.pl/public_html.next d/x.pl/public_html.prev; mkdir d/x.pl/public_html.next'",
+  );
+  assert.equal(lib.atomicPreserveScript({ ...paths, preserve: [] }), null);
+  assert.match(lib.atomicPreserveScript({ ...paths, preserve: ['a/b'] }), /cp -Rp d\/x\.pl\/public_html\/a\/b d\/x\.pl\/public_html\.next\/a\/b/);
+});
+
+// Runs the generated remote scripts with the real /bin/sh against a temporary "server".
+function runRemote(script, cwd) {
+  return spawnSync('/bin/sh', ['-c', script], { cwd, encoding: 'utf8' });
+}
+
+test('atomicSwapScript: swaps, keeps .prev, and restores the live dir if the swap fails', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
+  try {
+    const paths = lib.atomicPaths('site/www/');
+    fs.mkdirSync(path.join(dir, 'site', 'www'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'site', 'www', 'v'), '1');
+
+    // Failure: .next does not exist -> live must be restored from .prev.
+    const fail = runRemote(lib.atomicSwapScript(paths), dir);
+    assert.notEqual(fail.status, 0);
+    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www', 'v'), 'utf8'), '1');
+    assert.ok(!fs.existsSync(path.join(dir, 'site', 'www.prev')));
+
+    // Success.
+    fs.mkdirSync(path.join(dir, 'site', 'www.next'));
+    fs.writeFileSync(path.join(dir, 'site', 'www.next', 'v'), '2');
+    assert.equal(runRemote(lib.atomicSwapScript(paths), dir).status, 0);
+    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www', 'v'), 'utf8'), '2');
+    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www.prev', 'v'), 'utf8'), '1');
+    assert.ok(!fs.existsSync(path.join(dir, 'site', 'www.next')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('validateWarmupUrl', () => {
+  assert.equal(lib.validateWarmupUrl('https://example.com'), 'https://example.com/');
+  for (const bad of ['ftp://x.pl', 'file:///etc/passwd', 'https://u:p@x.pl/', 'not a url']) {
+    assert.throws(() => lib.validateWarmupUrl(bad), bad);
+  }
+});
+
+test('database backup validation', () => {
+  assert.equal(lib.validateDbEngine(''), null);
+  assert.equal(lib.validateDbEngine('none'), null);
+  assert.equal(lib.validateDbEngine('MySQL'), 'mysql');
+  assert.throws(() => lib.validateDbEngine('sqlite'));
+  assert.equal(lib.validateDbIdentifier('m1111_app', 'db_name'), 'm1111_app');
+  for (const bad of ['', 'a-b', 'a b', 'a;b', '$x', 'x'.repeat(65)]) {
+    assert.throws(() => lib.validateDbIdentifier(bad, 'db_name'), JSON.stringify(bad));
+  }
+  assert.equal(lib.validateBackupDir('backups/db/'), 'backups/db');
+  for (const bad of ['/abs', '../x', 'domains/x.pl/public_html/b', 'public_nodejs', 'a b', '-x']) {
+    assert.throws(() => lib.validateBackupDir(bad), bad);
+  }
+  assert.equal(lib.validateBackupKeep('10'), 10);
+  for (const bad of ['0', '1001', '-1', 'x', '1.5']) assert.throws(() => lib.validateBackupKeep(bad), bad);
+  assert.equal(lib.backupTimestamp(new Date('2026-11-29T15:30:00.123Z')), '20261129-153000123Z');
+});
+
+test('dbBackupScript: no credentials on the command line, private files, retention', () => {
+  const base = { host: 'mysql1.mydevil.net', user: 'm1111', db: 'm1111_app', dir: 'bk', keep: 3, timestamp: '20261129-153000123Z' };
+  const mysql = lib.dbBackupScript({ ...base, engine: 'mysql' });
+  assert.equal(mysql.file, 'bk/m1111_app-20261129-153000123Z.sql.gz');
+  assert.match(mysql.script, /umask 077/);
+  assert.match(mysql.script, /--no-tablespaces/);
+  assert.match(mysql.script, /--loose-set-gtid-purged=OFF --loose-column-statistics=0 /);
+  assert.match(mysql.script, /find \.my\.cnf .*-perm -004.*chmod 600 ~\/\.my\.cnf/);
+  assert.match(mysql.script, /tail -n \+4/);
+  assert.doesNotMatch(mysql.script, /mysqldump[^;]*(--password|\s-p)/);
+  const pg = lib.dbBackupScript({ ...base, engine: 'postgresql', host: 'pgsql1.mydevil.net' });
+  assert.equal(pg.file, 'bk/m1111_app-20261129-153000123Z.dump');
+  assert.match(pg.script, /--no-password --format=custom/);
+  assert.throws(() => lib.dbBackupScript({ ...base, engine: 'mysql', db: 'x;y' }));
+  assert.throws(() => lib.dbBackupScript({ ...base, engine: 'mongodb' }));
+  assert.match(lib.dbRestoreHint({ ...base, engine: 'mysql', file: mysql.file }), /^gunzip -c bk\/.* \| mysql /);
+  assert.match(lib.dbRestoreHint({ ...base, engine: 'postgresql', file: pg.file }), /^pg_restore .*--clean/);
+});
+
+test('atomicPaths refuses targets nested inside a web root', () => {
+  assert.equal(lib.atomicPaths('domains/x.pl/public_html/').name, 'public_html');
+  assert.equal(lib.atomicPaths('/usr/home/jan/domains/x.pl/public_nodejs').name, 'public_nodejs');
+  for (const bad of ['domains/x.pl/public_html/app/', '/usr/home/jan/domains/x.pl/public_python/a/b']) {
+    assert.throws(() => lib.atomicPaths(bad), /inside a web root/, bad);
+  }
+});
+
+test('refersToLiveDir', () => {
+  const paths = lib.atomicPaths('domains/x.pl/public_nodejs/');
+  for (const cmd of ['cd /usr/home/jan/domains/x.pl/public_nodejs && npm ci', 'cp a domains/x.pl/public_nodejs/b']) {
+    assert.ok(lib.refersToLiveDir(cmd, paths), cmd);
+  }
+  assert.ok(lib.refersToLiveDir('cd ../public_nodejs && npm ci', paths));
+  for (const cmd of ['npm ci', 'ls domains/x.pl/public_nodejs.next', 'ls domains/x.pl/public_nodejs2', 'cd ../public_nodejs.prev', 'ls ../public_nodejs2']) {
+    assert.ok(!lib.refersToLiveDir(cmd, paths), cmd);
+  }
+  const abs = lib.atomicPaths('/usr/home/jan/domains/x.pl/public_html');
+  assert.ok(lib.refersToLiveDir('cd /usr/home/jan/domains/x.pl/public_html && php artisan migrate', abs));
+});
+
+test('atomic carry-over: allowed pattern characters and generated filters', () => {
+  assert.deepEqual(lib.validateAtomicExcludes(['.git', 'uploads/', '*.log', 'cache/[ab]?', 'a/b-c_d@e+f']), [
+    '.git', 'uploads/', '*.log', 'cache/[ab]?', 'a/b-c_d@e+f',
+  ]);
+  for (const bad of ['a b', 'a"b', '$HOME', '`id`', 'a\\b', 'a;b', 'a|b', '{a,b}']) {
+    assert.throws(() => lib.validateAtomicExcludes([bad]), bad);
+  }
+  const paths = lib.atomicPaths('d/x.pl/public_html/');
+  const script = lib.atomicCarryOverScript({ ...paths, excludes: ['.git', 'uploads/'] });
+  assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs/);
+  assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.next\//);
+  assert.doesNotMatch(script, /--link-dest/, 'carried-over files must be copies, not hard links');
+});

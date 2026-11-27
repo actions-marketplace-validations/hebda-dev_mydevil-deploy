@@ -1,0 +1,56 @@
+# Rozwój
+
+```bash
+npm test     # = node --test 'test/*.test.js'
+```
+
+Testy mają trzy warstwy:
+
+| Warstwa | Gdzie | Co sprawdza |
+|---------|-------|-------------|
+| **Jednostkowe** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js` | walidacja, budowanie argumentów i skryptów zdalnych, parsowanie kluczy, skaner logów, przypięte SHA w przykładach z README i dokumentacji, linki i kotwice między stronami dokumentacji, generator strony dokumentacji, składnia `action.yml`, metadane i lista plików pakietu npm |
+| **Lokalne end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | prawdziwy `rsync` z podstawionym lokalnym „ssh” (bez sieci): synchronizacja, `exclude`, `delete`, `dry_run`, komendy po deployu, restart, anulowanie, sprzątanie klucza, złośliwe parametry, tryb atomowy, warm-up, kopie baz i migracje; dla [CLI](cli.md): opcje i plik konfiguracyjny, lokalny i CI-owy tryb SSH, sprzątanie tymczasowego klucza, kreator `init` |
+| **Integracyjne** | `.github/workflows/integration.yml` (tylko CI) | sama akcja (`uses: ./`) na prawdziwym runnerze GitHuba z tymczasowym serwerem OpenSSH na `127.0.0.1` i jednorazowym kluczem, a potem kontrola bezpieczeństwa logów |
+
+Workflow integracyjny nie używa żadnych sekretów, więc działa też dla pull requestów z forków. Pierwszy job
+robi deploy w trybie domyślnym i atomowym (z kopią bazy i migracjami, z fałszywymi `devil` i `mysqldump`
+na „serwerze”) i sprawdza, że zły klucz hosta jest odrzucany. Celowo podsuwa też runnerowi komendy workflow:
+przez nazwę pliku i przez wyjście zdalnej komendy.
+Drugi job, `verify-logs`, pobiera **log i adnotacje tego joba przez API GitHuba** i kończy się błędem, jeśli:
+
+- w logu pojawi się którakolwiek linia klucza prywatnego — porównywane są skróty SHA-256, więc sam klucz
+  nigdy nie opuszcza joba, który go utworzył,
+- nagłówek klucza (`-----BEGIN … PRIVATE KEY-----`) pojawi się niezamaskowany,
+- wstrzyknięta komenda workflow została wykonana (stała się adnotacją), zamiast zostać wypisana jako tekst,
+- brakuje wstrzykniętego tekstu albo kanarka — co znaczyłoby, że sprawdzono zły log i test niczego nie dowiódł.
+
+`verify-logs` wypisuje tylko PASS/FAIL i liczby, nigdy treści logu. Token API wysyła wyłącznie do API GitHuba;
+przekierowanie do pobrania logu jest wykonywane bez niego.
+
+> **Lekcja dla Twoich workflow:** runner wypisuje parametry `with:` każdego kroku. Sekrety (`${{ secrets.* }}`)
+> są maskowane automatycznie, ale wartości z outputów kroków czy zmiennych już nie. Jeśli kiedyś generujesz
+> klucz w trakcie joba, zarejestruj go przez `::add-mask::` (linia po linii) *zanim* przekażesz go dalej —
+> tak jak robi to `test/integration/start-sshd.sh`.
+
+Wymagania runnera: Linux/macOS z `ssh` i `rsync` (są na `ubuntu-latest`). Windows nie jest wspierany.
+
+CI uruchamia testy na Node.js 26; sama akcja działa na runtime Node.js 24 runnera. Dependabot aktualizuje przypięte do SHA akcje
+w workflow; pakietów npm do aktualizowania nie ma. Dependabot nie edytuje plików Markdown, więc
+`test/readme-pins.test.js` blokuje pull request Dependabota, dopóki przykłady w README i w `docs/` nie dostaną nowego SHA —
+zaktualizuj je w tym samym pull requeście.
+
+## Wydawanie
+
+1. Ustaw `version` w `package.json` oraz przykłady `npx --yes mydevil-deploy@…` w `docs/cli.md` i
+   `docs/pl/cli.md` na nową wersję (`test/package.test.js` sprawdza, czy się zgadzają) i poczekaj na zielone CI na `main`.
+2. Opublikuj wydanie na GitHubie z tagiem `v<wersja>` na tym commicie. Żeby trafiło do
+   [GitHub Marketplace](https://github.com/marketplace?type=actions), zaznacz w formularzu wydania
+   „Publish this Action to the GitHub Marketplace”.
+3. Wydanie uruchamia `.github/workflows/publish.yml`. W środowisku `npm` sprawdza, czy tag zgadza się
+   z `package.json`, uruchamia testy i publikuje CLI w npm przez
+   [trusted publishing](https://docs.npmjs.com/trusted-publishers): token OIDC zamiast zapisanego tokenu npm
+   i automatyczne poświadczenie pochodzenia (provenance). W ustawieniach pakietu na npmjs.com jedynym zaufanym
+   wydawcą jest to repozytorium, `publish.yml` i środowisko `npm`, a tokeny są zablokowane.
+
+Użytkownicy przypinają akcję do pełnego SHA commita wydania z komentarzem `# v<wersja>`, dzięki czemu
+Dependabot może proponować aktualizacje. Raz wydany tag nigdy nie jest przesuwany.
