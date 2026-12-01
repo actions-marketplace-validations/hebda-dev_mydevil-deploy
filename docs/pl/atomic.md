@@ -71,3 +71,16 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
   `prepare_command` i `migrate_command` każde `cd` do działającego katalogu. Inaczej zmieniałyby działającą
   stronę zamiast nowego wydania; akcja odrzuca komendy, które wskazują działający katalog.
 - `atomic` oznacza dokładną kopię (jak `delete: true`) i ma to samo zabezpieczenie przed zbyt płytkimi ścieżkami.
+
+## Pierwszy deploy, blokada i znacznik wydania
+
+`strategy: atomic` jest domyślne. Każde wydanie dostaje znacznik `.mydevil-deploy/release.json` (id, czas, wersja
+narzędzia, strategia, commit). Katalogu, którego nazwa zaczyna się od kropki, serwer WWW MyDevil nie udostępnia.
+
+- **Pierwszy deploy do katalogu bez znacznika** zatrzymuje się, jeśli katalog ma pliki, i je wymienia: pliki, których
+  nie ma w źródle ani w `exclude`, zniknęłyby po drugim deployu. Dopisz do `exclude` to, co serwer ma zachować (np.
+  `wp-content/uploads/`), albo raz ustaw `adopt: true`: katalog zostanie najpierw skopiowany do
+  `<target>.pre-mydevil-deploy`, którego narzędzie nigdy nie usuwa. Pusty albo nieistniejący katalog niczego nie wymaga.
+- **Tylko jeden deploy naraz.** `preflight` tworzy `<target>.lock` (obok katalogu docelowego, nigdy w nim). Drugi deploy
+  zatrzymuje się z informacją, kto i od kiedy trzyma blokadę. Blokada znika na końcu, po błędzie i po anulowaniu
+  joba. Jeśli przerwany deploy ją zostawił, usuń ją przez `mydevil-deploy unlock --force` (zob. [CLI](cli.md)).

@@ -222,6 +222,20 @@ const CODES = Object.freeze({
       pl: 'Sprawdź domain w panelu MyDevil (devil www list): domena musi istnieć, a strona bez katalogu publicznego (np. proxy) wymaga target.',
     },
   },
+  'MDD-406': {
+    title: { en: 'Another deployment is running', pl: 'Trwa inny deploy' },
+    fix: {
+      en: 'Wait for it to finish. If it was killed and left its lock, remove the lock with mydevil-deploy unlock --force.',
+      pl: 'Poczekaj, aż się skończy. Jeśli został przerwany i zostawił blokadę, usuń ją przez mydevil-deploy unlock --force.',
+    },
+  },
+  'MDD-407': {
+    title: { en: 'The target has files this tool did not deploy', pl: 'Katalog docelowy ma pliki spoza tego narzędzia' },
+    fix: {
+      en: 'List what the server must keep in exclude, or set adopt: true once: a copy is kept in <target>.pre-mydevil-deploy.',
+      pl: 'Wpisz do exclude to, co serwer ma zachować, albo raz ustaw adopt: true: kopia zostanie w <target>.pre-mydevil-deploy.',
+    },
+  },
   'MDD-501': {
     title: { en: 'The database backup failed', pl: 'Kopia bazy się nie udała' },
     fix: {

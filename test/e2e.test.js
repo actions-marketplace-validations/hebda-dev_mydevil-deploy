@@ -102,6 +102,8 @@ function actionEnv(d, inputs) {
     INPUT_EXCLUDE: '*.env',
     INPUT_DELETE: 'false',
     INPUT_DRY_RUN: 'false',
+    // The tests below were written for strategy sync; the atomic default has its own tests.
+    INPUT_STRATEGY: 'sync',
     ...inputs,
   };
 }
@@ -251,6 +253,7 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
     while (isAlive() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     assert.equal(isAlive(), false, 'remote command still running after cancel');
     assert.deepEqual(fs.readdirSync(d.temp), [], 'key not removed after cancel');
+    assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html.lock')), 'lock not released after cancel');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -274,6 +277,12 @@ test('post.js only removes its own directory in RUNNER_TEMP', () => {
 // ---------------------------------------------------------------------------
 // Atomic mode
 // ---------------------------------------------------------------------------
+
+/** Marks a directory as deployed by this tool before (the release marker), so the adoption guard lets it be. */
+function markManaged(dir) {
+  fs.mkdirSync(path.join(dir, '.mydevil-deploy'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), '{"id":"earlier"}\n');
+}
 
 function siteDirs(d) {
   const domain = path.join(d.remote, 'domains', 'x.pl');
@@ -299,6 +308,7 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     fs.writeFileSync(path.join(d.ws, 'dist', 'uploads', '.gitkeep'), '');
 
     siteList(d, [['x.pl', 'nodejs']]);
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
       INPUT_PRESERVE: '.env\nuploads/\nmissing-dir',
@@ -359,6 +369,7 @@ test('e2e atomic: failing prepare_command leaves the live site untouched', { ski
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
     siteList(d, [['x.pl', 'nodejs']]);
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'exit 3', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
     assert.equal(r.status, 1);
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
@@ -366,7 +377,7 @@ test('e2e atomic: failing prepare_command leaves the live site untouched', { ski
     assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')), 'must not restart after a failure');
     // The failed step closes its log group and names the error code; no later step starts.
     assert.deepEqual(stepLines(r.stdout), ['run preflight', 'run upload', 'run shared', 'run prepare']);
-    assert.match(r.stdout, /::endgroup::\n    prepare: failed after [\d.]+ s \(MDD-401\)\n::error::MDD-401: ssh exited with 3/);
+    assert.match(r.stdout, /::endgroup::\n    prepare: failed after [\d.]+ s \(MDD-401\)\n[\s\S]*::error::MDD-401: ssh exited with 3/);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -378,11 +389,12 @@ test('e2e atomic: dry run changes nothing', { skip: !hasRsync }, () => {
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_DRY_RUN: 'true' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /deleting\s+old\.txt/);
-    assert.deepEqual(fs.readdirSync(s.domain), ['public_html']);
-    assert.deepEqual(fs.readdirSync(s.live), ['old.txt']);
+    assert.deepEqual(fs.readdirSync(s.domain), ['public_html'], 'a dry run takes no lock');
+    assert.deepEqual(fs.readdirSync(s.live).sort(), ['.mydevil-deploy', 'old.txt']);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -478,6 +490,8 @@ test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: 
     const outFile = path.join(d.root, 'output');
     fs.writeFileSync(outFile, '');
 
+    markManaged(s.live); // deployed by this tool before
+
     const r = runAction(d, {
       ...MYSQL_INPUTS,
       GITHUB_OUTPUT: outFile,
@@ -512,6 +526,7 @@ test('e2e migrate (atomic): failed migration keeps the old release live', { skip
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
     fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\n', { mode: 0o600 });
     siteList(d, [['x.pl', 'nodejs']]);
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_STRATEGY: 'atomic', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /Migration failed.*NOT activated.*gunzip -c mydevil-deploy-backups\/m1111_app-.*\| mysql/);
@@ -527,6 +542,7 @@ test('e2e migrate: missing ~/.my.cnf stops before migrations', { skip: !hasRsync
   const d = setup();
   try {
     fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    markManaged(siteDirs(d).live); // deployed by this tool before
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /\.my\.cnf.*not found/);
@@ -546,6 +562,7 @@ for (const [engine, cred, host, ext] of [
       const s = siteDirs(d);
       fs.mkdirSync(s.live, { recursive: true });
       fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+      markManaged(s.live); // deployed by this tool before
       fs.writeFileSync(path.join(d.remote, cred), 'x\n', { mode: 0o600 });
       const inputs = {
         INPUT_DB_BACKUP: engine,
@@ -645,6 +662,7 @@ test('e2e atomic: dry run does not report preserved files as deleted', { skip: !
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, '.env'), 'SECRET=server');
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PRESERVE: '.env', INPUT_DRY_RUN: 'true' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /deleting\s+\.env/);
@@ -678,10 +696,13 @@ test('e2e atomic: at most two copies of the site exist during deployment', { ski
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.mkdirSync(s.prev); // release from two deployments ago
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'ls -a .. > ../dirs-during-deploy.txt' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const during = fs.readFileSync(path.join(s.domain, 'dirs-during-deploy.txt'), 'utf8').split('\n').filter((l) => l.startsWith('public_html'));
-    assert.deepEqual(during.sort(), ['public_html', 'public_html.next']);
+    // Two copies of the site, plus the deployment lock (an empty directory with its owner file).
+    assert.deepEqual(during.sort(), ['public_html', 'public_html.lock', 'public_html.next']);
+    assert.ok(!fs.existsSync(path.join(s.domain, 'public_html.lock')), 'the lock is released at the end');
     assert.ok(fs.existsSync(s.prev), 'the replaced release is kept as .prev');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -751,6 +772,8 @@ test('e2e atomic: excluded server data survives repeated deployments', { skip: !
     fs.writeFileSync(path.join(s.live, 'old.php'), 'old');
     const inputs = { INPUT_STRATEGY: 'atomic', INPUT_EXCLUDE: 'uploads/' };
 
+    markManaged(s.live); // deployed by this tool before
+
     const dry = runAction(d, { ...inputs, INPUT_DRY_RUN: 'true' });
     assert.equal(dry.status, 0, dry.stdout + dry.stderr);
     assert.doesNotMatch(dry.stdout, /deleting\s+uploads/);
@@ -774,6 +797,7 @@ test('e2e atomic: rebuilding a carried-over dir never touches the live release',
     fs.mkdirSync(path.join(s.live, 'node_modules', 'pkg'), { recursive: true });
     fs.writeFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'v1');
     // Overwrites the carried-over file IN PLACE (like some package managers do), then adds a new one.
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
       INPUT_EXCLUDE: 'node_modules/',
@@ -841,6 +865,7 @@ test('e2e atomic: after_activate_command runs in the live directory after the sw
   try {
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
+    markManaged(s.live); // deployed by this tool before
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
       INPUT_AFTER_ACTIVATE_COMMAND: 'pwd > activated.txt && test -e index.html && test ! -e ../public_html.next',
@@ -848,7 +873,7 @@ test('e2e atomic: after_activate_command runs in the live directory after the sw
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(fs.readFileSync(path.join(s.live, 'activated.txt'), 'utf8'), /public_html\n$/);
     assert.deepEqual(stepLines(r.stdout).filter((l) => l.startsWith('run')), [
-      'run upload', 'run shared', 'run activate', 'run after_activate', 'run cleanup',
+      'run preflight', 'run upload', 'run shared', 'run activate', 'run after_activate', 'run cleanup',
     ]);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -904,6 +929,83 @@ test('e2e domain: unexpected devil output stops the deployment (MDD-404)', { ski
     assert.equal(r.status, 1);
     assert.match(r.stdout, /MDD-404: Unexpected output of "devil www list"/);
     assert.deepEqual(stepLines(r.stdout), ['run preflight']);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e guards: atomic by default; a directory this tool did not deploy needs adopt once', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'wp-config.php'), 'keep me');
+    const byDefault = { INPUT_STRATEGY: '' }; // no strategy given: atomic
+
+    const refused = runAction(d, byDefault);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stdout, /::error::MDD-407: domains\/x\.pl\/public_html already has files that mydevil-deploy did not deploy \(wp-config\.php\)/);
+    assert.deepEqual(fs.readdirSync(s.domain), ['public_html'], 'nothing changed, lock released');
+
+    const adopted = runAction(d, { ...byDefault, INPUT_ADOPT: 'true' });
+    assert.equal(adopted.status, 0, adopted.stdout + adopted.stderr);
+    assert.equal(fs.readFileSync(path.join(s.domain, 'public_html.pre-mydevil-deploy', 'wp-config.php'), 'utf8'), 'keep me');
+    const marker = JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8'));
+    assert.equal(marker.strategy, 'atomic');
+    assert.match(marker.id, /^\d{8}-\d{6}-[0-9a-f]{4}$/);
+
+    // Now the directory is managed: the next deployment needs no adopt.
+    const again = runAction(d, byDefault);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e guards: a held lock stops the deployment; unlock --force removes it', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    const lock = path.join(s.domain, 'public_html.lock');
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(path.join(lock, 'owner.txt'), 'token=other\nowner=github-actions run 7\nsince=2026-12-01T10:00:00.000Z\n');
+
+    const r = runAction(d, {});
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /::error::MDD-406: Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(owner=github-actions run 7, since=2026-12-01T10:00:00\.000Z\)/);
+    assert.ok(fs.existsSync(path.join(lock, 'owner.txt')), 'another deployment\'s lock is never removed');
+    assert.ok(!fs.existsSync(path.join(s.live, 'index.html')), 'nothing uploaded');
+
+    const cli = (args) =>
+      spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'bin', 'mydevil-deploy.js'), ...args], {
+        cwd: d.ws,
+        encoding: 'utf8',
+        env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: d.root, TMPDIR: d.temp },
+      });
+    const target = ['--host', 's1.mydevil.net', '--username', 'jan', '--target', 'domains/x.pl/public_html'];
+    const noForce = cli(['unlock', ...target]);
+    assert.equal(noForce.status, 1);
+    assert.match(noForce.stderr, /MDD-118: unlock removes the lock of another deployment/);
+    const forced = cli(['unlock', '--force', ...target]);
+    assert.equal(forced.status, 0, forced.stdout + forced.stderr);
+    assert.match(forced.stdout, /Removed the lock domains\/x\.pl\/public_html\.lock \(owner=github-actions run 7/);
+    assert.doesNotMatch(forced.stdout, /token=/);
+    assert.ok(!fs.existsSync(lock));
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e guards: sync writes the marker and delete never removes it', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    for (let i = 0; i < 2; i++) {
+      const r = runAction(d, { INPUT_STRATEGY: 'sync', INPUT_DELETE: 'true' });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).strategy, 'sync');
+    }
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

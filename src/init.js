@@ -155,12 +155,13 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     // --- How ------------------------------------------------------------------------------------
     const atomic = await p.yesNo({
       title: 'Atomic deployment? (strategy: atomic)',
+      def: true,
       help: [
-        'Uploads into <target>.next and swaps it in at once; the previous release stays in <target>.prev',
-        'for a quick rollback. Recommended for apps (Node.js, Python, Ruby). See https://mydevil-deploy.hebda.dev/atomic.html',
+        'The default: uploads into <target>.next and swaps it in at once; the previous release stays in <target>.prev',
+        'for a quick rollback. Answer n to upload straight into the target. See https://mydevil-deploy.hebda.dev/atomic.html',
       ],
     });
-    if (atomic) s.strategy = 'atomic';
+    if (!atomic) s.strategy = 'sync'; // atomic is the default
     if (!atomic) {
       s.delete = await p.yesNo({
         title: 'Delete server files missing from the source? (delete)',

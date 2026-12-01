@@ -82,6 +82,7 @@ jobs:
           known_hosts: ${{ steps.server.outputs.known_hosts }}
           source: it-site
           target: domains/it.example.test/public_html
+          strategy: sync
           delete: true
           # Overrides the default excludes: .git must still never be uploaded.
           exclude: .github/

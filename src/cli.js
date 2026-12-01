@@ -38,6 +38,7 @@ const helpCombined = (/** @type {string[]} */ names) => `  ${names.map((n) => `-
 const HELP = `Usage: mydevil-deploy --host <host> --username <login> --target <dir> [options]
        mydevil-deploy --config <file> [options]
        mydevil-deploy init [--output <file>] [--force]
+       mydevil-deploy unlock --force --host <host> --username <login> --target <dir>
 
 Deploys a local directory to MyDevil.net via rsync over SSH (unofficial).
 
@@ -53,6 +54,7 @@ ${helpFor('source')}
 ${helpFor('domain')}
 ${helpFor('target')}
 ${helpFor('strategy')}
+${helpFor('adopt')}
 ${helpFor('exclude')}
 ${helpFor('delete')}
 ${helpFor('preserve')}
@@ -70,6 +72,7 @@ ${helpFor('health_expect')}
 
 Setup:
 ${helpEntry('init', ['Ask for each setting (with a short explanation) and write a config', 'file; --output <file> (default mydevil-deploy.json), --force to overwrite'])}
+${helpEntry('unlock --force', ['Remove the server lock left by a deployment that was killed', '(takes the same connection settings and target or domain)'])}
 
 Other:
 ${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it'])}
@@ -83,9 +86,10 @@ is ignored — the same isolation as the GitHub Action.
 
 /**
  * @param {string[]} argv
+ * @param {{ unlock?: boolean }} [mode] unlock: also accept --force (mydevil-deploy unlock)
  * @returns {Record<string, string | boolean | (string | boolean)[] | undefined>}
  */
-function parseCommandLine(argv) {
+function parseCommandLine(argv, { unlock = false } = {}) {
   /** @type {Record<string, import('node:util').ParseArgsOptionDescriptor>} */
   const options = {
     identity: { type: 'string', short: 'i' },
@@ -93,6 +97,7 @@ function parseCommandLine(argv) {
     config: { type: 'string', short: 'c' },
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
+    ...(unlock ? { force: { type: 'boolean' } } : {}),
   };
   for (const n of STRING_SETTINGS) options[flag(n)] = { type: 'string' };
   for (const n of BOOLEAN_SETTINGS) options[flag(n)] = { type: 'boolean' };

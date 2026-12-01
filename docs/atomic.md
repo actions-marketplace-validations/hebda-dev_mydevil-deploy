@@ -69,3 +69,18 @@ the new release is prepared next to the live one and swapped in only when it is 
   any `cd` to the live directory from `prepare_command` and `migrate_command`. Otherwise they would modify the
   running site instead of the new release; the action refuses commands that mention the live directory.
 - `atomic` implies an exact copy (like `delete: true`) and uses the same safety check for shallow paths.
+
+## First deployment, the lock and the release marker
+
+`strategy: atomic` is the default. Every release gets a marker, `.mydevil-deploy/release.json` (id, time, tool
+version, strategy, commit). A directory whose name starts with a dot is not served by MyDevil's web server.
+
+- **The first deployment into a directory without the marker** stops if the directory has files, and lists them:
+  files that are neither in the source nor in `exclude` would be gone after the second deployment. Add what the
+  server must keep (e.g. `wp-content/uploads/`) to `exclude`, or set `adopt: true` once: the directory is first
+  copied to `<target>.pre-mydevil-deploy`, which the tool never deletes. An empty or missing directory needs
+  nothing.
+- **Only one deployment at a time.** `preflight` creates `<target>.lock` (next to the target, never inside it). A
+  second deployment stops with the owner and the time of the first. The lock is removed at the end, after a failure
+  and when the job is cancelled. If a deployment was killed and left it behind, remove it with
+  `mydevil-deploy unlock --force` (see [CLI](cli.md)).

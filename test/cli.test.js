@@ -62,7 +62,8 @@ function cli(d, args, env = {}) {
   });
 }
 
-const BASE = ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains/example.com/public_html'];
+// Written for strategy sync; the atomic default is tested end to end in test/e2e.test.js.
+const BASE = ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains/example.com/public_html', '--strategy', 'sync'];
 
 test('CLI --help and --version', () => {
   const d = setup();
@@ -78,7 +79,7 @@ test('CLI rejects unknown options and invalid settings before touching the serve
   const unknown = cli(d, [...BASE, '--bogus']);
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown option '--bogus'/);
-  const shallow = cli(d, ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains', '--delete']);
+  const shallow = cli(d, ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains', '--strategy', 'sync', '--delete']);
   assert.equal(shallow.status, 1);
   assert.match(shallow.stderr, /too shallow/);
   const outside = cli(d, [...BASE, '--source', '..']);

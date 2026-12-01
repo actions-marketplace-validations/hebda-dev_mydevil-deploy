@@ -40,14 +40,13 @@ test('init: atomic Node.js app, defaults accepted with Enter, only non-defaults 
     host: 's1.mydevil.net',
     username: 'login',
     source: 'dist',
-    strategy: 'atomic',
     preserve: ['.env'],
     target: 'domains/example.com/public_nodejs',
     prepare_command: 'npm ci --omit=dev',
     domain: 'example.com',
     health_url: 'https://example.com/',
   });
-  assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  Uploads into <target>\.next/);
+  assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  The default: uploads into <target>\.next/);
   assert.match(r.stdout, /mydevil-deploy --config mydevil-deploy\.json --dry-run/);
 });
 
@@ -70,6 +69,7 @@ test('init: invalid answers are explained and asked again', () => {
     host: 's1.mydevil.net',
     port: '2222',
     username: 'login',
+    strategy: 'sync',
     delete: true,
     exclude: ['node_modules/', '.env'],
     target: 'domains/example.com/public_html',
@@ -94,7 +94,6 @@ test('init: atomic commands must not cd into the live directory; database backup
   assert.deepEqual(readCfg(dir), {
     host: 's1.mydevil.net',
     username: 'login',
-    strategy: 'atomic',
     exclude: [],
     target: 'domains/example.com/public_nodejs',
     prepare_command: 'npm ci',

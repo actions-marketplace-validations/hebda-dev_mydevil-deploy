@@ -95,11 +95,11 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: site
           target: domains/example.com/public_html
-          delete: true
 ```
 
 - **Rollback:** Actions → *deploy-release* → *Run workflow*, enter a previous tag (e.g. `v1.2.2`).
-  With `delete: true` the deployed files match that release exactly (excluded paths are left untouched).
+  The deployed files match that release exactly (the default `strategy: atomic` replaces the whole release;
+  excluded paths are left untouched).
 - **Pre-releases** are skipped automatically; a manual run deploys any `vX.Y.Z` tag you enter.
 - **Only release tags:** the *Check the tag* step rejects anything that is not `vX.Y.Z` (optionally with a
   suffix such as `-rc.1`). The environment rule checks the branch the workflow was started from, not the

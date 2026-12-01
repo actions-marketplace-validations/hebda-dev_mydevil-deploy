@@ -16,6 +16,7 @@ import {
   atomicSwapScript,
 } from '../src/remote/atomic.js';
 import { dbBackupScript } from '../src/remote/db.js';
+import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, markerScript, adoptionCheckScript, adoptScript } from '../src/remote/guard.js';
 
 const REQUIRED = process.env.REQUIRE_SHELL_LINT === '1';
 
@@ -41,6 +42,13 @@ function scripts() {
       ...paths,
       excludes: ['.git', '.github/', 'uploads/', '*.log', 'node_modules/', 'public/[a-z]*'],
     });
+    const live = target.replace(/\/$/, '');
+    out[`lock-acquire-${name}`] = lockAcquireScript({ live, token: '0123abcd', owner: 'github-actions o/r run 42', since: '2026-12-01T10:00:00.000Z' });
+    out[`lock-release-${name}`] = lockReleaseScript({ live, token: '0123abcd' });
+    out[`lock-force-release-${name}`] = lockForceReleaseScript({ live });
+    out[`marker-${name}`] = markerScript({ dir: `${live}.next`, release: { id: '20261201-100000-ab12', strategy: 'atomic', commit: 'abc123' } });
+    out[`adoption-check-${name}`] = adoptionCheckScript({ live });
+    out[`adopt-${name}`] = adoptScript({ live });
     out[`atomic-preserve-${name}`] = /** @type {string} */ (
       atomicPreserveScript({ ...paths, preserve: ['.env', 'storage/app', 'config/local.json'] })
     );
@@ -71,7 +79,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const have = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined;
 
 test('remote scripts: generated for every configuration', () => {
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 22);
 });
 
 test('remote scripts: valid POSIX sh syntax (dash -n)', (t) => {

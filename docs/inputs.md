@@ -10,7 +10,8 @@
 | `source`              | no       | `.`                  | directory in the workspace; its **contents** are uploaded |
 | `domain`              | no       |                      | website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url` |
 | `target`              | yes, or `domain` |                      | server directory, relative to `$HOME` or absolute; with `domain` defaults to the site's public directory |
-| `strategy`            | no       | `sync`               | `atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
+| `strategy`            | no       | `atomic`             | `atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
+| `adopt`               | no       | `false`              | allow the first atomic deployment into a directory not created by this tool; a copy is kept in `<target>.pre-mydevil-deploy` |
 | `delete`              | no       | `false`              | `strategy: sync` only: delete files missing from the source (`--delete-after`) |
 | `exclude`             | no       | `.github/`           | rsync patterns, one per line; replaces the default. `.git` is **always** excluded; patterns starting with `!`, `+` or `-` (rsync rule syntax) are rejected |
 | `preserve`            | no       |                      | atomic mode: paths whose server copy replaces the uploaded one (e.g. `.env`), one per line; excluded paths are carried over automatically |
@@ -39,9 +40,9 @@ release is not activated.
 
 ## Limitations
 
-- **The default mode is not atomic.** Files are replaced one by one, so while rsync is running the site
+- **`strategy: sync` is not atomic.** Files are replaced one by one, so while rsync is running the site
   may briefly serve a mix of old and new files. Deletions (`delete: true`) happen only after all files were
-  transferred. Use [`strategy: atomic`](atomic.md) to swap in a complete release instead.
+  transferred. The default [`strategy: atomic`](atomic.md) swaps in a complete release instead.
 - **Files are compared by content** (`rsync --checksum`), so both sides read every file on each deployment.
   This is fast for typical sites, and only files whose content changed are transferred and listed in the log.
 - **The target directory must exist.** rsync does not create missing parent directories —

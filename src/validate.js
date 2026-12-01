@@ -129,8 +129,9 @@ function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
 }
 
 // Always excluded, regardless of the user's `exclude` input — uploading .git to a web root
-// would publicly expose the source code and its whole history.
-const ALWAYS_EXCLUDED = ['.git'];
+// would publicly expose the source code and its whole history. The release marker (/.mydevil-deploy/) belongs to
+// the server: it is never uploaded, and never removed by delete.
+const ALWAYS_EXCLUDED = ['.git', '/.mydevil-deploy/'];
 
 /**
  * Validates user patterns and prepends the always-excluded ones (deduplicated).
@@ -193,10 +194,10 @@ function validateHealthExpect(raw) {
 
 /**
  * @param {string} raw
- * @returns {'atomic' | 'sync'}
+ * @returns {'atomic' | 'sync'} atomic by default (decision D2)
  */
 function validateStrategy(raw) {
-  const v = raw.trim().toLowerCase() || 'sync';
+  const v = raw.trim().toLowerCase() || 'atomic';
   if (v !== 'atomic' && v !== 'sync') throw new MddError('MDD-123', `strategy must be atomic or sync, not "${raw}"`);
   return v;
 }

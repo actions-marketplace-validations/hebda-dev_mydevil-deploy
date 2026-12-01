@@ -89,8 +89,6 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieobsługiwany system operacyjny.** Uruchom na Linuksie albo macOS (runner linuksowy, np. ubuntu-latest, albo WSL na Windowsie).
 
-## Klucze, SSH i programy lokalne (2xx)
-
 ### MDD-122
 
 **Ustawienie ma nową nazwę.** Użyj nowej nazwy podanej w komunikacie (zob. dokumentację parametrów albo CLI).
@@ -102,6 +100,8 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 ### MDD-124
 
 **Restart niemożliwy.** restart to auto, true albo false; true wymaga domain, a devil restartuje tylko strony Node.js, Python i Ruby.
+
+## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201
 
@@ -146,6 +146,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 ### MDD-405
 
 **Strona nie pasuje do ustawień.** Sprawdź domain w panelu MyDevil (devil www list): domena musi istnieć, a strona bez katalogu publicznego (np. proxy) wymaga target.
+
+### MDD-406
+
+**Trwa inny deploy.** Poczekaj, aż się skończy. Jeśli został przerwany i zostawił blokadę, usuń ją przez mydevil-deploy unlock --force.
+
+### MDD-407
+
+**Katalog docelowy ma pliki spoza tego narzędzia.** Wpisz do exclude to, co serwer ma zachować, albo raz ustaw adopt: true: kopia zostanie w <target>.pre-mydevil-deploy.
 
 ## Bazy danych (5xx)
 

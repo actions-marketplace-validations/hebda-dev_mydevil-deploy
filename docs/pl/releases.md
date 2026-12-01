@@ -95,11 +95,11 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: site
           target: domains/example.com/public_html
-          delete: true
 ```
 
 - **Rollback:** Actions → *deploy-release* → *Run workflow*, podaj wcześniejszy tag (np. `v1.2.2`).
-  Przy `delete: true` wdrożone pliki dokładnie odpowiadają temu release'owi (wykluczone ścieżki pozostają nietknięte).
+  Wdrożone pliki dokładnie odpowiadają temu release'owi (domyślne `strategy: atomic` podmienia całe wydanie;
+  wykluczone ścieżki pozostają nietknięte).
 - **Pre-release'y** są automatycznie pomijane; ręczne uruchomienie wdraża dowolny podany tag `vX.Y.Z`.
 - **Tylko tagi wydań:** krok *Check the tag* odrzuca wszystko, co nie jest `vX.Y.Z` (opcjonalnie z sufiksem,
   np. `-rc.1`). Reguła środowiska sprawdza gałąź, z której uruchomiono workflow, a nie wdrażany tag, więc bez

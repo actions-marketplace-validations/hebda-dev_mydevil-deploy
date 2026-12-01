@@ -146,14 +146,29 @@ const SETTINGS = Object.freeze([
     type: 'string',
     action: {
       required: false,
-      default: 'sync',
+      default: 'atomic',
       description:
-        'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target.',
+        'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.',
     },
-    cli: { arg: '<atomic|sync>', help: ['atomic: upload to <target>.next and swap it in (previous kept in', '<target>.prev); sync: upload into the target (default sync)'] },
+    cli: { arg: '<atomic|sync>', help: ['atomic: upload to <target>.next and swap it in (previous kept in', '<target>.prev); sync: upload into the target (default atomic)'] },
     summary: {
       en: '`atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target',
       pl: '`atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego',
+    },
+  },
+  {
+    name: 'adopt',
+    type: 'boolean',
+    action: {
+      required: false,
+      default: 'false',
+      description:
+        'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once.',
+    },
+    cli: { help: ['Allow the first atomic deployment into an existing directory', '(a copy is kept in <target>.pre-mydevil-deploy)'] },
+    summary: {
+      en: 'allow the first atomic deployment into a directory not created by this tool; a copy is kept in `<target>.pre-mydevil-deploy`',
+      pl: 'zgoda na pierwszy atomowy deploy do katalogu, którego nie utworzyło narzędzie; kopia zostaje w `<target>.pre-mydevil-deploy`',
     },
   },
   {

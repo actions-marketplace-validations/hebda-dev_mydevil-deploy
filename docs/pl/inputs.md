@@ -10,7 +10,8 @@
 | `source`              | nie      | `.`                  | katalog w workspace; wysyłana jest jego **zawartość** |
 | `domain`              | nie      |                      | strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url` |
 | `target`              | tak albo `domain` |                      | katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony |
-| `strategy`            | nie      | `sync`               | `atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
+| `strategy`            | nie      | `atomic`             | `atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
+| `adopt`               | nie      | `false`              | zgoda na pierwszy atomowy deploy do katalogu, którego nie utworzyło narzędzie; kopia zostaje w `<target>.pre-mydevil-deploy` |
 | `delete`              | nie      | `false`              | tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`) |
 | `exclude`             | nie      | `.github/`           | wzorce rsync, po jednym w linii; zastępują domyślne. `.git` jest wykluczany **zawsze**; wzorce zaczynające się od `!`, `+` lub `-` (składnia reguł rsync) są odrzucane |
 | `preserve`            | nie      |                      | tryb atomowy: ścieżki, których wersja z serwera zastępuje wersję z uploadu (np. `.env`), po jednej w linii; wykluczone ścieżki są przenoszone automatycznie |
@@ -39,9 +40,9 @@ nowa wersja nie zostaje aktywowana.
 
 ## Ograniczenia
 
-- **Tryb domyślny nie jest atomowy.** Pliki są podmieniane po kolei, więc w trakcie działania rsync strona może
+- **`strategy: sync` nie jest atomowe.** Pliki są podmieniane po kolei, więc w trakcie działania rsync strona może
   przez chwilę serwować mieszankę starych i nowych plików. Usuwanie (`delete: true`) następuje dopiero po przesłaniu
-  wszystkich plików. Użyj [`strategy: atomic`](atomic.md), żeby podmieniać kompletne wydanie.
+  wszystkich plików. Domyślne [`strategy: atomic`](atomic.md) podmienia za to kompletne wydanie.
 - **Pliki są porównywane po zawartości** (`rsync --checksum`), więc przy każdym deployu obie strony czytają
   wszystkie pliki. Dla typowych stron to szybkie, a przesyłane i logowane są tylko pliki, których treść się zmieniła.
 - **Katalog docelowy musi istnieć.** rsync nie tworzy brakujących katalogów nadrzędnych —
