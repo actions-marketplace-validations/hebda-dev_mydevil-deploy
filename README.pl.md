@@ -113,6 +113,7 @@ Pełna dokumentacja jest w [`docs/pl/`](docs/pl/index.md) i online pod adresem *
 | [Szybki start](docs/pl/getting-started.md) | klucz do deployu, klucz hosta, sekrety i pierwszy workflow |
 | [Deploy przy GitHub Release](docs/pl/releases.md) | build i deploy w osobnych jobach, tagi wydań, rollback |
 | [Deploy atomowy](docs/pl/atomic.md) | wydania prawie bez przestoju w `<target>.releases` |
+| [Rollback](docs/pl/rollback.md) | przywrócenie wcześniejszego wydania z CLI albo z workflow |
 | [Migracje bazy danych](docs/pl/migrations.md) | migracje z automatyczną kopią MySQL/PostgreSQL |
 | [Parametry](docs/pl/inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](docs/pl/cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |

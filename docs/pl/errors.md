@@ -113,6 +113,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowa ścieżka shared.** Podaj ścieżki względne wobec katalogu docelowego, tylko przy strategy: atomic, bez zagnieżdżeń i bez powtórzeń w preserve.
 
+### MDD-128
+
+**Nieprawidłowe ustawienia rollbacku.** command to deploy albo rollback; rollback wymaga strategy: atomic, a rollback_to (--to) to id wydania, np. 20261201-101500-ab12.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201
@@ -174,6 +178,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 ### MDD-407
 
 **Katalog docelowy ma pliki spoza tego narzędzia.** Wpisz do exclude to, co serwer ma zachować, albo raz ustaw adopt: true: kopia zostanie w <target>.pre-mydevil-deploy.
+
+### MDD-408
+
+**Brak wydania, do którego można wrócić.** Uruchom mydevil-deploy releases, żeby zobaczyć zachowane wydania, i wskaż jedno przez --to (rollback_to w akcji), albo wdroż ponownie starszą wersję.
+
+### MDD-409
+
+**Rollback nie został potwierdzony.** Odpowiedz y na pytanie albo dodaj --yes, gdy nie ma terminala (skrypty, CI).
 
 ## Bazy danych (5xx)
 

@@ -113,6 +113,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid shared path.** Use paths relative to the target, only with strategy: atomic, none inside another and none also in preserve.
 
+### MDD-128
+
+**Invalid rollback settings.** command is deploy or rollback; a rollback needs strategy: atomic, and rollback_to (--to) is a release id such as 20261201-101500-ab12.
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201
@@ -174,6 +178,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 ### MDD-407
 
 **The target has files this tool did not deploy.** List what the server must keep in exclude, or set adopt: true once: a copy is kept in <target>.pre-mydevil-deploy.
+
+### MDD-408
+
+**No release to roll back to.** Run mydevil-deploy releases to see the kept releases and pick one with --to (rollback_to in the action), or deploy an older version again.
+
+### MDD-409
+
+**The rollback was not confirmed.** Answer y at the prompt, or pass --yes when no terminal is attached (scripts, CI).
 
 ## Databases (5xx)
 

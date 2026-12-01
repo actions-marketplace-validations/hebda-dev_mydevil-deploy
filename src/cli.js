@@ -39,6 +39,8 @@ const HELP = `Usage: mydevil-deploy --host <host> --username <login> --target <d
        mydevil-deploy --config <file> [options]
        mydevil-deploy init [--output <file>] [--force]
        mydevil-deploy unlock --force --host <host> --username <login> --target <dir>
+       mydevil-deploy releases [options]
+       mydevil-deploy rollback [--to <id>] [--yes] [options]
 
 Deploys a local directory to MyDevil.net via rsync over SSH (unofficial).
 
@@ -77,6 +79,12 @@ Setup:
 ${helpEntry('init', ['Ask for each setting (with a short explanation) and write a config', 'file; --output <file> (default mydevil-deploy.json), --force to overwrite'])}
 ${helpEntry('unlock --force', ['Remove the server lock left by a deployment that was killed', '(takes the same connection settings and target or domain)'])}
 
+Releases (strategy atomic; take the same settings as a deployment):
+${helpEntry('releases', ['List the live release and the earlier ones kept on the server'])}
+${helpEntry('rollback', ['Make an earlier release live again (by default the newest one older', 'than the live release), then run after_activate_command, the restart and', 'the health check; asks for confirmation. Migrations are not reverted'])}
+${helpEntry('  --to <id>', ['The release to roll back to (see releases)'])}
+${helpEntry('  --yes, -y', ['Do not ask (needed without a terminal)'])}
+
 Other:
 ${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it'])}
 ${helpEntry('--json', ['Print the steps, warnings, errors and a summary as JSON lines on stdout;', 'logs and the output of ssh and rsync go to stderr (format not stable before 1.0)'])}
@@ -90,10 +98,11 @@ is ignored — the same isolation as the GitHub Action.
 
 /**
  * @param {string[]} argv
- * @param {{ unlock?: boolean }} [mode] unlock: also accept --force (mydevil-deploy unlock)
+ * @param {{ unlock?: boolean, rollback?: boolean }} [mode] unlock: also accept --force (mydevil-deploy unlock);
+ *   rollback: also accept --to and --yes (mydevil-deploy rollback)
  * @returns {Record<string, string | boolean | (string | boolean)[] | undefined>}
  */
-function parseCommandLine(argv, { unlock = false } = {}) {
+function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
   /** @type {Record<string, import('node:util').ParseArgsOptionDescriptor>} */
   const options = {
     identity: { type: 'string', short: 'i' },
@@ -103,6 +112,7 @@ function parseCommandLine(argv, { unlock = false } = {}) {
     version: { type: 'boolean', short: 'v' },
     json: { type: 'boolean' },
     ...(unlock ? { force: { type: 'boolean' } } : {}),
+    ...(rollback ? { to: { type: 'string' }, yes: { type: 'boolean', short: 'y' } } : {}),
   };
   for (const n of STRING_SETTINGS) options[flag(n)] = { type: 'string' };
   for (const n of BOOLEAN_SETTINGS) options[flag(n)] = { type: 'boolean' };

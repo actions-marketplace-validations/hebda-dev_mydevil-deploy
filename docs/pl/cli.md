@@ -136,6 +136,20 @@ npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
 Polecenie pokazuje, kto i od kiedy trzymał blokadę. `--force` jest wymagane, bo usuwa też blokadę deployu, który
 wciąż trwa.
 
+## Wydania i rollback
+
+Przy `strategy: atomic` polecenie `releases` wypisuje działające wydanie i wcześniejsze, zachowane na serwerze,
+a `rollback` przywraca jedno z nich (domyślnie najnowsze starsze od działającego; `--to <id>` wskazuje inne).
+`rollback` pyta, zanim cokolwiek zmieni; tam, gdzie nie ma terminala, dodaj `--yes`. Oba przyjmują te same
+ustawienia co deploy:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
+```
+
+Co dzieje się po podmianie i jak wygląda workflow dla GitHub Actions, opisuje strona [Rollback](rollback.md).
+
 ## Plik konfiguracyjny
 
 Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzonym przez `init` albo ręcznie. Kluczami są nazwy parametrów w formie

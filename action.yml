@@ -119,6 +119,14 @@ inputs:
     description: 'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status).'
     required: false
     default: '200-399'
+  command:
+    description: 'What the action does: "deploy" (the default) or "rollback", which makes an earlier release live again (strategy atomic; see rollback_to), then runs after_activate_command, the restart and the health check. Migrations are not reverted. The CLI has the commands mydevil-deploy rollback and mydevil-deploy releases instead.'
+    required: false
+    default: ''
+  rollback_to:
+    description: 'With command: rollback, the id of the release to make live (e.g. 20261201-101500-ab12). Empty: the newest kept release older than the live one.'
+    required: false
+    default: ''
 
 outputs:
   release_id:

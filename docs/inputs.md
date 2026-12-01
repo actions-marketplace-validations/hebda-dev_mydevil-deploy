@@ -31,6 +31,8 @@
 | `restart`             | no       | `auto`               | `auto`: `devil www restart <domain>` for Node.js, Python and Ruby websites, skipped for others; `true` or `false` |
 | `health_url`          | no       |                      | URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once); with `domain` defaults to `https://<domain>/`, `off` disables it |
 | `health_expect`       | no       | `200-399`            | status code or range (e.g. `200`, `200-399`), or a text the page must contain |
+| `command`             | no       | `deploy`             | `deploy` (default) or `rollback`: make an earlier release live again — see [Rollback](rollback.md) |
+| `rollback_to`         | no       |                      | with `command: rollback`: the release id; empty means the newest one older than the live release |
 
 The steps these inputs drive, and their order, are described in [Deployment steps](steps.md). A failure in any
 step aborts the deployment.

@@ -112,6 +112,7 @@ The full documentation is in [`docs/`](docs/index.md) and online at **<https://m
 | [Quick start](docs/getting-started.md) | deploy key, host key, secrets and your first workflow |
 | [Deploy on GitHub release](docs/releases.md) | build and deploy in separate jobs, release tags, rollback |
 | [Atomic deployments](docs/atomic.md) | near zero-downtime releases in `<target>.releases` |
+| [Rollback](docs/rollback.md) | make an earlier release live again, from the CLI or a workflow |
 | [Database migrations](docs/migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
 | [Inputs](docs/inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](docs/cli.md) | `npx` deploys from your machine or another CI, with the same validation |

@@ -135,6 +135,20 @@ npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
 It prints who held the lock and since when. `--force` is required, because it also removes the lock of a
 deployment that is still running.
 
+## Releases and rollback
+
+With `strategy: atomic`, `releases` lists the live release and the earlier ones kept on the server, and
+`rollback` makes one of them live again (by default the newest one older than the live release; `--to <id>`
+picks another). `rollback` asks before it changes anything; pass `--yes` where no terminal is attached. Both
+take the same settings as a deployment:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
+```
+
+See [Rollback](rollback.md) for what runs after the swap and the workflow for GitHub Actions.
+
 ## Config file
 
 Settings you repeat on every deploy can live in a JSON file, created by `init` or by hand. It uses the input names as keys, in

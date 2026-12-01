@@ -53,15 +53,8 @@ every deployment is a new release, prepared next to the live one and swapped in 
   bakes the current absolute path into generated files (e.g. framework config caches, a Python virtualenv) would
   point to a directory that no longer exists after the swap. Generate such files in `after_activate_command`,
   at runtime, or with relative paths.
-- **Rollback**: the previous release is ready in `<target>.releases`; swapping it back is instant and needs no
-  upload. Until the `rollback` command is available, swap it by hand (replace `<id>` with the newest directory
-  in `public_html.releases`):
-
-  ```bash
-  ssh LOGIN@s1.mydevil.net 'cd domains/example.com && mv public_html public_html.failed && mv public_html.releases/<id> public_html'
-  ```
-
-  Or redeploy an older tag (see the release example above).
+- **Rollback**: the previous release is ready in `<target>.releases`; making it live again is instant and needs
+  no upload — see [Rollback](rollback.md). Or redeploy an older tag (see the release example above).
 - **Set `domain` for Node.js, Python and Ruby apps.** On a MyDevil server (checked in December 2026) PHP and
   static sites serve the new release right after the swap, but an app keeps running its old code until it is
   restarted; with `domain` that restart happens automatically.

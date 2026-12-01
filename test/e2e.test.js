@@ -1240,3 +1240,75 @@ test('e2e shared: seeded once, linked in every release, never copied; PHP gets t
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('e2e rollback (action): an earlier release goes live again without an upload, and forward again with rollback_to', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.domain, { recursive: true });
+    const base = { INPUT_STRATEGY: 'atomic', INPUT_AFTER_ACTIVATE_COMMAND: 'cat index.html > ../after.txt' };
+    const idOf = (r) => /release_id=(\S+)/.exec(fs.readFileSync(path.join(d.root, 'out'), 'utf8'))?.[1] ?? assert.fail(r.stdout);
+    const run = (inputs) => {
+      fs.writeFileSync(path.join(d.root, 'out'), '');
+      return runAction(d, { ...base, GITHUB_OUTPUT: path.join(d.root, 'out'), ...inputs });
+    };
+
+    // Nothing to roll back to after the first deployment.
+    const first = run({});
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    const v1 = idOf(first);
+    const none = run({ INPUT_COMMAND: 'rollback' });
+    assert.equal(none.status, 1);
+    assert.match(none.stdout, /MDD-408: No earlier release to roll back to/);
+
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'v2');
+    const second = run({});
+    assert.equal(second.status, 0, second.stdout + second.stderr);
+    const v2 = idOf(second);
+
+    // A dry run changes nothing.
+    const dry = run({ INPUT_COMMAND: 'rollback', INPUT_DRY_RUN: 'true' });
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.match(dry.stdout, new RegExp(`Rollback: domains/x\\.pl/public_html from release ${v2} to ${v1}`));
+    assert.match(dry.stdout, /activate: dry run, would swap .* keeping the live release in/);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v2');
+
+    const back = run({ INPUT_COMMAND: 'rollback' });
+    assert.equal(back.status, 0, back.stdout + back.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.readFileSync(path.join(s.domain, 'after.txt'), 'utf8'), 'hello', 'after_activate_command ran after the swap');
+    assert.equal(idOf(back), v1);
+    assert.deepEqual(releaseIds(s), [v2]);
+    assert.deepEqual(stepLines(back.stdout), [
+      'run preflight', 'skip upload', 'skip shared', 'skip prepare', 'skip migrate', 'run activate',
+      'run after_activate', 'skip restart', 'skip health', 'run cleanup',
+    ]);
+    assert.match(back.stdout, /upload: skipped \(rollback: the release is already on the server\)/);
+    assert.match(back.stdout, new RegExp(`Rollback finished: release ${v1} is live\\.`));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).id, v1, 'its own marker');
+
+    // Forward again: the default target is older than the live release, so the newer one needs rollback_to.
+    const again = run({ INPUT_COMMAND: 'rollback' });
+    assert.equal(again.status, 1);
+    assert.match(again.stdout, /MDD-408/);
+    const forward = run({ INPUT_COMMAND: 'rollback', INPUT_ROLLBACK_TO: v2 });
+    assert.equal(forward.status, 0, forward.stdout + forward.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v2');
+    assert.ok(!fs.existsSync(path.join(s.domain, 'public_html.lock')), 'the lock is released');
+
+    for (const [inputs, msg] of [
+      [{ INPUT_COMMAND: 'undo' }, /MDD-128: command must be deploy or rollback/],
+      [{ INPUT_ROLLBACK_TO: v1 }, /MDD-128: rollback_to needs command: rollback/],
+      [{ INPUT_COMMAND: 'rollback', INPUT_ROLLBACK_TO: '../x' }, /MDD-128: rollback_to is not a release id/],
+      [{ INPUT_COMMAND: 'rollback', INPUT_STRATEGY: 'sync' }, /MDD-128: rollback needs strategy: atomic/],
+      [{ INPUT_COMMAND: 'rollback', INPUT_ROLLBACK_TO: '20261201-000000-zzzz' }, /MDD-408: Cannot roll back to 20261201-000000-zzzz/],
+    ]) {
+      const bad = run(inputs);
+      assert.equal(bad.status, 1, JSON.stringify(inputs));
+      assert.match(bad.stdout, msg);
+    }
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v2', 'failed rollbacks change nothing');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
