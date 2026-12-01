@@ -222,6 +222,7 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
         INPUT_KNOWN_HOSTS: 's1.mydevil.net ssh-ed25519 AAAAC3Nza',
         INPUT_SOURCE: 'dist',
         INPUT_TARGET: 'domains/x.pl/public_html',
+        INPUT_EXCLUDE: '*.env',
         // The fake ssh execs the command, so this pid is the pid of the "ssh" child itself.
         INPUT_PREPARE_COMMAND: `echo $$ > '${pidFile}'; exec sleep 30`,
       },
@@ -770,7 +771,7 @@ test('e2e atomic: excluded server data survives repeated deployments', { skip: !
     fs.mkdirSync(path.join(s.live, 'uploads', '2026'), { recursive: true });
     fs.writeFileSync(path.join(s.live, 'uploads', '2026', 'photo.jpg'), 'jpg');
     fs.writeFileSync(path.join(s.live, 'old.php'), 'old');
-    const inputs = { INPUT_STRATEGY: 'atomic', INPUT_EXCLUDE: 'uploads/' };
+    const inputs = { INPUT_STRATEGY: 'atomic', INPUT_EXCLUDE: 'uploads/\n*.env' };
 
     markManaged(s.live); // deployed by this tool before
 
@@ -800,7 +801,7 @@ test('e2e atomic: rebuilding a carried-over dir never touches the live release',
     markManaged(s.live); // deployed by this tool before
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
-      INPUT_EXCLUDE: 'node_modules/',
+      INPUT_EXCLUDE: 'node_modules/\n*.env',
       INPUT_PREPARE_COMMAND: 'test -f node_modules/pkg/index.js && printf v2 > node_modules/pkg/index.js && touch node_modules/new.js',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -1006,6 +1007,83 @@ test('e2e guards: sync writes the marker and delete never removes it', { skip: !
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.equal(JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).strategy, 'sync');
     }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e upload guard: a secret in public_html stops before anything changes; allow_files lets it through', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(d.ws, 'dist', 'site.pem'), 'KEY');
+    fs.writeFileSync(path.join(d.ws, 'dist', 'app.js.map'), '{}');
+
+    const r = runAction(d, {});
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /::error::MDD-302: Files that look like secrets would be uploaded to a public directory \(domains\/x\.pl\/public_html\/\): site\.pem \(key or certificate\)/);
+    assert.deepEqual(stepLines(r.stdout), ['run preflight']);
+    assert.deepEqual(fs.readdirSync(s.domain), ['public_html'], 'the guard runs before the lock is taken');
+    assert.deepEqual(fs.readdirSync(s.live), [], 'nothing uploaded');
+
+    const ok = runAction(d, { INPUT_ALLOW_FILES: '/site.pem' });
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /Upload guard: let through by allow_files: site\.pem \(key or certificate\)/);
+    assert.match(ok.stdout, /Warning: upload guard: app\.js\.map \(source map \(reveals the source code\)\) will be uploaded to a public directory/);
+    assert.equal(fs.readFileSync(path.join(s.live, 'site.pem'), 'utf8'), 'KEY');
+
+    // Excluded files are not checked: the list comes from rsync with the same excludes.
+    fs.rmSync(path.join(s.live, 'site.pem'));
+    const excluded = runAction(d, { INPUT_EXCLUDE: '*.env\n*.pem' });
+    assert.equal(excluded.status, 0, excluded.stdout + excluded.stderr);
+    assert.ok(!fs.existsSync(path.join(s.live, 'site.pem')));
+
+    const bad = runAction(d, { INPUT_ALLOW_FILES: '../site.pem' });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /MDD-125: Invalid allow_files pattern/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e dry run: the step plan, the guards\' findings and a held lock, with nothing changed', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'old.html'), 'old');
+    fs.mkdirSync(path.join(s.domain, 'public_html.lock'));
+    fs.writeFileSync(path.join(s.domain, 'public_html.lock', 'owner.txt'), 'token=0123abcd\nowner=cli laptop\nsince=2026-12-01T10:00:00.000Z\n');
+    fs.writeFileSync(path.join(d.ws, 'dist', 'site.pem'), 'KEY');
+    const snapshot = () =>
+      fs.readdirSync(d.remote, { recursive: true }).sort().map((f) => {
+        const st = fs.lstatSync(path.join(d.remote, f));
+        return `${f} ${st.mode} ${st.size} ${st.mtimeMs}`;
+      });
+    const before = snapshot();
+
+    const r = runAction(d, {
+      INPUT_STRATEGY: 'atomic',
+      INPUT_DRY_RUN: 'true',
+      INPUT_PREPARE_COMMAND: 'touch prepared',
+      INPUT_HEALTH_URL: 'https://x.pl/up',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-302\): .*site\.pem/);
+    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-406\): Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(owner=cli laptop, since=2026-12-01T10:00:00\.000Z\)/);
+    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-407\): .*old\.html/);
+    assert.doesNotMatch(r.stdout, /token=/);
+    assert.match(r.stdout, /    shared: dry run, would copy .*from domains\/x\.pl\/public_html\/ into domains\/x\.pl\/public_html\.next\//);
+    assert.match(r.stdout, /    prepare: dry run, would run prepare_command in domains\/x\.pl\/public_html\.next\//);
+    assert.match(r.stdout, /    migrate: skipped \(migrate_command not set\)/);
+    assert.match(r.stdout, /    activate: dry run, would swap domains\/x\.pl\/public_html\.next\/ in as domains\/x\.pl\/public_html\//);
+    assert.match(r.stdout, /    health: dry run, would request https:\/\/x\.pl\/up and expect HTTP 200-399/);
+    assert.match(r.stdout, /deleting\s+old\.html/, 'the file changes are listed');
+    assert.deepEqual(stepLines(r.stdout), [
+      'run preflight', 'run upload', 'skip migrate', 'skip after_activate', 'skip restart', 'run cleanup',
+    ]);
+    assert.deepEqual(snapshot(), before, 'nothing changed on the server');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

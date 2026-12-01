@@ -202,6 +202,21 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'allow_files',
+    type: 'list',
+    action: {
+      required: false,
+      default: '',
+      description:
+        'Files the upload guard lets through, one pattern per line, relative to source (* within a name, ** across directories; a pattern without / matches the name anywhere). The guard stops a deployment that would upload files looking like secrets (.env, *.pem, *.key, id_rsa, *.sql, *.sqlite, *.bak, ...) to a public directory.',
+    },
+    cli: { arg: '<pattern>', help: ['Let this file through the upload guard (e.g. public/key.pem); repeatable'] },
+    summary: {
+      en: 'files the [upload guard](security.md#upload-guard) lets through, one pattern per line (`*`, `**`), relative to `source`',
+      pl: 'pliki, które [strażnik uploadu](security.md#strażnik-uploadu) przepuszcza, po jednym wzorcu w linii (`*`, `**`), względem `source`',
+    },
+  },
+  {
     name: 'preserve',
     type: 'list',
     action: {
@@ -223,7 +238,7 @@ const SETTINGS = Object.freeze([
       required: false,
       default: 'false',
       description:
-        'Only show what would change (rsync --dry-run); post-deploy commands are skipped.',
+        'Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read.',
     },
     cli: { short: 'n', help: ['Only show what would change'] },
     summary: {

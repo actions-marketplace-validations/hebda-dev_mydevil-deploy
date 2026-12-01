@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STEP_NAMES, runSteps, stepLogger } from '../src/steps.js';
+import { STEP_NAMES, previewStep, runSteps, stepLogger } from '../src/steps.js';
 import { MddError } from '../src/errors.js';
 
 const plan = (runs) => STEP_NAMES.map((name) => (runs[name] ? { name, run: runs[name] } : { name, skip: `no ${name}` }));
@@ -66,4 +66,32 @@ test('stepLogger: log groups on a runner, header lines elsewhere', () => {
         : ['==> upload (2/10)', '    upload: done in 1.5 s', '    restart: skipped (restart_domain not set)', '    migrate: failed after 0.2 s (MDD-402)'],
     );
   }
+});
+
+test('previewStep: a dry run reports what a step would do, or why it would be skipped, and runs nothing', async () => {
+  const events = [];
+  let ran = false;
+  let decided = false;
+  const steps = STEP_NAMES.map((name) => {
+    if (name === 'prepare') return previewStep({ name, run: async () => void (ran = true), plan: () => 'run prepare_command' });
+    if (name === 'migrate') return previewStep({ name, skip: 'migrate_command not set' });
+    // Decided at its turn (after preflight), like restart.
+    if (name === 'restart') return previewStep({ name, lazy: () => ((decided = true), { run: async () => void (ran = true), plan: () => 'restart' }) });
+    if (name === 'health') return previewStep({ name, run: async () => void (ran = true) });
+    return { name, skip: 'other' };
+  });
+  await runSteps(steps, (e) => events.push(e), () => 0);
+  assert.equal(ran, false);
+  assert.equal(decided, true);
+  const byStep = Object.fromEntries(events.map((e) => [e.step, e]));
+  assert.deepEqual(byStep.prepare, { type: 'step_skip', step: 'prepare', reason: 'dry run', plan: 'run prepare_command' });
+  assert.deepEqual(byStep.migrate, { type: 'step_skip', step: 'migrate', reason: 'migrate_command not set' });
+  assert.equal(byStep.restart.plan, 'restart');
+  assert.equal(byStep.health.plan, 'run');
+
+  const lines = [];
+  const log = stepLogger((l) => lines.push(l), { groups: false });
+  log(byStep.prepare);
+  log(byStep.migrate);
+  assert.deepEqual(lines, ['    prepare: dry run, would run prepare_command', '    migrate: skipped (migrate_command not set)']);
 });

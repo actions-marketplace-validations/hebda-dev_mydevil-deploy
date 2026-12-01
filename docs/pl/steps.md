@@ -6,7 +6,7 @@ linię nagłówka.
 
 | # | Krok | Co dziś robi | Pomijany, gdy |
 |---|---|---|---|
-| 1 | `preflight` | z `domain`: czyta `devil www list`, sprawdza, czy strona istnieje, bierze z niej `target`, jeśli nie jest ustawiony, i decyduje o restarcie; zakłada [blokadę](atomic.md#pierwszy-deploy-blokada-i-znacznik-wydania); w trybie atomowym sprawdza pierwszy deploy (`adopt`) | nigdy |
+| 1 | `preflight` | z `domain`: czyta `devil www list`, sprawdza, czy strona istnieje, bierze z niej `target`, jeśli nie jest ustawiony, i decyduje o restarcie; uruchamia [strażnika uploadu](security.md#strażnik-uploadu); zakłada [blokadę](atomic.md#pierwszy-deploy-blokada-i-znacznik-wydania); w trybie atomowym sprawdza pierwszy deploy (`adopt`) | nigdy |
 | 2 | `upload` | rsync do katalogu docelowego albo do `<target>.next` w [trybie atomowym](atomic.md) | nigdy |
 | 3 | `shared` | tryb atomowy: kopiuje wykluczone ścieżki i ścieżki `preserve` z działającego wydania do nowego | `strategy: sync` |
 | 4 | `prepare` | uruchamia `prepare_command` (tryb atomowy: w nowym wydaniu, zanim zostanie włączone) | `prepare_command` nie jest ustawione |
@@ -20,7 +20,16 @@ linię nagłówka.
 Nieudany krok kończy wdrożenie: jego grupa zamyka się z [kodem błędu](errors.md), a kolejne kroki się nie
 wykonują. W trybie atomowym błąd przed `activate` nie dotyka działającej strony.
 
-Przy `dry_run` wykonują się tylko `preflight` (bez blokady) i `upload` (jako podgląd); pozostałe kroki są pomijane.
+Przy `dry_run` nic się na serwerze nie zmienia. `preflight` tylko czyta: stronę, wynik strażnika uploadu, to,
+czy blokada jest zajęta, i czy katalog docelowy wymaga `adopt`; sprawdzenie, które zatrzymałoby deploy, staje
+się ostrzeżeniem, które to mówi. `upload` pokazuje zmiany plików (`rsync --dry-run`). Każdy pozostały krok
+mówi, co by zrobił, albo dlaczego zostałby pominięty:
+
+```text
+    prepare: dry run, would run prepare_command in domains/example.com/public_html.next/
+    migrate: skipped (migrate_command not set)
+    activate: dry run, would swap domains/example.com/public_html.next/ in as domains/example.com/public_html/, …
+```
 
 Przykład wyjścia CLI (`--strategy sync`):
 

@@ -25,6 +25,7 @@ What and where:
                                (a copy is kept in <target>.pre-mydevil-deploy)
   --exclude <pattern>          rsync --exclude pattern; repeatable. Replaces the default (.github/);
                                .git is always excluded
+  --allow-files <pattern>      Let this file through the upload guard (e.g. public/key.pem); repeatable
   --delete                     Sync only: delete files on the server that do not exist in the source
   --preserve <path>            strategy atomic: server copy of this path wins (e.g. .env); repeatable
   --dry-run, -n                Only show what would change

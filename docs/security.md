@@ -26,6 +26,8 @@ What the action does:
 - **Passphrase-protected keys are detected** up front (both OpenSSH and PEM formats) with a clear error.
 - **Source confined to the workspace**: after resolving symlinks, `source` must be inside `GITHUB_WORKSPACE`.
 - **`--safe-links`**: symlinks pointing outside the uploaded tree are skipped.
+- **Upload guard**: files that look like secrets never reach a public directory by accident — see
+  [Upload guard](#upload-guard).
 - **No group- or world-writable files** (`--chmod=go-w`): write permission for the group and others is
   removed from every uploaded file and directory, so a local `umask 002` (775/664) does not let other users
   of the server group modify your site. Execute bits are kept.
@@ -47,7 +49,8 @@ What you need to do:
 6. **Never interpolate untrusted data into `prepare_command`** (e.g. `${{ github.event.head_commit.message }}`,
    PR titles, branch names) — that is classic *script injection*. It is, by design, a shell command
    executed on the server; treat it as code.
-7. Remember that whatever is in `source` ends up on the server — exclude `.env`, keys, etc.
+7. Remember that whatever is in `source` ends up on the server — exclude `.env`, keys, etc. The
+   [upload guard](#upload-guard) catches the usual names, not every secret.
 8. **Pass the key only as a secret** (`${{ secrets.… }}`), never through a step output or a plain variable:
    the runner prints every step's `with:` inputs, and only secrets are masked automatically.
 9. **Keep application secrets out of `prepare_command` and `migrate_command`.** They are masked in the
@@ -61,6 +64,32 @@ What you need to do:
     for the duration of the deployment, so other jobs running as the same OS user could read it. Use ephemeral
     (one job per runner) self-hosted runners, and never self-hosted runners for public repositories.
 11. Report vulnerabilities privately — see [SECURITY.md](../SECURITY.md).
+
+## Upload guard
+
+Before anything changes on the server, `preflight` lists the files the upload would send (a local
+`rsync --dry-run` with the same `exclude` rules) and checks their names:
+
+| Files | In a public directory | Elsewhere |
+|---|---|---|
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and other SSH private keys, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (also compressed), `*.bak`, `*~` | **error** `MDD-302`, the deployment stops | warning |
+| `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | warning | warning |
+| `*.map` (source maps reveal the source code) | warning | — |
+
+A public directory is one the web server serves: everything under `public_html`, and `public/` of a
+Node.js, Python or Ruby application (`public_nodejs`, `public_python`, `public_ruby`). The guard judges by
+the `target` path; for any other target it only warns.
+
+When a file is meant to be uploaded, list it in `allow_files`, one pattern per line, relative to `source`:
+`*` matches within a name, `**` across directories, and a pattern without `/` matches the name in any
+directory.
+
+```yaml
+allow_files: |
+  public/.well-known/*.pem
+```
+
+`dry_run` reports the guard's findings without stopping, together with the rest of the plan.
 
 ## Hardening the deploy key
 

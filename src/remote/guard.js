@@ -70,6 +70,17 @@ function lockForceReleaseScript({ live }) {
 }
 
 /**
+ * Reads the lock without taking it (dry run): prints "FREE", or "LOCKED" followed by the owner file.
+ *
+ * @param {{ live: string }} opts
+ * @returns {string}
+ */
+function lockStatusScript({ live }) {
+  const { lock } = guardPaths(live);
+  return remoteSh(`if test -d ${lock}; then echo LOCKED; cat ${lock}/owner.txt 2>/dev/null; else echo FREE; fi`);
+}
+
+/**
  * Writes the release marker into a release directory: .mydevil-deploy/release.json (a dot directory, so the
  * web server refuses to serve it).
  *
@@ -119,6 +130,7 @@ export {
   lockAcquireScript,
   lockReleaseScript,
   lockForceReleaseScript,
+  lockStatusScript,
   markerScript,
   adoptionCheckScript,
   adoptScript,

@@ -56,6 +56,7 @@ ${helpFor('target')}
 ${helpFor('strategy')}
 ${helpFor('adopt')}
 ${helpFor('exclude')}
+${helpFor('allow_files')}
 ${helpFor('delete')}
 ${helpFor('preserve')}
 ${helpFor('dry_run')}

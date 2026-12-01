@@ -101,6 +101,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Restart niemożliwy.** restart to auto, true albo false; true wymaga domain, a devil restartuje tylko strony Node.js, Python i Ruby.
 
+### MDD-125
+
+**Nieprawidłowy wzorzec allow_files.** Podaj ścieżki względne wobec źródła, po jednej w linii: * w obrębie nazwy, ** przez katalogi, bez „..”.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201
@@ -119,11 +123,19 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nie można uruchomić lokalnego programu.** Zainstaluj ssh i rsync i upewnij się, że są w PATH.
 
+### MDD-205
+
+**Program wypisał więcej, niż narzędzie czyta.** Dotyczy listy plików strażnika uploadu: wyklucz duże katalogi generowane (np. node_modules), których serwer nie potrzebuje.
+
 ## Wysyłka (3xx)
 
 ### MDD-301
 
 **Wysyłka się nie udała.** Przeczytaj komunikaty rsync i ssh powyżej: najczęstsze przyczyny to odrzucony klucz, niezgodny klucz hosta albo brak katalogu.
+
+### MDD-302
+
+**Pliki wyglądające na sekrety trafiłyby do katalogu publicznego.** Usuń je ze źródła albo dodaj do exclude; jeśli mają być publiczne, wpisz je do allow_files.
 
 ## Kroki na serwerze (4xx)
 
