@@ -35,9 +35,13 @@ inputs:
     required: false
     default: ''
   strategy:
-    description: 'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target.'
+    description: 'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.'
     required: false
-    default: 'sync'
+    default: 'atomic'
+  adopt:
+    description: 'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once.'
+    required: false
+    default: 'false'
   delete:
     description: 'strategy sync only: delete files on the server that do not exist in the source (rsync --delete).'
     required: false

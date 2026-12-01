@@ -1,5 +1,5 @@
 // GitHub Action entry point: reads INPUT_*, writes the SSH key to RUNNER_TEMP and runs deploy().
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getBooleanInput, getInput, getMultilineInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
@@ -10,8 +10,11 @@ import { stepLogger } from './steps.js';
 import { RENAMED } from './settings.js';
 import { MddError } from './errors.js';
 
+const PKG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
 let tmpDir = null;
 let currentChild = null;
+/** ssh arguments that release the server lock while this run holds it (see deploy's io.lock). */
+let lockRelease = null;
 
 function cleanup() {
   if (tmpDir) {
@@ -36,6 +39,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
         /* already gone */
       }
     }
+    // Release the server lock before the key is removed; bounded, as the runner kills the job soon after.
+    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000 });
     cleanup();
     setFailed(`Deployment cancelled (${sig})`);
     process.exit(1);
@@ -98,7 +103,20 @@ async function main() {
     sourceDir,
     baseDir: workspace,
     sshOpts,
-    io: { run, info, setOutput, event: stepLogger(info, { groups: true }) },
+    io: {
+      run,
+      info,
+      setOutput,
+      event: stepLogger(info, { groups: true }),
+      lock: (args) => {
+        lockRelease = args;
+      },
+    },
+    meta: {
+      owner: `github-actions ${process.env.GITHUB_REPOSITORY ?? ''} run ${process.env.GITHUB_RUN_ID ?? '?'}`,
+      version: PKG.version,
+      commit: process.env.GITHUB_SHA ?? '',
+    },
   });
 }
 

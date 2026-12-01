@@ -89,8 +89,6 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Unsupported operating system.** Run on Linux or macOS (a Linux runner such as ubuntu-latest, or WSL on Windows).
 
-## Keys, SSH and local programs (2xx)
-
 ### MDD-122
 
 **A setting was renamed.** Use the new name given in the message (see the docs of the inputs or the CLI).
@@ -102,6 +100,8 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 ### MDD-124
 
 **Restart not possible.** restart is auto, true or false; true needs domain, and devil restarts only Node.js, Python and Ruby websites.
+
+## Keys, SSH and local programs (2xx)
 
 ### MDD-201
 
@@ -146,6 +146,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 ### MDD-405
 
 **The website does not fit the settings.** Check domain against the MyDevil panel (devil www list): it must exist, and a site without a public directory (e.g. proxy) needs target.
+
+### MDD-406
+
+**Another deployment is running.** Wait for it to finish. If it was killed and left its lock, remove the lock with mydevil-deploy unlock --force.
+
+### MDD-407
+
+**The target has files this tool did not deploy.** List what the server must keep in exclude, or set adopt: true once: a copy is kept in <target>.pre-mydevil-deploy.
 
 ## Databases (5xx)
 

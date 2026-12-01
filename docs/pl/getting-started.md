@@ -79,15 +79,16 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: .
           target: domains/example.com/public_nodejs
-          delete: true
           exclude: |
             .github/
             node_modules/
             .env
-          prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev
           domain: example.com
 ```
 
+Deploy jest domyślnie [atomowy](atomic.md). Pierwszy deploy na stronę, która ma już pliki, zatrzymuje się i je
+wymienia: dopisz do `exclude` to, co serwer ma zachować, albo raz ustaw `adopt: true` (kopia zostaje).
 Z `domain` narzędzie przed wysłaniem sprawdza stronę przez `devil www list`, restartuje aplikacje Node.js, Python i
 Ruby, a na koniec odpytuje `https://example.com/`. Dla strony statycznej/PHP: `target: domains/example.com/public_html`
 (albo bez `target`: `domain` sam go ustali); strony PHP nie są restartowane.

@@ -1,6 +1,7 @@
 Usage: mydevil-deploy --host <host> --username <login> --target <dir> [options]
        mydevil-deploy --config <file> [options]
        mydevil-deploy init [--output <file>] [--force]
+       mydevil-deploy unlock --force --host <host> --username <login> --target <dir>
 
 Deploys a local directory to MyDevil.net via rsync over SSH (unofficial).
 
@@ -19,7 +20,9 @@ What and where:
                                target, restart and health_url
   --target <dir>               Target directory on the server, relative to $HOME or absolute
   --strategy <atomic|sync>     atomic: upload to <target>.next and swap it in (previous kept in
-                               <target>.prev); sync: upload into the target (default sync)
+                               <target>.prev); sync: upload into the target (default atomic)
+  --adopt                      Allow the first atomic deployment into an existing directory
+                               (a copy is kept in <target>.pre-mydevil-deploy)
   --exclude <pattern>          rsync --exclude pattern; repeatable. Replaces the default (.github/);
                                .git is always excluded
   --delete                     Sync only: delete files on the server that do not exist in the source
@@ -41,6 +44,8 @@ After the upload (run on the server):
 Setup:
   init                         Ask for each setting (with a short explanation) and write a config
                                file; --output <file> (default mydevil-deploy.json), --force to overwrite
+  unlock --force               Remove the server lock left by a deployment that was killed
+                               (takes the same connection settings and target or domain)
 
 Other:
   --config, -c <file>          JSON file with the settings above (snake_case keys, e.g. "dry_run");

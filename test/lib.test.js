@@ -133,11 +133,11 @@ test('normalizePrivateKey with real ssh-keygen keys', { skip: spawnSync('ssh-key
 });
 
 test('validateExcludes always excludes .git', () => {
-  assert.deepEqual(lib.validateExcludes([]), ['.git']);
-  assert.deepEqual(lib.validateExcludes(['node_modules/', '.git']), ['.git', 'node_modules/']);
+  assert.deepEqual(lib.validateExcludes([]), ['.git', '/.mydevil-deploy/']);
+  assert.deepEqual(lib.validateExcludes(['node_modules/', '.git']), ['.git', '/.mydevil-deploy/', 'node_modules/']);
   assert.throws(() => lib.validateExcludes(['a\nb']));
   for (const bad of ['!', '+ .git', '+ .git/***', '- x', '-x']) assert.throws(() => lib.validateExcludes([bad]), bad);
-  assert.deepEqual(lib.validateExcludes(['*.log', 'node_modules/']), ['.git', '*.log', 'node_modules/']);
+  assert.deepEqual(lib.validateExcludes(['*.log', 'node_modules/']), ['.git', '/.mydevil-deploy/', '*.log', 'node_modules/']);
 });
 
 test('normalizeKnownHosts', () => {
@@ -342,8 +342,8 @@ test('validateHealthExpect: a status code or range, or one line of text', () => 
   }
 });
 
-test('validateStrategy: atomic or sync, sync by default', () => {
-  assert.equal(lib.validateStrategy(''), 'sync');
+test('validateStrategy: atomic or sync, atomic by default', () => {
+  assert.equal(lib.validateStrategy(''), 'atomic');
   assert.equal(lib.validateStrategy('ATOMIC'), 'atomic');
   assert.throws(() => lib.validateStrategy('blue-green'), /MDD-123/);
 });

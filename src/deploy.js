@@ -8,6 +8,8 @@ import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserve
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
+import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, markerScript, adoptionCheckScript, adoptScript } from './remote/guard.js';
+import { randomToken } from './ssh.js';
 import { runSteps, stepLogger } from './steps.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
@@ -25,6 +27,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const user = validateUsername(get.str('username', { required: true }));
   const del = get.bool('delete');
   const dryRun = get.bool('dry_run');
+  const adopt = get.bool('adopt');
   const strategy = validateStrategy(get.str('strategy'));
   const atomic = strategy === 'atomic';
   if (atomic && del) {
@@ -67,7 +70,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, paths: null, excludes, preserve,
+    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
@@ -107,10 +110,13 @@ function validateRestart(raw) {
  *   sourceDir — resolved local directory (resolveSource), with a trailing separator
  *   baseDir   — directory the source is shown relative to in the log
  *   sshOpts   — options for ssh/rsync (sshOptions or localSshOptions)
- *   io        — { run(cmd, args): Promise, info(msg), setOutput(name, value), event?(stepEvent) }
- *               without `event`, steps are reported as plain lines through `info`
+ *   io        — { run(cmd, args, opts?): Promise<string>, info(msg), setOutput(name, value), event?(stepEvent),
+ *                 lock?(releaseArgs | null) }
+ *               without `event`, steps are reported as plain lines through `info`; `lock` receives the ssh
+ *               arguments that release the server lock while it is held (for cancellation), then null
+ *   meta      — { owner, version, commit }: who deploys, written into the lock and the release marker
  */
-async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
+async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   const { host, user, del, dryRun, atomic, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
   const remote = `${user}@${host}`;
   const emit = io.event ?? stepLogger(io.info, { groups: false });
@@ -122,22 +128,75 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
   const step = (name, run, skip) => (run ? { name, run } : { name, skip });
 
-  // preflight: read-only checks before anything changes on the server.
+  // preflight: checks before anything changes on the server. Without dry run it also takes the lock.
   let siteType = '';
-  const preflight = step(
-    'preflight',
-    cfg.domain &&
-      (async () => {
-        const site = findSite(parseWwwList(await sshCapture('devil www list')), cfg.domain);
-        siteType = site.type;
-        if (!cfg.target) setTarget(cfg, defaultTarget(site));
-        if (cfg.restart === 'true' && !RESTARTABLE.includes(site.type)) {
-          throw new MddError('MDD-124', `restart: true, but ${cfg.domain} is a "${site.type}" website, which devil cannot restart`);
+  /** @type {string | null} the token of the lock this deployment holds */
+  let lockToken = null;
+  const now = new Date();
+  const safe = (v) => String(v ?? '').replace(/[^A-Za-z0-9 ._:@+=,/-]/g, '_').slice(0, 120);
+  const releaseLock = async () => {
+    if (!lockToken) return;
+    const token = lockToken;
+    lockToken = null;
+    io.lock?.(null);
+    await ssh(lockReleaseScript({ live: live(), token }));
+  };
+  const live = () => cfg.target.replace(/\/+$/, '');
+  const preflight = step('preflight', async () => {
+    if (cfg.domain) {
+      const site = findSite(parseWwwList(await sshCapture('devil www list')), cfg.domain);
+      siteType = site.type;
+      if (!cfg.target) setTarget(cfg, defaultTarget(site));
+      if (cfg.restart === 'true' && !RESTARTABLE.includes(site.type)) {
+        throw new MddError('MDD-124', `restart: true, but ${cfg.domain} is a "${site.type}" website, which devil cannot restart`);
+      }
+      io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
+    }
+    if (!dryRun) {
+      const token = randomToken();
+      const answer = await sshCapture(
+        lockAcquireScript({ live: live(), token, owner: safe(meta.owner || 'unknown'), since: now.toISOString() }),
+      );
+      if (!answer.startsWith('ACQUIRED')) {
+        const owner = answer.split('\n').filter((l) => /^(owner|since)=/.test(l)).join(', ') || 'unknown owner';
+        throw new MddError('MDD-406', `Another deployment holds the lock ${live()}.lock (${owner}). If it is gone, remove the lock with "mydevil-deploy unlock --force".`);
+      }
+      lockToken = token;
+      io.lock?.(['ssh', [...sshOpts, '-T', '--', remote, lockReleaseScript({ live: live(), token })]]);
+      io.info(`Lock taken: ${live()}.lock`);
+    }
+    if (atomic) {
+      const [state, ...entries] = (await sshCapture(adoptionCheckScript({ live: live() }))).trim().split('\n');
+      if (state === 'UNMANAGED') {
+        const list = entries.slice(0, 20).join(', ') + (entries.length > 20 ? ', …' : '');
+        if (!cfg.adopt) {
+          const why =
+            `${live()} already has files that mydevil-deploy did not deploy (${list}). With strategy: atomic, files ` +
+            'that are not in the source and not excluded would be removed on the second deployment. Add what the ' +
+            `server must keep to exclude, or set adopt: true once to keep a copy in ${live()}.pre-mydevil-deploy.`;
+          if (!dryRun) throw new MddError('MDD-407', why);
+          io.info(`Warning: the deployment would stop here (MDD-407): ${why}`);
         }
-        io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
-      }),
-    'domain not set',
-  );
+        else if (dryRun) {
+          io.info(`adopt: would copy ${live()} to ${live()}.pre-mydevil-deploy first`);
+        } else {
+          io.info(`adopt: copying ${live()} to ${live()}.pre-mydevil-deploy (kept; never deleted by this tool)`);
+          await ssh(adoptScript({ live: live() }));
+        }
+      }
+    }
+  });
+  const marker = (dir) =>
+    ssh(markerScript({
+      dir,
+      release: {
+        id: `${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomToken().slice(0, 4)}`,
+        time: now.toISOString(),
+        tool: safe(`mydevil-deploy ${meta.version || ''}`.trim()),
+        strategy: cfg.strategy,
+        ...(meta.commit ? { commit: safe(meta.commit) } : {}),
+      },
+    }));
   const restartStep = {
     name: 'restart',
     lazy: () => {
@@ -176,6 +235,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
   }
 
   let backupFile = null;
+  try {
   await runSteps(
     [
       preflight,
@@ -188,6 +248,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         } else {
           io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
           await rsync({ target, del });
+          await marker(live());
         }
       }),
       step(
@@ -232,6 +293,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         'activate',
         atomic &&
           (async () => {
+            await marker(cfg.paths.next);
             io.info(`Swapping releases (previous one kept in ${cfg.paths.prev}/)`);
             await ssh(atomicSwapScript(cfg.paths));
           }),
@@ -254,12 +316,33 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
       restartStep,
       step('health', cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)), 'health_url not set (or off)'),
       step('cleanup', async () => {
+        await releaseLock();
         io.info('Deployment finished successfully.');
       }),
     ],
     emit,
   );
+  } finally {
+    // A failed step must not leave the lock behind; releasing is best effort.
+    await releaseLock().catch((e) => io.info(`Could not release the lock: ${detailOf(e)}`));
+  }
   return backupFile ? { dbBackupFile: backupFile } : {};
+}
+
+/**
+ * mydevil-deploy unlock --force: removes the server lock whoever holds it, after showing its owner.
+ */
+async function unlock({ cfg, sshOpts, io }) {
+  const remote = `${cfg.user}@${cfg.host}`;
+  const capture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
+  if (!cfg.target) setTarget(cfg, defaultTarget(findSite(parseWwwList(await capture('devil www list')), cfg.domain)));
+  const live = cfg.target.replace(/\/+$/, '');
+  const out = (await capture(lockForceReleaseScript({ live }))).trim().split('\n');
+  if (out.at(-1) === 'REMOVED') {
+    io.info(`Removed the lock ${live}.lock (${out.slice(0, -1).filter((l) => !l.startsWith('token=')).join(', ') || 'no owner file'}).`);
+  } else {
+    io.info(`No lock at ${live}.lock.`);
+  }
 }
 
 /**
@@ -331,4 +414,4 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
   throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts.${certHint}`);
 }
 
-export { readConfig, deploy, DEFAULT_EXCLUDES };
+export { readConfig, deploy, unlock, DEFAULT_EXCLUDES };

@@ -26,6 +26,7 @@ wdrożenia są wszędzie takie same.
 | `src/rsync.js` | argumenty uploadu | wyłącznie tablice argumentów; `.git` jest zawsze wykluczony |
 | `src/remote/sh.js` | skrypty uruchamiane na serwerze | każda ścieżka jest ponownie sprawdzana ścisłym wzorcem; skrypty są opakowane w `sh -c '…'` i odrzucają apostrofy |
 | `src/remote/atomic.js` | tryb atomowy na serwerze | `.next`/`.prev` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy |
+| `src/remote/guard.js` | blokada, znacznik wydania, adopcja na serwerze | blokada przez `mkdir` (atomowe), zwalniana tylko tokenem właściciela; wartości w skryptach ze ścisłego alfabetu |
 | `src/remote/devil.js` | wyjście `devil` na serwerze | czytane po kolumnach; nieznany układ to błąd, nigdy zgadywanie |
 | `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |
 | `src/errors.js` | błędy pokazywane użytkownikowi | każdy błąd to `MddError` z kodem z katalogu, opisanym w [Kodach błędów](errors.md) |

@@ -50,7 +50,7 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 | `--source` | `source`, relative to the current directory. It must stay inside it, so `..` is rejected |
 | `--domain`, `--target` | `domain`, `target` |
 | `--exclude <pattern>` | `exclude`. Repeat the option for several patterns. Giving it replaces the default (`.github/`) |
-| `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` or `sync`), `delete`, `dry_run` |
+| `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, the default, or `sync`), `adopt`, `delete`, `dry_run` |
 | `--preserve <path>` | `preserve`, repeatable |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | the [database backup](migrations.md) inputs |
@@ -96,6 +96,19 @@ The file contains only the values that differ from the defaults. It is written t
 `mydevil-deploy.json`, or to `--output <file>` (`-o`). An existing file is replaced only after you confirm
 it or pass `--force`. `init` never asks for the SSH key or known_hosts. Ctrl+C or the end of input stops
 the wizard without writing anything. The file is meant to be committed with the project.
+
+## Removing a stale lock with `unlock`
+
+A deployment holds a lock on the server (`<target>.lock`, see [Atomic deployments](atomic.md#first-deployment-the-lock-and-the-release-marker))
+and removes it at the end, after a failure and on cancellation. If a deployment was killed hard and left the
+lock behind, the next one stops with `MDD-406`. Remove the lock with the same connection settings and target:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
+```
+
+It prints who held the lock and since when. `--force` is required, because it also removes the lock of a
+deployment that is still running.
 
 ## Config file
 

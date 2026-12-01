@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // CLI entry point: `npx mydevil-deploy --host ... --username ... --target ...`.
 // Same settings, validation and deployment flow as the GitHub Action (src/deploy.js).
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { info, setFailed, setOutput, setSecret } from '../src/workflow.js';
 import { resolveSource } from '../src/validate.js';
 import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
-import { readConfig, deploy } from '../src/deploy.js';
+import { readConfig, deploy, unlock } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
 import { runInit } from '../src/init.js';
@@ -19,6 +20,8 @@ const IN_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
 
 let tmpDir = null;
 let currentChild = null;
+/** ssh arguments that release the server lock while this run holds it. */
+let lockRelease = null;
 
 function cleanup() {
   if (tmpDir) {
@@ -42,6 +45,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
         /* already gone */
       }
     }
+    // Release the server lock before a temporary key is removed; bounded, so Ctrl+C never hangs.
+    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000 });
     cleanup();
     fail(`Deployment cancelled (${sig})`);
     process.exit(1);
@@ -78,7 +83,12 @@ async function init(argv) {
 
 async function main() {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
-  const args = parseCommandLine(process.argv.slice(2));
+  // mydevil-deploy unlock --force <settings>: removes a lock left by a deployment that was killed.
+  const isUnlock = process.argv[2] === 'unlock';
+  const args = parseCommandLine(process.argv.slice(isUnlock ? 3 : 2), { unlock: isUnlock });
+  if (isUnlock && !args.help && !args.force) {
+    throw new MddError('MDD-118', 'unlock removes the lock of another deployment, even a running one; run it with --force');
+  }
   if (args.help) return void process.stdout.write(HELP);
   if (args.version) return void process.stdout.write(`${PKG.version}\n`);
   if (process.platform === 'win32') {
@@ -133,12 +143,23 @@ async function main() {
       currentChild = null;
     });
 
+  if (isUnlock) return void (await unlock({ cfg, sshOpts, io: { run, info } }));
+
   const result = await deploy({
     cfg,
     sourceDir,
     baseDir: cwd,
     sshOpts,
-    io: { run, info, setOutput, event: stepLogger(info, { groups: IN_GITHUB_ACTIONS }) },
+    io: {
+      run,
+      info,
+      setOutput,
+      event: stepLogger(info, { groups: IN_GITHUB_ACTIONS }),
+      lock: (lockArgs) => {
+        lockRelease = lockArgs;
+      },
+    },
+    meta: { owner: `cli ${os.hostname()}`, version: PKG.version },
   });
   if (result.dbBackupFile) info(`Database backup file: ~/${result.dbBackupFile}`);
 }

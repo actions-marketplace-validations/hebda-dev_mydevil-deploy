@@ -51,7 +51,7 @@ np. `prepare_command` → `--prepare-command`:
 | `--source` | `source`, względem bieżącego katalogu. Musi leżeć wewnątrz niego, więc `..` jest odrzucane |
 | `--domain`, `--target` | `domain`, `target` |
 | `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
-| `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` albo `sync`), `delete`, `dry_run` |
+| `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, domyślnie, albo `sync`), `adopt`, `delete`, `dry_run` |
 | `--preserve <ścieżka>` | `preserve`, można powtarzać |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | parametry [kopii bazy](migrations.md) |
@@ -97,6 +97,19 @@ Plik zawiera tylko wartości różne od domyślnych. Trafia do `mydevil-deploy.j
 `--output <plik>` (`-o`). Istniejący plik jest zastępowany dopiero po potwierdzeniu albo z `--force`.
 `init` nigdy nie pyta o klucz SSH ani o known_hosts. Ctrl+C albo koniec wejścia przerywa kreator bez
 zapisywania czegokolwiek. Plik można commitować razem z projektem.
+
+## Usuwanie pozostawionej blokady przez `unlock`
+
+Deploy zakłada blokadę na serwerze (`<target>.lock`, zob. [Deploy atomowy](atomic.md#pierwszy-deploy-blokada-i-znacznik-wydania))
+i usuwa ją na końcu, po błędzie i po anulowaniu. Jeśli deploy został twardo przerwany i zostawił blokadę, następny
+zatrzyma się z `MDD-406`. Usuń blokadę z tymi samymi ustawieniami połączenia i katalogiem docelowym:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
+```
+
+Polecenie pokazuje, kto i od kiedy trzymał blokadę. `--force` jest wymagane, bo usuwa też blokadę deployu, który
+wciąż trwa.
 
 ## Plik konfiguracyjny
 

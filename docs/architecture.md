@@ -26,6 +26,7 @@ deployment steps are the same everywhere.
 | `src/rsync.js` | arguments of the upload | argv arrays only; `.git` is always excluded |
 | `src/remote/sh.js` | scripts that run on the server | every path is re-checked against a strict pattern; scripts are wrapped in `sh -c '…'` and refuse quotes |
 | `src/remote/atomic.js` | atomic mode on the server | `.next`/`.prev` next to the target, never inside a web root; swap by two renames |
+| `src/remote/guard.js` | lock, release marker, adoption on the server | the lock is taken with `mkdir` (atomic) and released only by its owner token; values in the scripts use a strict alphabet |
 | `src/remote/devil.js` | output of `devil` on the server | parsed by columns; an unknown layout is an error, never a guess |
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
 | `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |

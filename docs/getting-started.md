@@ -79,15 +79,16 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: .
           target: domains/example.com/public_nodejs
-          delete: true
           exclude: |
             .github/
             node_modules/
             .env
-          prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev
           domain: example.com
 ```
 
+Deployments are [atomic](atomic.md) by default. The first one into a site that already has files stops and
+lists them: add what the server must keep to `exclude`, or set `adopt: true` once (a copy is kept).
 With `domain`, the tool checks the website with `devil www list` before uploading, restarts Node.js, Python and
 Ruby apps, and requests `https://example.com/` afterwards. For a static/PHP site use
 `target: domains/example.com/public_html` (or leave `target` out: `domain` finds it); PHP sites are not restarted.
