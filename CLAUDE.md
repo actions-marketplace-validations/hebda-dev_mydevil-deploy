@@ -56,5 +56,6 @@ This repository is public. Never commit the maintainer's MyDevil login, server n
   for the user instead.
 - New behavior needs tests. Prefer the local e2e harness in `test/e2e.test.js` / `test/cli.test.js`,
   which uses real rsync with a substituted ssh, over mocks.
-- Keep `action.yml` inputs, `docs/inputs.md` and `docs/pl/inputs.md` in sync. Do the same for CLI options
-  and `docs/cli.md` / `docs/pl/cli.md`.
+- Every setting is defined once in `src/settings.js` (action input, CLI option, `--help` text, summaries).
+  Change it there first, then `action.yml`, `docs/inputs.md`, `docs/cli.md` and their Polish versions;
+  `test/settings.test.js` fails until they agree. `--help` is compared with `test/fixtures/cli-help.txt`.
