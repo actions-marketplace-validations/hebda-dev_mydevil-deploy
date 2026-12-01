@@ -2,13 +2,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appendSummary, getBooleanInput, getInput, getMultilineInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
+import crypto from 'node:crypto';
+import { appendSummary, getInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
 import { resolveSource } from './validate.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
 import { summaryMarkdown } from './report.js';
-import { RENAMED } from './settings.js';
+import { RENAMED, SETTINGS } from './settings.js';
+import { resolveSettings } from './config.js';
+import { accessor } from './cli.js';
 import { MddError } from './errors.js';
 import { exportGitSource } from './git.js';
 
@@ -80,25 +83,40 @@ async function main() {
   const rawKey = getInput('ssh_private_key', { required: true });
   setSecret(rawKey);
   const privateKey = normalizePrivateKey(rawKey);
-  const knownHosts = normalizeKnownHosts(getInput('known_hosts', { required: true }));
 
   // Inputs renamed before 1.0: the runner still passes them (with an "Unexpected input" warning), so say what to use.
   for (const [old, now] of Object.entries(RENAMED)) {
     if (getInput(old) !== '') throw new MddError('MDD-122', `Input ${old} is now ${now}`);
   }
-  const cfg = readConfig({
-    str: (name, opts) => getInput(name, opts),
-    bool: (name) => getBooleanInput(name),
-    list: (name) => getMultilineInput(name),
+  const workspace = process.env.GITHUB_WORKSPACE ?? '';
+  // Settings: inputs set in the workflow > the config file's environment > its top level > built-in defaults.
+  // Every action.yml default is empty (decision M3-D3), so an input left out never hides the file.
+  /** @type {Record<string, unknown>} */
+  const inputs = {};
+  for (const s of SETTINGS) {
+    if (s.secret || s.actionOnly) continue;
+    const v = getInput(s.name);
+    if (v !== '') inputs[s.name] = v;
+  }
+  const file = configFile(workspace, getInput('config'));
+  const resolved = resolveSettings({ file, env: getInput('env'), flags: inputs });
+  if (file) {
+    // Audit trail (plan §8.8): which file, which version of it, which environment.
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
+    info(`Config: ${path.relative(workspace, file)} (sha256 ${hash})${resolved.env ? `, environment ${resolved.env}` : ''}`);
+  }
+  const settings = accessor(resolved.values, {
+    missing: (name) => `Missing required input: ${name} (set it in the workflow or in the config file)`,
   });
+  const cfg = readConfig(settings);
+  const knownHosts = normalizeKnownHosts(settings.str('known_hosts', { required: true }));
   // command: rollback makes a kept release live again (no upload); rollback_to picks it (empty: the default).
   const command = (getInput('command') || 'deploy').toLowerCase();
   if (command !== 'deploy' && command !== 'rollback') throw new MddError('MDD-128', `command must be deploy or rollback, not "${getInput('command')}"`);
   const rollbackTo = getInput('rollback_to');
   if (rollbackTo && command !== 'rollback') throw new MddError('MDD-128', 'rollback_to needs command: rollback');
   if (rollbackTo && !/^[0-9A-Za-z-]{1,64}$/.test(rollbackTo)) throw new MddError('MDD-128', `rollback_to is not a release id: "${rollbackTo}"`);
-  const workspace = process.env.GITHUB_WORKSPACE;
-  let sourceDir = resolveSource(getInput('source') || '.', workspace);
+  let sourceDir = resolveSource(settings.str('source') || '.', workspace);
   let baseDir = workspace;
   let commit = process.env.GITHUB_SHA ?? '';
 
@@ -152,6 +170,23 @@ async function main() {
       commit,
     },
   });
+}
+
+/**
+ * The config file: the `config` input (it must exist), else mydevil-deploy.json when it exists, else none.
+ * Either way it must be inside the workspace.
+ *
+ * @param {string} workspace
+ * @param {string} input
+ * @returns {string}
+ */
+function configFile(workspace, input) {
+  const file = path.resolve(workspace, input || 'mydevil-deploy.json');
+  const rel = path.relative(workspace, file);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new MddError('MDD-115', `The config file must be inside the workspace: ${input}`);
+  if (fs.existsSync(file)) return file;
+  if (input) throw new MddError('MDD-115', `Config file not found: ${input}`);
+  return '';
 }
 
 main()

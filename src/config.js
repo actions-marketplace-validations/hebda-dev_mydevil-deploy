@@ -131,7 +131,7 @@ function describeSettings(resolved) {
     if (!CONFIG_KEYS.has(s.name)) continue;
     out[s.name] = s.name in resolved.values
       ? { value: resolved.values[s.name], origin: resolved.origins[s.name] }
-      : { value: s.action.default.replace(/\n$/, ''), origin: 'default' };
+      : { value: (s.default ?? '').replace(/\n$/, ''), origin: 'default' };
   }
   return out;
 }

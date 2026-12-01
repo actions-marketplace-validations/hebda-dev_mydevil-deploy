@@ -46,9 +46,18 @@ test('registry: names are unique snake_case, every setting has summaries in both
   }
   assert.deepEqual([...SECRET_KEYS].sort(), ['ssh_private_key']);
   assert.ok(CONFIG_KEYS.has('known_hosts'), 'known_hosts is public: a config file may pin it (M3-D2)');
-  assert.deepEqual(SETTINGS.filter((s) => s.actionOnly).map((s) => s.name), ['command', 'rollback_to']);
-  for (const n of ['command', 'rollback_to']) assert.ok(!CONFIG_KEYS.has(n), `${n} must not be accepted from a config file`);
-  assert.equal(CONFIG_KEYS.size + SECRET_KEYS.size + 2, SETTINGS.length, 'every setting is a config key, a secret or action-only');
+  assert.deepEqual(SETTINGS.filter((s) => s.actionOnly).map((s) => s.name), ['config', 'env', 'command', 'rollback_to']);
+  for (const n of ['config', 'env', 'command', 'rollback_to']) assert.ok(!CONFIG_KEYS.has(n), `${n} must not be accepted from a config file`);
+  assert.equal(CONFIG_KEYS.size + SECRET_KEYS.size + 4, SETTINGS.length, 'every setting is a config key, a secret or action-only');
+});
+
+test('action.yml: every default is empty; the registry keeps the real ones (M3-D3)', () => {
+  // The runner passes an input's default as if the user had set it, which would hide the config file.
+  for (const s of SETTINGS) {
+    assert.equal(s.action.default, '', `${s.name}: action.yml default must be empty`);
+    if (s.default) assert.match(s.action.description, /[Dd]efault/, `${s.name}: the description must name the default`);
+  }
+  assert.deepEqual(SETTINGS.filter((s) => s.action.required).map((s) => s.name), ['ssh_private_key']);
 });
 
 test('action.yml: the inputs are exactly the registry, with the same required flag, default and description', () => {

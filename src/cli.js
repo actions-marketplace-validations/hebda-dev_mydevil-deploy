@@ -174,11 +174,12 @@ function mergeSettings(args) {
 }
 
 /**
- * The str/bool/list reader that readConfig (src/deploy.js) takes, over merged CLI settings.
+ * The str/bool/list reader that readConfig (src/deploy.js) takes, over merged settings (CLI or action).
  *
  * @param {Record<string, unknown>} settings
+ * @param {{ missing?: (name: string) => string }} [opts] the message for a missing required setting
  */
-function accessor(settings) {
+function accessor(settings, { missing = (name) => `Missing required option: --${flag(name)}` } = {}) {
   /** @param {string} name @param {{ required?: boolean }} [opts] */
   const str = (name, { required = false } = {}) => {
     const v = settings[name];
@@ -186,13 +187,14 @@ function accessor(settings) {
       throw new MddError('MDD-117', `${name} must be a string`);
     }
     const s = v === undefined || v === null ? '' : String(v).trim();
-    if (required && s === '') throw new MddError('MDD-101', `Missing required option: --${flag(name)}`);
+    if (required && s === '') throw new MddError('MDD-101', missing(name));
     return s;
   };
   /** @param {string} name */
   const bool = (name) => {
-    const v = settings[name];
-    if (v === undefined || v === false || v === 'false') return false;
+    const raw = settings[name];
+    const v = typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+    if (v === undefined || v === '' || v === false || v === 'false') return false;
     if (v === true || v === 'true') return true;
     throw new MddError('MDD-102', `${name} must be true or false`);
   };

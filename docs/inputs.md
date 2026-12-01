@@ -2,11 +2,11 @@
 
 | Input                 | Required | Default              | Description |
 |-----------------------|----------|----------------------|-------------|
-| `host`                | yes      |                      | e.g. `s1.mydevil.net` |
+| `host`                | yes¹     |                      | e.g. `s1.mydevil.net` |
 | `port`                | no       | `22`                 | SSH port |
-| `username`            | yes      |                      | MyDevil login |
+| `username`            | yes¹     |                      | MyDevil login |
 | `ssh_private_key`     | yes      |                      | private key (no passphrase), from `secrets` |
-| `known_hosts`         | yes      |                      | server known_hosts entry/entries |
+| `known_hosts`         | yes¹     |                      | server known_hosts entry/entries; public, so it may be in the config file |
 | `source`              | no       | `.`                  | directory in the workspace; its **contents** are uploaded |
 | `source_git`          | no       | `false`              | upload the last commit of `source` (`git archive HEAD`) instead of the files on disk — see [Uploading the last commit](cli.md#uploading-the-last-commit) |
 | `domain`              | no       |                      | website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url` |
@@ -33,8 +33,13 @@
 | `restart`             | no       | `auto`               | `auto`: `devil www restart <domain>` for Node.js, Python and Ruby websites, skipped for others; `true` or `false` |
 | `health_url`          | no       |                      | URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once); with `domain` defaults to `https://<domain>/`, `off` disables it |
 | `health_expect`       | no       | `200-399`            | status code or range (e.g. `200`, `200-399`), or a text the page must contain |
+| `config`              | no       | `mydevil-deploy.json` | config file in the workspace, read when it exists — see [Config file](config.md); inputs set in the workflow override it |
+| `env`                 | no       |                      | environment of the config file; needed when it has several |
 | `command`             | no       | `deploy`             | `deploy` (default) or `rollback`: make an earlier release live again — see [Rollback](rollback.md) |
 | `rollback_to`         | no       |                      | with `command: rollback`: the release id; empty means the newest one older than the live release |
+
+¹ In the workflow or in the [config file](config.md). A value set in the workflow wins over the file; an input
+left out (or empty) never hides the file's value.
 
 The steps these inputs drive, and their order, are described in [Deployment steps](steps.md). A failure in any
 step aborts the deployment.

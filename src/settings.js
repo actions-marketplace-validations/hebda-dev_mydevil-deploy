@@ -9,9 +9,11 @@ import { MddError } from './errors.js';
  * @property {string} name the action input and config file key
  * @property {'string' | 'boolean' | 'list'} type list: one item per line in the action, a repeatable CLI option,
  *   a JSON array in the config file
+ * @property {string} [default] the value used when no layer sets it (decision M3-D3: never in action.yml, whose
+ *   defaults are all empty, because the runner passes them as if the user had set them)
  * @property {boolean} [secret] never accepted from a config file or the command line
- * @property {boolean} [actionOnly] an action input only: the CLI has a command for it instead, so it is not
- *   accepted from a config file either
+ * @property {boolean} [actionOnly] an action input only: the CLI has a command or an option of its own instead
+ *   (rollback, --config, --env), so it is not accepted from a config file either
  * @property {boolean} [cliCustom] the CLI takes it through an option of its own (known_hosts: --known-hosts <file>),
  *   not --<name>; a config file may still contain it
  * @property {{ required: boolean, default: string, description: string }} action the input in action.yml
@@ -27,7 +29,7 @@ const SETTINGS = Object.freeze([
     name: 'host',
     type: 'string',
     action: {
-      required: true,
+      required: false,
       default: '',
       description:
         'MyDevil SSH server, e.g. s1.mydevil.net',
@@ -41,11 +43,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'port',
     type: 'string',
+    default: '22',
     action: {
       required: false,
-      default: '22',
+      default: '',
       description:
-        'SSH port',
+        'SSH port. Default: 22.',
     },
     cli: { arg: '<port>', help: ['SSH port (default 22)'] },
     summary: {
@@ -57,7 +60,7 @@ const SETTINGS = Object.freeze([
     name: 'username',
     type: 'string',
     action: {
-      required: true,
+      required: false,
       default: '',
       description:
         'MyDevil account login',
@@ -90,7 +93,7 @@ const SETTINGS = Object.freeze([
     type: 'string',
     cliCustom: true,
     action: {
-      required: true,
+      required: false,
       default: '',
       description:
         'known_hosts entry/entries for the server (pass via vars or secrets, or put it in the config file: it is public). Host key verification is always strict.',
@@ -104,11 +107,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'source',
     type: 'string',
+    default: '.',
     action: {
       required: false,
-      default: '.',
+      default: '',
       description:
-        'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.',
+        'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded. Default: . (the whole workspace).',
     },
     cli: { arg: '<dir>', help: ['Local directory to upload, inside the current directory (default .)'] },
     summary: {
@@ -119,11 +123,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'source_git',
     type: 'boolean',
+    default: 'false',
     action: {
       required: false,
-      default: 'false',
+      default: '',
       description:
-        'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker.',
+        'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker. Default: false.',
     },
     cli: { help: ['Upload the last commit of the source (git archive HEAD), not the files on', 'disk; uncommitted changes stop it unless --allow-dirty'] },
     summary: {
@@ -164,11 +169,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'strategy',
     type: 'string',
+    default: 'atomic',
     action: {
       required: false,
-      default: 'atomic',
+      default: '',
       description:
-        'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.',
+        'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set. Default: atomic.',
     },
     cli: { arg: '<atomic|sync>', help: ['atomic: upload a release to <target>.releases/<id> and swap it in (earlier', 'ones kept there); sync: upload into the target (default atomic)'] },
     summary: {
@@ -212,11 +218,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'adopt',
     type: 'boolean',
+    default: 'false',
     action: {
       required: false,
-      default: 'false',
+      default: '',
       description:
-        'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once.',
+        'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once. Default: false.',
     },
     cli: { help: ['Allow the first atomic deployment into an existing directory', '(a copy is kept in <target>.pre-mydevil-deploy)'] },
     summary: {
@@ -227,11 +234,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'delete',
     type: 'boolean',
+    default: 'false',
     action: {
       required: false,
-      default: 'false',
+      default: '',
       description:
-        'strategy sync only: delete files on the server that do not exist in the source (rsync --delete).',
+        'strategy sync only: delete files on the server that do not exist in the source (rsync --delete). Default: false.',
     },
     cli: { help: ['Sync only: delete files on the server that do not exist in the source'] },
     summary: {
@@ -242,11 +250,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'exclude',
     type: 'list',
+    default: '.github/\n',
     action: {
       required: false,
-      default: '.github/\n',
+      default: '',
       description:
-        'rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected.',
+        'rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected. Default: .github/.',
     },
     cli: { arg: '<pattern>', help: ['rsync --exclude pattern; repeatable. Replaces the default ({defaultExcludes});', '.git is always excluded'] },
     summary: {
@@ -302,11 +311,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'dry_run',
     type: 'boolean',
+    default: 'false',
     action: {
       required: false,
-      default: 'false',
+      default: '',
       description:
-        'Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read.',
+        'Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read. Default: false.',
     },
     cli: { short: 'n', help: ['Only show what would change'] },
     summary: {
@@ -347,11 +357,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'db_backup',
     type: 'string',
+    default: 'none',
     action: {
       required: false,
-      default: 'none',
+      default: '',
       description:
-        'Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub.',
+        'Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub. Default: none.',
     },
     cli: { arg: '<engine>', help: ['none | mysql | postgresql — backup right before migrations'] },
     summary: {
@@ -407,11 +418,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'db_backup_dir',
     type: 'string',
+    default: 'mydevil-deploy-backups',
     action: {
       required: false,
-      default: 'mydevil-deploy-backups',
+      default: '',
       description:
-        'Backup directory relative to the home directory; must not be inside a web root (public_*).',
+        'Backup directory relative to the home directory; must not be inside a web root (public_*). Default: mydevil-deploy-backups.',
     },
     cli: { help: null },
     summary: {
@@ -422,11 +434,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'db_backup_keep',
     type: 'string',
+    default: '10',
     action: {
       required: false,
-      default: '10',
+      default: '',
       description:
-        'Number of newest backups of this database to keep.',
+        'Number of newest backups of this database to keep. Default: 10.',
     },
     cli: { help: null },
     summary: {
@@ -452,11 +465,12 @@ const SETTINGS = Object.freeze([
   {
     name: 'restart',
     type: 'string',
+    default: 'auto',
     action: {
       required: false,
-      default: 'auto',
+      default: '',
       description:
-        'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain.',
+        'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain. Default: auto.',
     },
     cli: { arg: '<auto|true|false>', help: ['devil www restart <domain>: auto (Node.js, Python, Ruby sites),', 'true or false (default auto)'] },
     summary: {
@@ -482,16 +496,49 @@ const SETTINGS = Object.freeze([
   {
     name: 'health_expect',
     type: 'string',
+    default: '200-399',
     action: {
       required: false,
-      default: '200-399',
+      default: '',
       description:
-        'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status).',
+        'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399.',
     },
     cli: { arg: '<code|text>', help: ['Status code or range (default 200-399), or text the page must contain'] },
     summary: {
       en: 'status code or range (e.g. `200`, `200-399`), or a text the page must contain',
       pl: 'kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać',
+    },
+  },
+  {
+    name: 'config',
+    type: 'string',
+    actionOnly: true,
+    action: {
+      required: false,
+      default: '',
+      description:
+        'Config file, relative to GITHUB_WORKSPACE (see https://mydevil-deploy.hebda.dev/config.html). Inputs set in the workflow override it. Default: mydevil-deploy.json, read when it exists.',
+    },
+    cli: null,
+    summary: {
+      en: 'config file in the workspace — see [Config file](config.md); default `mydevil-deploy.json`, read when it exists',
+      pl: 'plik konfiguracyjny w workspace — zob. [Plik konfiguracyjny](config.md); domyślnie `mydevil-deploy.json`, czytany, jeśli istnieje',
+    },
+  },
+  {
+    name: 'env',
+    type: 'string',
+    actionOnly: true,
+    action: {
+      required: false,
+      default: '',
+      description:
+        'Environment of the config file to use; needed when it has several.',
+    },
+    cli: null,
+    summary: {
+      en: 'environment of the config file; needed when it has several',
+      pl: 'środowisko z pliku konfiguracyjnego; wymagane, gdy jest ich kilka',
     },
   },
   {

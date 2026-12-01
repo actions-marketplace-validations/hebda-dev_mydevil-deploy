@@ -14,7 +14,7 @@
     },
     "port": {
       "type": "string",
-      "description": "SSH port"
+      "description": "SSH port. Default: 22."
     },
     "username": {
       "type": "string",
@@ -26,11 +26,11 @@
     },
     "source": {
       "type": "string",
-      "description": "Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded."
+      "description": "Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded. Default: . (the whole workspace)."
     },
     "source_git": {
       "type": "boolean",
-      "description": "Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker."
+      "description": "Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker. Default: false."
     },
     "domain": {
       "type": "string",
@@ -42,7 +42,7 @@
     },
     "strategy": {
       "type": "string",
-      "description": "How files go live: \"atomic\" uploads a new release to \"<target>.releases/<id>\" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into \"<target>.releases\" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). \"sync\" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set."
+      "description": "How files go live: \"atomic\" uploads a new release to \"<target>.releases/<id>\" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into \"<target>.releases\" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). \"sync\" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set. Default: atomic."
     },
     "keep_releases": {
       "type": "string",
@@ -54,18 +54,18 @@
     },
     "adopt": {
       "type": "boolean",
-      "description": "Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to \"<target>.pre-mydevil-deploy\", which the tool never deletes. Needed only once."
+      "description": "Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to \"<target>.pre-mydevil-deploy\", which the tool never deletes. Needed only once. Default: false."
     },
     "delete": {
       "type": "boolean",
-      "description": "strategy sync only: delete files on the server that do not exist in the source (rsync --delete)."
+      "description": "strategy sync only: delete files on the server that do not exist in the source (rsync --delete). Default: false."
     },
     "exclude": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected."
+      "description": "rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected. Default: .github/."
     },
     "allow_files": {
       "type": "array",
@@ -90,7 +90,7 @@
     },
     "dry_run": {
       "type": "boolean",
-      "description": "Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read."
+      "description": "Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read. Default: false."
     },
     "prepare_command": {
       "type": "string",
@@ -102,7 +102,7 @@
     },
     "db_backup": {
       "type": "string",
-      "description": "Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub."
+      "description": "Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub. Default: none."
     },
     "db_host": {
       "type": "string",
@@ -118,11 +118,11 @@
     },
     "db_backup_dir": {
       "type": "string",
-      "description": "Backup directory relative to the home directory; must not be inside a web root (public_*)."
+      "description": "Backup directory relative to the home directory; must not be inside a web root (public_*). Default: mydevil-deploy-backups."
     },
     "db_backup_keep": {
       "type": "string",
-      "description": "Number of newest backups of this database to keep."
+      "description": "Number of newest backups of this database to keep. Default: 10."
     },
     "after_activate_command": {
       "type": "string",
@@ -130,7 +130,7 @@
     },
     "restart": {
       "type": "string",
-      "description": "Restart the app with \"devil www restart <domain>\": \"auto\" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); \"true\" requires such a website; \"false\" never restarts. Needs domain."
+      "description": "Restart the app with \"devil www restart <domain>\": \"auto\" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); \"true\" requires such a website; \"false\" never restarts. Needs domain. Default: auto."
     },
     "health_url": {
       "type": "string",
@@ -138,7 +138,7 @@
     },
     "health_expect": {
       "type": "string",
-      "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status)."
+      "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399."
     },
     "environments": {
       "description": "Named environments; each overrides settings of the top level. With several, choose one with --env (env in the action).",
@@ -156,7 +156,7 @@
           },
           "port": {
             "type": "string",
-            "description": "SSH port"
+            "description": "SSH port. Default: 22."
           },
           "username": {
             "type": "string",
@@ -168,11 +168,11 @@
           },
           "source": {
             "type": "string",
-            "description": "Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded."
+            "description": "Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded. Default: . (the whole workspace)."
           },
           "source_git": {
             "type": "boolean",
-            "description": "Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker."
+            "description": "Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker. Default: false."
           },
           "domain": {
             "type": "string",
@@ -184,7 +184,7 @@
           },
           "strategy": {
             "type": "string",
-            "description": "How files go live: \"atomic\" uploads a new release to \"<target>.releases/<id>\" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into \"<target>.releases\" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). \"sync\" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set."
+            "description": "How files go live: \"atomic\" uploads a new release to \"<target>.releases/<id>\" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into \"<target>.releases\" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). \"sync\" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set. Default: atomic."
           },
           "keep_releases": {
             "type": "string",
@@ -196,18 +196,18 @@
           },
           "adopt": {
             "type": "boolean",
-            "description": "Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to \"<target>.pre-mydevil-deploy\", which the tool never deletes. Needed only once."
+            "description": "Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to \"<target>.pre-mydevil-deploy\", which the tool never deletes. Needed only once. Default: false."
           },
           "delete": {
             "type": "boolean",
-            "description": "strategy sync only: delete files on the server that do not exist in the source (rsync --delete)."
+            "description": "strategy sync only: delete files on the server that do not exist in the source (rsync --delete). Default: false."
           },
           "exclude": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected."
+            "description": "rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected. Default: .github/."
           },
           "allow_files": {
             "type": "array",
@@ -232,7 +232,7 @@
           },
           "dry_run": {
             "type": "boolean",
-            "description": "Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read."
+            "description": "Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read. Default: false."
           },
           "prepare_command": {
             "type": "string",
@@ -244,7 +244,7 @@
           },
           "db_backup": {
             "type": "string",
-            "description": "Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub."
+            "description": "Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub. Default: none."
           },
           "db_host": {
             "type": "string",
@@ -260,11 +260,11 @@
           },
           "db_backup_dir": {
             "type": "string",
-            "description": "Backup directory relative to the home directory; must not be inside a web root (public_*)."
+            "description": "Backup directory relative to the home directory; must not be inside a web root (public_*). Default: mydevil-deploy-backups."
           },
           "db_backup_keep": {
             "type": "string",
-            "description": "Number of newest backups of this database to keep."
+            "description": "Number of newest backups of this database to keep. Default: 10."
           },
           "after_activate_command": {
             "type": "string",
@@ -272,7 +272,7 @@
           },
           "restart": {
             "type": "string",
-            "description": "Restart the app with \"devil www restart <domain>\": \"auto\" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); \"true\" requires such a website; \"false\" never restarts. Needs domain."
+            "description": "Restart the app with \"devil www restart <domain>\": \"auto\" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); \"true\" requires such a website; \"false\" never restarts. Needs domain. Default: auto."
           },
           "health_url": {
             "type": "string",
@@ -280,7 +280,7 @@
           },
           "health_expect": {
             "type": "string",
-            "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status)."
+            "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399."
           }
         },
         "additionalProperties": false

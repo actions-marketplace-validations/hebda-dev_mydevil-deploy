@@ -1451,3 +1451,61 @@ test('e2e source_git: a source outside a git repository is refused', { skip: !ha
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('e2e config file in the action: environments, inputs win, empty inputs never hide the file, audit line', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const domains = path.join(d.remote, 'domains');
+    for (const site of ['x.pl', 'staging.x.pl', 'input.x.pl']) fs.mkdirSync(path.join(domains, site, 'public_html'), { recursive: true });
+    fs.mkdirSync(path.join(d.ws, 'dist', '.github'));
+    fs.writeFileSync(path.join(d.ws, 'dist', '.github', 'ci.yml'), 'x');
+    fs.rmSync(path.join(d.ws, 'dist', 'secret.env')); // with only the built-in exclude, the upload guard would stop it
+    fs.writeFileSync(path.join(d.ws, 'mydevil-deploy.json'), JSON.stringify({
+      host: 's1.mydevil.net', username: 'jan', known_hosts: 's1.mydevil.net ssh-ed25519 AAAAC3Nza', source: 'dist', strategy: 'sync',
+      environments: {
+        production: { target: 'domains/x.pl/public_html' },
+        staging: { target: 'domains/staging.x.pl/public_html' },
+      },
+    }));
+    // Only the key in the workflow; everything else from the file. Empty inputs are what the runner passes.
+    const empty = {
+      INPUT_HOST: '', INPUT_USERNAME: '', INPUT_KNOWN_HOSTS: '', INPUT_SOURCE: '', INPUT_TARGET: '',
+      INPUT_STRATEGY: '', INPUT_EXCLUDE: '', INPUT_DELETE: '', INPUT_DRY_RUN: '', INPUT_PORT: '',
+    };
+
+    const none = runAction(d, empty);
+    assert.equal(none.status, 1);
+    assert.match(none.stdout, /::error::MDD-129: .*mydevil-deploy\.json has several environments \(production, staging\): choose one with --env/);
+
+    const staging = runAction(d, { ...empty, INPUT_ENV: 'staging' });
+    assert.equal(staging.status, 0, staging.stdout + staging.stderr);
+    assert.match(staging.stdout, /^Config: mydevil-deploy\.json \(sha256 [0-9a-f]{12}\), environment staging$/m);
+    assert.equal(fs.readFileSync(path.join(domains, 'staging.x.pl', 'public_html', 'index.html'), 'utf8'), 'hello');
+    assert.ok(!fs.existsSync(path.join(domains, 'x.pl', 'public_html', 'index.html')));
+    assert.ok(!fs.existsSync(path.join(domains, 'staging.x.pl', 'public_html', '.github')), 'the built-in exclude applies when no layer sets one');
+
+    // An input set in the workflow wins over the file and its environment.
+    const input = runAction(d, { ...empty, INPUT_ENV: 'production', INPUT_TARGET: 'domains/input.x.pl/public_html' });
+    assert.equal(input.status, 0, input.stdout + input.stderr);
+    assert.ok(fs.existsSync(path.join(domains, 'input.x.pl', 'public_html', 'index.html')));
+    assert.ok(!fs.existsSync(path.join(domains, 'x.pl', 'public_html', 'index.html')));
+
+    for (const [inputs, msg] of [
+      [{ ...empty, INPUT_CONFIG: 'missing.json' }, /MDD-115: Config file not found: missing\.json/],
+      [{ ...empty, INPUT_CONFIG: '../outside.json' }, /MDD-115: The config file must be inside the workspace: \.\.\/outside\.json/],
+      [{ ...empty, INPUT_ENV: 'dev' }, /MDD-129: No environment dev in .*; it has: production, staging/],
+    ]) {
+      const bad = runAction(d, inputs);
+      assert.equal(bad.status, 1, JSON.stringify(inputs));
+      assert.match(bad.stdout, msg);
+    }
+    // Neither the workflow nor the file: the message says where it can go.
+    fs.rmSync(path.join(d.ws, 'mydevil-deploy.json'));
+    const missing = runAction(d, { ...empty, INPUT_TARGET: 'domains/x.pl/public_html', INPUT_KNOWN_HOSTS: 's1.mydevil.net ssh-ed25519 AAAAC3Nza' });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stdout, /::error::MDD-101: Missing required input: host \(set it in the workflow or in the config file\)/);
+    assert.doesNotMatch(missing.stdout, /^Config:/m, 'no file, no audit line');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
