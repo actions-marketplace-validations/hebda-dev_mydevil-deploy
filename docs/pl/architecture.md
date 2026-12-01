@@ -31,9 +31,6 @@ wdrożenia są wszędzie takie same.
 | `src/settings.js` | lista ustawień | każde ustawienie raz: parametr akcji, opcja CLI, krótkie opisy; `action.yml`, `--help` i dokumentacja są z nim porównywane |
 | `src/deploy.js` | kolejność kroków | czyta ustawienia przez walidatory i wykonuje kroki |
 
-`src/lib.js` na czas przenosin tylko re-eksportuje te moduły dla testów; nowy kod importuje moduły
-bezpośrednio.
-
 ## Zasady przy zmianach
 
 - Kod uruchamiany przez użytkowników korzysta wyłącznie z wbudowanych modułów Node.js (zob.

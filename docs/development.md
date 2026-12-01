@@ -21,7 +21,7 @@ The tests come in three layers:
 
 | Layer | Where | What it covers |
 |-------|-------|----------------|
-| **Unit** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js`, `test/settings.test.js`, `test/errors.test.js` | validation, argument and remote-script building, key parsing, the log scanner, SHA pins in the README and docs examples, links and anchors between docs pages, the docs site builder, the syntax of `action.yml`, the npm package metadata and file list, the allowed devDependencies, agreement of `action.yml`, `--help` and the docs with the settings registry, error codes and their docs |
+| **Unit** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js`, `test/settings.test.js`, `test/errors.test.js`, `test/remote-scripts.test.js` | validation, argument and remote-script building, key parsing, the log scanner, SHA pins in the README and docs examples, links and anchors between docs pages, the docs site builder, the syntax of `action.yml`, the npm package metadata and file list, the allowed devDependencies, agreement of `action.yml`, `--help` and the docs with the settings registry, error codes and their docs, `dash -n` and `shellcheck` on every script sent to the server |
 | **Local end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | the real `rsync` with a substituted local "ssh" (no network): syncing, `exclude`, `delete`, `dry_run`, post-deploy commands, restart, cancellation, key cleanup, malicious inputs, atomic mode, warm-up, database backups and migrations; for the [CLI](cli.md): options and the config file, local and CI SSH modes, temporary key cleanup, the `init` wizard |
 | **Integration** | `.github/workflows/integration.yml` (CI only) | the action itself (`uses: ./`) on a real GitHub runner against a throwaway OpenSSH server on `127.0.0.1` with an ephemeral key, followed by a log-safety check |
 
@@ -47,7 +47,9 @@ GitHub API; the log download redirect is followed without it.
 
 Runner requirements: Linux/macOS with `ssh` and `rsync` (available on `ubuntu-latest`). Windows is not supported.
 
-CI runs the tests on Node.js 22, 24 and 26; the action itself runs on the runner's Node.js 24 runtime. Dependabot keeps the SHA-pinned actions in the
+CI runs the tests on Node.js 22, 24 and 26, and on FreeBSD 14 in a VM (`.github/workflows/freebsd.yml`), the
+system MyDevil servers run; the action itself runs on the runner's Node.js 24 runtime. The Node.js 26 job also
+measures coverage of `src/` and `bin/` and fails below 95% of lines, 85% of branches or 95% of functions. Dependabot keeps the SHA-pinned actions in the
 workflows up to date; there are no npm packages to update. Dependabot cannot edit Markdown, so
 `test/readme-pins.test.js` fails a Dependabot pull request until the examples in the READMEs and in `docs/` use the new SHA —
 update them in the same pull request.

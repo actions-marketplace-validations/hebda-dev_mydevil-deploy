@@ -31,9 +31,6 @@ deployment steps are the same everywhere.
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |
 | `src/deploy.js` | the order of the steps | reads the settings through the validators and runs the steps |
 
-`src/lib.js` only re-exports these modules for the tests during the move; new code imports the modules
-directly.
-
 ## Rules for changes
 
 - Runtime code uses Node.js built-in modules only (see [Development](development.md)).

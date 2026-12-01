@@ -1,0 +1,100 @@
+// Every script the tool runs on the server (FreeBSD sh) is generated here for a set of configurations and
+// checked with `dash -n` (syntax of a strict POSIX shell) and `shellcheck -s sh -S warning`. Locally a missing tool only
+// skips its check; CI sets REQUIRE_SHELL_LINT=1, so there a missing tool is a failure.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  atomicPaths,
+  atomicPrepareScript,
+  atomicCarryOverScript,
+  atomicPreserveScript,
+  atomicSwapScript,
+} from '../src/remote/atomic.js';
+import { dbBackupScript } from '../src/remote/db.js';
+
+const REQUIRED = process.env.REQUIRE_SHELL_LINT === '1';
+
+/** The POSIX script inside `sh -c '…'`. */
+function inner(wrapped) {
+  const m = /^sh -c '([^']*)'$/.exec(wrapped);
+  assert.ok(m, `not a wrapped remote script: ${wrapped}`);
+  return m[1];
+}
+
+function scripts() {
+  /** @type {Record<string, string>} */
+  const out = {};
+  const targets = {
+    relative: 'domains/example.com/public_html/',
+    absolute: '/usr/home/login/domains/example.com/public_nodejs/',
+  };
+  for (const [name, target] of Object.entries(targets)) {
+    const paths = atomicPaths(target);
+    out[`atomic-prepare-${name}`] = atomicPrepareScript(paths);
+    out[`atomic-swap-${name}`] = atomicSwapScript(paths);
+    out[`atomic-carry-over-${name}`] = atomicCarryOverScript({
+      ...paths,
+      excludes: ['.git', '.github/', 'uploads/', '*.log', 'node_modules/', 'public/[a-z]*'],
+    });
+    out[`atomic-preserve-${name}`] = /** @type {string} */ (
+      atomicPreserveScript({ ...paths, preserve: ['.env', 'storage/app', 'config/local.json'] })
+    );
+  }
+  for (const engine of ['mysql', 'postgresql']) {
+    const { script } = dbBackupScript({
+      engine,
+      host: `${engine === 'mysql' ? 'mysql' : 'pgsql'}1.mydevil.net`,
+      user: 'm1234_app',
+      db: 'm1234_app',
+      dir: 'mydevil-deploy-backups',
+      keep: 10,
+      timestamp: '20261201-120000000Z',
+    });
+    out[`db-backup-${engine}`] = script;
+  }
+  return out;
+}
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdv-remote-scripts-'));
+const files = Object.entries(scripts()).map(([name, wrapped]) => {
+  const file = path.join(dir, `${name}.sh`);
+  fs.writeFileSync(file, `#!/bin/sh\n${inner(wrapped).replace(/; /g, ';\n')}\n`);
+  return file;
+});
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const have = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined;
+
+test('remote scripts: generated for every configuration', () => {
+  assert.equal(files.length, 10);
+});
+
+test('remote scripts: valid POSIX sh syntax (dash -n)', (t) => {
+  if (!have('dash') && !fs.existsSync('/bin/dash')) {
+    if (REQUIRED) assert.fail('dash is required (REQUIRE_SHELL_LINT=1)');
+    return t.skip('dash not installed');
+  }
+  for (const file of files) {
+    const r = spawnSync('dash', ['-n', file], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${path.basename(file)}: ${r.stderr}`);
+  }
+});
+
+test('remote scripts: shellcheck -s sh finds no warnings', (t) => {
+  if (!have('shellcheck')) {
+    if (REQUIRED) assert.fail('shellcheck is required (REQUIRE_SHELL_LINT=1)');
+    return t.skip('shellcheck not installed');
+  }
+  try {
+    // Warnings and errors only: style notes (e.g. SC2012 on the "ls -1t | tail" retention) are not defects here.
+    // SC2088 is excluded because "~/.my.cnf" in an error message is text for the user, not a path to expand.
+    execFileSync('shellcheck', ['-s', 'sh', '-S', 'warning', '-e', 'SC2088', '-f', 'gcc', ...files], { encoding: 'utf8' });
+  } catch (e) {
+    assert.fail(`shellcheck:\n${String(e.stdout).replaceAll(dir + path.sep, '')}`);
+  }
+});
