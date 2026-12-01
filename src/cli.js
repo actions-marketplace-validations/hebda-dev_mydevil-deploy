@@ -77,6 +77,7 @@ ${helpEntry('unlock --force', ['Remove the server lock left by a deployment that
 
 Other:
 ${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it'])}
+${helpEntry('--json', ['Print the steps, warnings, errors and a summary as JSON lines on stdout;', 'logs and the output of ssh and rsync go to stderr (format not stable before 1.0)'])}
 ${helpEntry('--help, -h', ['Show this help'])}
 ${helpEntry('--version, -v', ['Show the version'])}
 
@@ -98,6 +99,7 @@ function parseCommandLine(argv, { unlock = false } = {}) {
     config: { type: 'string', short: 'c' },
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
+    json: { type: 'boolean' },
     ...(unlock ? { force: { type: 'boolean' } } : {}),
   };
   for (const n of STRING_SETTINGS) options[flag(n)] = { type: 'string' };

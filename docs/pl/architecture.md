@@ -32,6 +32,7 @@ wdrożenia są wszędzie takie same.
 | `src/errors.js` | błędy pokazywane użytkownikowi | każdy błąd to `MddError` z kodem z katalogu, opisanym w [Kodach błędów](errors.md) |
 | `src/settings.js` | lista ustawień | każde ustawienie raz: parametr akcji, opcja CLI, krótkie opisy; `action.yml`, `--help` i dokumentacja są z nim porównywane |
 | `src/upload-guard.js` | strażnik uploadu | lista plików pochodzi od samego rsync (te same wykluczenia), nie z własnej implementacji jego wzorców; lista dłuższa niż limit odczytu to błąd, a nie skrócone sprawdzenie |
+| `src/report.js` | podsumowanie joba i linie JSON | każda wartość w podsumowaniu Markdown jest zamieniana na encje, więc nazwa pliku w błędzie nie zmieni strony; linie JSON idą na stdout, wszystko inne na stderr |
 | `src/steps.js` | kolejność kroków | stała lista [kroków](steps.md); krok się wykonuje albo jest pomijany z powodem, nieudany krok zatrzymuje resztę |
 | `src/deploy.js` | co robi każdy krok | czyta ustawienia przez walidatory i wykonuje kroki |
 

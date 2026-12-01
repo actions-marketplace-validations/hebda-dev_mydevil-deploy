@@ -17,6 +17,9 @@ linię nagłówka.
 | 9 | `health` | odpytuje `health_url` i sprawdza odpowiedź według `health_expect` (5xx i błędy sieci są ponawiane, każda inna niezgodność od razu kończy się błędem) | brak `health_url` i `domain` (z `domain` domyślnie `https://<domain>/`) albo `health_url: off` |
 | 10 | `cleanup` | zwalnia blokadę i podaje wynik | nigdy |
 
+[Podsumowanie joba](inputs.md#wyjścia) w akcji wymienia każdy krok z wynikiem i czasem, a
+[`--json`](cli.md#wyjście-json---json) w CLI wypisuje te same zdarzenia jako linie JSON.
+
 Nieudany krok kończy wdrożenie: jego grupa zamyka się z [kodem błędu](errors.md), a kolejne kroki się nie
 wykonują. W trybie atomowym błąd przed `activate` nie dotyka działającej strony.
 

@@ -33,7 +33,28 @@
 The steps these inputs drive, and their order, are described in [Deployment steps](steps.md). A failure in any
 step aborts the deployment.
 
-Output: `db_backup_file` — path of the database backup made before migrations (relative to the home directory).
+## Outputs
+
+| Output | Value |
+|---|---|
+| `url` | the website: `https://<domain>/` with `domain`, otherwise the origin of `health_url`; empty without both |
+| `changed_files` | number of files the upload sent or deleted (in a dry run: would send or delete); files whose content did not change are not counted, nor, in atomic mode, files that only the previous release had |
+| `db_backup_file` | path of the database backup made before migrations (relative to the home directory); set as soon as the backup exists, so also when the migration fails |
+
+Use `url` as the address of the deployment's environment:
+
+```yaml
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+```
+
+(with `id: deploy` on the step that uses the action). The action also writes a **job summary**: strategy, target,
+URL, changed files, health check, database backup, and every step with its result and time. It is written
+after a failed step too, showing where the deployment stopped.
+
+## Cancelling
+
 Cancelling the workflow stops the local `rsync`/`ssh` process and closes the connection: the remote side of
 rsync stops with it, but a long-running remote command (e.g. `npm ci`) may continue until it next writes output;
 a command that writes nothing runs to the end. The temporary key is removed either way, and in atomic mode the new

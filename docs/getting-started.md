@@ -61,7 +61,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +73,8 @@ jobs:
       # No build here: code from npm packages must never run in the job that holds the deploy key.
       # To build first, use a separate job, as in "Example: deploy on GitHub release" below.
 
-      - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
+      - id: deploy
+        uses: hebda-dev/mydevil-deploy@<full-commit-sha>
         with:
           host: s1.mydevil.net
           username: ${{ secrets.MYDEVIL_USER }}

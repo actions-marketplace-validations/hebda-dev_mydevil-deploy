@@ -222,3 +222,44 @@ test('CLI rejects renamed options and config keys with the new name', () => {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('CLI --json: events, warnings and a summary as JSON lines on stdout; logs and rsync output on stderr', { skip: !hasRsync }, () => {
+  const d = setup();
+  fs.writeFileSync(path.join(d.project, 'dist', 'app.js.map'), '{}');
+  const lines = (out) => out.trim().split('\n').map((l) => JSON.parse(l));
+
+  const ok = cli(d, [...BASE, '--source', 'dist', '--json']);
+  assert.equal(ok.status, 0, ok.stderr);
+  const events = lines(ok.stdout);
+  assert.deepEqual(events[0], { type: 'step_start', step: 'preflight', index: 1, total: 10 });
+  assert.ok(events.some((e) => e.type === 'step_skip' && e.step === 'shared' && e.reason === 'only with strategy: atomic'));
+  assert.ok(events.some((e) => e.type === 'warning' && /app\.js\.map/.test(e.message)));
+  const summary = events.at(-1);
+  assert.equal(summary.type, 'summary');
+  assert.equal(summary.ok, true);
+  assert.equal(summary.changed_files, 2, ok.stderr);
+  assert.equal(summary.target, 'domains/example.com/public_html/');
+  assert.deepEqual(summary.steps.map((s) => s.status), ['done', 'done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'done']);
+  assert.match(ok.stderr, /Deploy: dist\/ -> s1\.mydevil\.net:domains\/example\.com\/public_html/);
+  assert.match(ok.stderr, /<f\+{9,} index\.html/);
+
+  // A failing step: step_end with its code, an error event, and a summary with the steps that did not run.
+  const failed = cli(d, [...BASE, '--source', 'dist', '--json', '--prepare-command', 'exit 3']);
+  assert.equal(failed.status, 1);
+  const fe = lines(failed.stdout);
+  assert.ok(fe.some((e) => e.type === 'step_end' && e.step === 'prepare' && e.ok === false && e.code === 'MDD-401'));
+  const fs2 = fe.find((e) => e.type === 'summary');
+  assert.equal(fs2.ok, false);
+  assert.deepEqual(fs2.error, { code: 'MDD-401', message: 'ssh exited with 3' });
+  assert.equal(fs2.steps.find((s) => s.step === 'prepare').status, 'failed');
+  assert.equal(fs2.steps.find((s) => s.step === 'cleanup').status, 'not_run');
+  assert.deepEqual(fe.at(-1), { type: 'error', code: 'MDD-401', message: 'ssh exited with 3' });
+
+  // Even an error in the options is a JSON line.
+  const bad = cli(d, ['--json', '--bogus']);
+  assert.equal(bad.status, 1);
+  const [err] = lines(bad.stdout);
+  assert.equal(err.type, 'error');
+  assert.equal(err.code, 'MDD-118');
+  fs.rmSync(d.root, { recursive: true, force: true });
+});

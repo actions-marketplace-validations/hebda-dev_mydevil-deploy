@@ -16,6 +16,9 @@ the log shows both: on GitHub each step that runs is a collapsible group, the CL
 | 9 | `health` | requests `health_url` and checks the answer against `health_expect` (5xx and network errors are retried, any other mismatch fails at once) | no `health_url` and no `domain` (with `domain` it defaults to `https://<domain>/`), or `health_url: off` |
 | 10 | `cleanup` | releases the lock and reports the result | never |
 
+The action's [job summary](inputs.md#outputs) lists every step with its result and time, and the CLI's
+[`--json`](cli.md#json-output---json) prints the same events as JSON lines.
+
 A failing step ends the deployment: its group closes with the [error code](errors.md), and no later step
 runs. In atomic mode a failure before `activate` leaves the live site untouched.
 

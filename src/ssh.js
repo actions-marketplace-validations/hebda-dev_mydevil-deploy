@@ -9,7 +9,7 @@ import { MddError } from './errors.js';
 /**
  * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
  *   onSpawn?: (child: import('node:child_process').ChildProcess) => void, capture?: boolean,
- *   captureLimit?: number }} RunOptions
+ *   captureLimit?: number, toStderr?: boolean, onLine?: (line: string) => void }} RunOptions
  */
 
 /**
@@ -162,6 +162,8 @@ function childEnv({ agent = false } = {}) {
  * Runs a program without a shell, with inherited stdout/stderr. With stopCommands its output is
  * wrapped in ::stop-commands::, so e.g. a malicious file name cannot trigger a runner workflow
  * command. With interactive, stdin is inherited too (ssh can ask for a key passphrase).
+ * toStderr sends the program's output (and the stop-commands lines) to stderr, keeping stdout for
+ * JSON lines (CLI --json). onLine also receives each line of the output that is passed through.
  */
 /**
  * @param {string} cmd
@@ -169,23 +171,38 @@ function childEnv({ agent = false } = {}) {
  * @param {RunOptions} [opts]
  * @returns {Promise<string>} the output, when `capture` is set; otherwise ''
  */
-function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn, capture = false, captureLimit = 1024 * 1024 } = {}) {
+function runProcess(cmd, args, {
+  stopCommands = false, interactive = false, agent = false, onSpawn, capture = false, captureLimit = 1024 * 1024,
+  toStderr = false, onLine,
+} = {}) {
   return new Promise((resolve, reject) => {
     /** @type {Buffer[]} */
     const out = [];
     let size = 0;
+    const sink = toStderr ? process.stderr : process.stdout;
     const token = stopCommands ? randomToken() : null;
-    if (token) process.stdout.write(`::stop-commands::${token}\n`);
+    if (token) sink.write(`::stop-commands::${token}\n`);
+    const passThrough = !capture && (onLine || toStderr);
     const child = spawn(cmd, args, {
       shell: false,
-      stdio: [interactive ? 'inherit' : 'ignore', capture ? 'pipe' : 'inherit', 'inherit'],
+      stdio: [interactive ? 'inherit' : 'ignore', capture || onLine ? 'pipe' : toStderr ? 2 : 'inherit', 'inherit'],
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
+    let partial = '';
+    if (passThrough && onLine) {
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (/** @type {string} */ text) => {
+        sink.write(text);
+        const lines = (partial + text).split('\n');
+        partial = lines.pop() ?? '';
+        for (const line of lines) onLine(line);
+      });
+    }
     // Captured output is read by the tool, never printed. 1 MB by default is far more than any devil listing;
     // more than the limit is an error, never a silently shortened answer (the upload guard reads a file list).
     let overflow = false;
-    child.stdout?.on('data', (/** @type {Buffer} */ b) => {
+    if (capture) child.stdout?.on('data', (/** @type {Buffer} */ b) => {
       size += b.length;
       if (size <= captureLimit) out.push(b);
       else if (!overflow) {
@@ -198,9 +215,10 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
     const done = (err) => {
       if (finished) return;
       finished = true;
+      if (partial && onLine) onLine(partial);
       // Leading newline: if the child's output did not end with one, the resume command would
       // otherwise land mid-line and the runner would never resume processing workflow commands.
-      if (token) process.stdout.write(`\n::${token}::\n`);
+      if (token) sink.write(`\n::${token}::\n`);
       if (err) reject(err);
       else resolve(Buffer.concat(out).toString('utf8'));
     };

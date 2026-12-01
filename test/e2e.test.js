@@ -513,7 +513,7 @@ test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: 
     // Backups are private (umask 077) and outside the web root.
     assert.equal(fs.statSync(path.join(d.remote, 'mydevil-deploy-backups', files[0])).mode & 0o077, 0);
     assert.match(fs.readFileSync(path.join(s.live, 'migrated.txt'), 'utf8').trim(), /public_html\.next$/);
-    assert.equal(fs.readFileSync(outFile, 'utf8'), `db_backup_file=mydevil-deploy-backups/${files[0]}\n`);
+    assert.equal(fs.readFileSync(outFile, 'utf8'), `db_backup_file=mydevil-deploy-backups/${files[0]}\nurl=\nchanged_files=2\n`);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -1030,7 +1030,7 @@ test('e2e upload guard: a secret in public_html stops before anything changes; a
     const ok = runAction(d, { INPUT_ALLOW_FILES: '/site.pem' });
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
     assert.match(ok.stdout, /Upload guard: let through by allow_files: site\.pem \(key or certificate\)/);
-    assert.match(ok.stdout, /Warning: upload guard: app\.js\.map \(source map \(reveals the source code\)\) will be uploaded to a public directory/);
+    assert.match(ok.stdout, /::warning::Upload guard: app\.js\.map \(source map \(reveals the source code\)\) will be uploaded to a public directory/);
     assert.equal(fs.readFileSync(path.join(s.live, 'site.pem'), 'utf8'), 'KEY');
 
     // Excluded files are not checked: the list comes from rsync with the same excludes.
@@ -1070,9 +1070,9 @@ test('e2e dry run: the step plan, the guards\' findings and a held lock, with no
       INPUT_HEALTH_URL: 'https://x.pl/up',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-302\): .*site\.pem/);
-    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-406\): Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(owner=cli laptop, since=2026-12-01T10:00:00\.000Z\)/);
-    assert.match(r.stdout, /Warning: the deployment would stop here \(MDD-407\): .*old\.html/);
+    assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-302\): .*site\.pem/);
+    assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-406\): Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(owner=cli laptop, since=2026-12-01T10:00:00\.000Z\)/);
+    assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-407\): .*old\.html/);
     assert.doesNotMatch(r.stdout, /token=/);
     assert.match(r.stdout, /    shared: dry run, would copy .*from domains\/x\.pl\/public_html\/ into domains\/x\.pl\/public_html\.next\//);
     assert.match(r.stdout, /    prepare: dry run, would run prepare_command in domains\/x\.pl\/public_html\.next\//);
@@ -1084,6 +1084,42 @@ test('e2e dry run: the step plan, the guards\' findings and a held lock, with no
       'run preflight', 'run upload', 'skip migrate', 'skip after_activate', 'skip restart', 'run cleanup',
     ]);
     assert.deepEqual(snapshot(), before, 'nothing changed on the server');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e outputs and job summary: url, changed_files, steps with times; written after a failure too', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    siteList(d, [['x.pl', 'php']]);
+    const outFile = path.join(d.root, 'output');
+    const summaryFile = path.join(d.root, 'summary.md');
+    const files = { GITHUB_OUTPUT: outFile, GITHUB_STEP_SUMMARY: summaryFile };
+    for (const f of [outFile, summaryFile]) fs.writeFileSync(f, '');
+
+    const r = runAction(d, { ...files, INPUT_TARGET: '', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(outFile, 'utf8'), 'url=https://x.pl/\nchanged_files=2\n');
+    const md = fs.readFileSync(summaryFile, 'utf8');
+    assert.match(md, /^### MyDevil deploy: Deployed\n/);
+    assert.match(md, /\| Changed files \| 2 \|/);
+    assert.match(md, /\| URL \| https:\/\/x\.pl\/ \|/);
+    assert.match(md, /\| preflight \| done \| \d+\.\d s \|/);
+    assert.match(md, /\| restart \| skipped: php websites have no restart \| \|/);
+
+    // Same files again: nothing changed. A failing step: the summary shows it and what did not run.
+    for (const f of [outFile, summaryFile]) fs.writeFileSync(f, '');
+    const failed = runAction(d, { ...files, INPUT_TARGET: '', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off', INPUT_PREPARE_COMMAND: 'exit 3' });
+    assert.equal(failed.status, 1);
+    assert.equal(fs.readFileSync(outFile, 'utf8'), 'url=https://x.pl/\nchanged_files=0\n');
+    const fmd = fs.readFileSync(summaryFile, 'utf8');
+    assert.match(fmd, /^### MyDevil deploy: Deployment failed \(MDD-401\)\n/);
+    assert.match(fmd, /\| prepare \| \*\*failed\*\* \|/);
+    assert.match(fmd, /\| cleanup \| not run \| \|/);
+    assert.match(fmd, /\*\*Error:\*\* MDD-401: ssh exited with 3/);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
