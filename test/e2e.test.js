@@ -9,7 +9,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
+import { SETTINGS } from '../src/settings.js';
+
 const MAIN = path.join(import.meta.dirname, '..', 'src', 'main.js');
+// The runner passes every input that has a default, set or not: so do the tests, or a check that only fails
+// with a default value (e.g. keep_releases with strategy sync) would pass here and break every real run.
+const INPUT_DEFAULTS = Object.fromEntries(
+  SETTINGS.filter((s) => s.action.default !== '').map((s) => [`INPUT_${s.name.toUpperCase()}`, s.action.default]),
+);
 const POST = path.join(import.meta.dirname, '..', 'src', 'post.js');
 // Synthetic unencrypted OpenSSH key (magic + "none" cipher + a recognisable marker).
 const FAKE_KEY_BODY = Buffer.concat([
@@ -92,6 +99,7 @@ function actionEnv(d, inputs) {
     GITHUB_WORKSPACE: d.ws,
     RUNNER_TEMP: d.temp,
     GITHUB_STATE: stateFile,
+    ...INPUT_DEFAULTS,
     INPUT_HOST: 's1.mydevil.net',
     INPUT_PORT: '22',
     INPUT_USERNAME: 'jan',

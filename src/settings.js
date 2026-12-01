@@ -161,9 +161,11 @@ const SETTINGS = Object.freeze([
     type: 'string',
     action: {
       required: false,
-      default: '2',
+      // Empty, not '2': the runner passes a default even when the input is not set, and keep_releases with
+      // strategy sync is an error. The deployment uses 2 when it is empty.
+      default: '',
       description:
-        'strategy atomic only: how many earlier releases stay in "<target>.releases" for a rollback (1-20). Each one is a full copy of the site; the oldest are removed before the upload.',
+        'strategy atomic only: how many earlier releases stay in "<target>.releases" for a rollback (1-20, default 2). Each one is a full copy of the site; the oldest are removed before the upload.',
     },
     cli: { arg: '<n>', help: ['strategy atomic: earlier releases kept for a rollback (default 2)'] },
     summary: {
