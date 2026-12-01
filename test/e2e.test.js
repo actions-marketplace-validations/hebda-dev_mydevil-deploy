@@ -98,6 +98,13 @@ function actionEnv(d, inputs) {
   };
 }
 
+/** The steps in the order the log reports them: "run <step>" for a log group, "skip <step>" for a skipped one. */
+function stepLines(stdout) {
+  return [...stdout.matchAll(/^(?:::group::(\S+) \(\d+\/10\)|    (\S+): skipped \()/gm)].map((m) =>
+    m[1] ? `run ${m[1]}` : `skip ${m[2]}`,
+  );
+}
+
 function runAction(d, inputs) {
   return spawnSync(process.execPath, [MAIN], { env: actionEnv(d, inputs), encoding: 'utf8' });
 }
@@ -143,6 +150,11 @@ test('e2e: rsync + post_deploy_command + restart, key removed', { skip: !hasRsyn
     assert.deepEqual(leaked, []);
     // Child process output is wrapped in stop-commands.
     assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
+    // Steps in the fixed order: the ones that ran as log groups, the others skipped with a reason.
+    assert.deepEqual(stepLines(r.stdout), [
+      'skip preflight', 'run upload', 'skip shared', 'run prepare', 'skip migrate', 'skip activate',
+      'skip after_activate', 'run restart', 'skip health', 'run cleanup',
+    ]);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -278,6 +290,10 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
       INPUT_RESTART_DOMAIN: 'x.pl',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(stepLines(r.stdout), [
+      'skip preflight', 'run upload', 'run shared', 'run prepare', 'skip migrate', 'run activate',
+      'skip after_activate', 'run restart', 'skip health', 'run cleanup',
+    ]);
 
     assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
     assert.equal(fs.readFileSync(path.join(s.live, 'sub', 'a.txt'), 'utf8'), 'a');
@@ -331,6 +347,9 @@ test('e2e atomic: failing post_deploy_command leaves the live site untouched', {
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
     assert.ok(!fs.existsSync(path.join(s.live, 'index.html')));
     assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')), 'must not restart after a failure');
+    // The failed step closes its log group and names the error code; no later step starts.
+    assert.deepEqual(stepLines(r.stdout), ['skip preflight', 'run upload', 'run shared', 'run prepare']);
+    assert.match(r.stdout, /::endgroup::\n    prepare: failed after [\d.]+ s \(MDD-401\)\n::error::MDD-401: ssh exited with 3/);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

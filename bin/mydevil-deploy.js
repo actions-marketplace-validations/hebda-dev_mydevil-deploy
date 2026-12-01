@@ -9,6 +9,7 @@ import { info, setFailed, setOutput, setSecret } from '../src/workflow.js';
 import { resolveSource } from '../src/validate.js';
 import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
 import { readConfig, deploy } from '../src/deploy.js';
+import { stepLogger } from '../src/steps.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
 import { runInit } from '../src/init.js';
 import { MddError } from '../src/errors.js';
@@ -136,7 +137,7 @@ async function main() {
     sourceDir,
     baseDir: cwd,
     sshOpts,
-    io: { run, info, setOutput },
+    io: { run, info, setOutput, event: stepLogger(info, { groups: IN_GITHUB_ACTIONS }) },
   });
   if (result.dbBackupFile) info(`Database backup file: ~/${result.dbBackupFile}`);
 }

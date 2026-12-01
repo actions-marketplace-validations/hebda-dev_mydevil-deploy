@@ -7,6 +7,7 @@ import { buildRsyncArgs } from './rsync.js';
 import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
+import { runSteps, stepLogger } from './steps.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
 
@@ -73,73 +74,125 @@ function readConfig(get, { allowHostAlias = false } = {}) {
 }
 
 /**
- * Runs the deployment.
+ * Runs the deployment as the fixed list of steps in src/steps.js.
  *   cfg       — result of readConfig()
  *   sourceDir — resolved local directory (resolveSource), with a trailing separator
  *   baseDir   — directory the source is shown relative to in the log
  *   sshOpts   — options for ssh/rsync (sshOptions or localSshOptions)
- *   io        — { run(cmd, args): Promise, info(msg), setOutput(name, value) }
+ *   io        — { run(cmd, args): Promise, info(msg), setOutput(name, value), event?(stepEvent) }
+ *               without `event`, steps are reported as plain lines through `info`
  */
 async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
   const { host, user, target, del, dryRun, atomic, paths, excludes, preserve, postCmd, migrateCmd, db } = cfg;
   const remote = `${user}@${host}`;
+  const emit = io.event ?? stepLogger(io.info, { groups: false });
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const rsync = (opts) =>
     io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
+  const step = (name, run, skip) => (run ? { name, run } : { name, skip });
 
   if (dryRun) {
     // In atomic mode the preview compares against the live directory: that is what will change.
     // Preserved paths are carried over, so they are excluded (and thus protected from --delete).
-    io.info(`Dry run: ${sourceLabel} -> ${host}:${target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
-    const previewExcludes = atomic ? [...excludes, ...preserve.map((p) => `/${p}`)] : excludes;
-    await rsync({ target, del: del || atomic, excludes: previewExcludes });
-    io.info('Dry run — nothing was changed; post-deploy command, database backup, migrations, restart and warm-up skipped.');
+    const skipped = 'dry run';
+    await runSteps(
+      [
+        step('preflight', null, 'no checks yet'),
+        step('upload', async () => {
+          io.info(`Dry run: ${sourceLabel} -> ${host}:${target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
+          const previewExcludes = atomic ? [...excludes, ...preserve.map((p) => `/${p}`)] : excludes;
+          await rsync({ target, del: del || atomic, excludes: previewExcludes });
+        }),
+        ...['shared', 'prepare', 'migrate', 'activate', 'after_activate', 'restart', 'health'].map((n) => step(n, null, skipped)),
+        step('cleanup', async () => {
+          io.info('Dry run — nothing was changed; post-deploy command, database backup, migrations, restart and warm-up skipped.');
+        }),
+      ],
+      emit,
+    );
     return {};
   }
 
   let backupFile = null;
-  if (atomic) {
-    io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
-    await ssh(atomicPrepareScript(paths));
-    await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
-
-    // Excluded paths belong to the server (as in the default mode): copy them into the new release.
-    io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
-    await ssh(atomicCarryOverScript({ ...paths, excludes }));
-
-    const preserveScript = atomicPreserveScript({ ...paths, preserve });
-    if (preserveScript) {
-      io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
-      await ssh(preserveScript);
-    }
-    // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
-    if (postCmd) {
-      io.info(`Running post_deploy_command in ${paths.next}/ ...`);
-      await ssh(`cd ${paths.next} && ${postCmd}`);
-    }
-    backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, paths.next);
-    io.info(`Swapping releases (previous one kept in ${paths.prev}/)`);
-    await ssh(atomicSwapScript(paths));
-  } else {
-    io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
-    await rsync({ target, del });
-    if (postCmd) {
-      io.info('Running post_deploy_command on the server...');
-      await ssh(postCmd);
-    }
-    backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, null);
-  }
-
-  if (cfg.restartDomain) {
-    io.info(`Restart: devil www restart ${cfg.restartDomain}`);
-    await ssh(`devil www restart ${cfg.restartDomain}`);
-  }
-
-  if (cfg.warmupUrl) await warmup(io, cfg.warmupUrl);
-
-  io.info('Deployment finished successfully.');
+  await runSteps(
+    [
+      step('preflight', null, 'no checks yet'),
+      step('upload', async () => {
+        if (atomic) {
+          io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
+          await ssh(atomicPrepareScript(paths));
+          await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
+        } else {
+          io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
+          await rsync({ target, del });
+        }
+      }),
+      step(
+        'shared',
+        atomic &&
+          (async () => {
+            // Excluded paths belong to the server (as in the default mode): copy them into the new release.
+            io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
+            await ssh(atomicCarryOverScript({ ...paths, excludes }));
+            const preserveScript = atomicPreserveScript({ ...paths, preserve });
+            if (preserveScript) {
+              io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
+              await ssh(preserveScript);
+            }
+          }),
+        'only in atomic mode',
+      ),
+      step(
+        'prepare',
+        postCmd &&
+          (async () => {
+            if (atomic) {
+              // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
+              io.info(`Running post_deploy_command in ${paths.next}/ ...`);
+              await ssh(`cd ${paths.next} && ${postCmd}`);
+            } else {
+              io.info('Running post_deploy_command on the server...');
+              await ssh(postCmd);
+            }
+          }),
+        'post_deploy_command not set',
+      ),
+      step(
+        'migrate',
+        migrateCmd &&
+          (async () => {
+            backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? paths.next : null);
+          }),
+        'migrate_command not set',
+      ),
+      step(
+        'activate',
+        atomic &&
+          (async () => {
+            io.info(`Swapping releases (previous one kept in ${paths.prev}/)`);
+            await ssh(atomicSwapScript(paths));
+          }),
+        'files are live after the upload (no atomic mode)',
+      ),
+      step('after_activate', null, 'not configured'),
+      step(
+        'restart',
+        cfg.restartDomain &&
+          (async () => {
+            io.info(`Restart: devil www restart ${cfg.restartDomain}`);
+            await ssh(`devil www restart ${cfg.restartDomain}`);
+          }),
+        'restart_domain not set',
+      ),
+      step('health', cfg.warmupUrl && (() => warmup(io, cfg.warmupUrl)), 'warmup_url not set'),
+      step('cleanup', async () => {
+        io.info('Deployment finished successfully.');
+      }),
+    ],
+    emit,
+  );
   return backupFile ? { dbBackupFile: backupFile } : {};
 }
 
