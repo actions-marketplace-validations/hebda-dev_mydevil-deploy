@@ -7,7 +7,7 @@ linię nagłówka.
 | # | Krok | Co dziś robi | Pomijany, gdy |
 |---|---|---|---|
 | 1 | `preflight` | z `domain`: czyta `devil www list`, sprawdza, czy strona istnieje, bierze z niej `target`, jeśli nie jest ustawiony, i decyduje o restarcie; uruchamia [strażnika uploadu](security.md#strażnik-uploadu); zakłada [blokadę](atomic.md#pierwszy-deploy-blokada-i-znacznik-wydania); w trybie atomowym sprawdza pierwszy deploy (`adopt`) | nigdy |
-| 2 | `upload` | rsync do katalogu docelowego albo do `<target>.next` w [trybie atomowym](atomic.md) | nigdy |
+| 2 | `upload` | rsync do katalogu docelowego; w [trybie atomowym](atomic.md) najpierw usuwa najstarsze wydania ponad `keep_releases`, potem wysyła nowe wydanie do `<target>.releases/<id>` | nigdy |
 | 3 | `shared` | tryb atomowy: kopiuje wykluczone ścieżki i ścieżki `preserve` z działającego wydania do nowego | `strategy: sync` |
 | 4 | `prepare` | uruchamia `prepare_command` (tryb atomowy: w nowym wydaniu, zanim zostanie włączone) | `prepare_command` nie jest ustawione |
 | 5 | `migrate` | [kopia bazy](migrations.md), jeśli ustawiono `db_backup`, potem `migrate_command` | `migrate_command` nie jest ustawione |
@@ -29,9 +29,9 @@ się ostrzeżeniem, które to mówi. `upload` pokazuje zmiany plików (`rsync --
 mówi, co by zrobił, albo dlaczego zostałby pominięty:
 
 ```text
-    prepare: dry run, would run prepare_command in domains/example.com/public_html.next/
+    prepare: dry run, would run prepare_command in domains/example.com/public_html.releases/20261201-101500-ab12/
     migrate: skipped (migrate_command not set)
-    activate: dry run, would swap domains/example.com/public_html.next/ in as domains/example.com/public_html/, …
+    activate: dry run, would swap domains/example.com/public_html.releases/20261201-101500-ab12/ in as domains/example.com/public_html/, …
 ```
 
 Przykład wyjścia CLI (`--strategy sync`):

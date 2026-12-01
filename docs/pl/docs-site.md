@@ -65,7 +65,7 @@ Na koncie MyDevil (podmień `sX`, `login` i adres IP na swoje):
    ```
 
 Strona jest serwowana z `~/domains/mydevil-deploy.hebda.dev/public_html`. Deploy atomowy zostawia
-poprzednią wersję w `public_html.prev`.
+poprzednie wersje w `public_html.releases`.
 
 ## Konfiguracja repozytorium (raz)
 

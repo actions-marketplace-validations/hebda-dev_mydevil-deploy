@@ -22,8 +22,8 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
   Obsługiwane są `delete`, `exclude` i `dry_run` (pokazuje cały plan), `.git` nigdy nie trafia na serwer, a
   [strażnik uploadu](security.md#strażnik-uploadu) nie wpuści do katalogu publicznego plików takich jak
   `.env`, `*.pem` czy `*.sql`.
-- **[Deploy atomowy](atomic.md):** nowe wydanie jest przygotowywane w
-  `<target>.next` i podmieniane dwiema operacjami `mv`. Poprzednie zostaje w `<target>.prev` do
+- **[Deploy atomowy](atomic.md):** każdy deploy to nowe wydanie, przygotowywane w
+  `<target>.releases/<id>` i podmieniane dwiema operacjami `mv`. Poprzednie zostają tam (`keep_releases`) do
   natychmiastowego rollbacku, a wykluczone ścieżki, np. `uploads/`, zostają na serwerze tak jak w trybie domyślnym.
 - **[Migracje bazy z automatyczną kopią](migrations.md):** działa z każdym narzędziem do migracji
   (Prisma, Knex, Laravel, Django, Alembic, …). MySQL i PostgreSQL są zrzucane tuż przed migracjami,
@@ -50,7 +50,7 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
 |---|---|
 | [Szybki start](getting-started.md) | klucz do deployu, klucz hosta, sekrety i pierwszy workflow |
 | [Deploy przy GitHub Release](releases.md) | build i deploy w osobnych jobach, tagi wydań, rollback |
-| [Deploy atomowy](atomic.md) | wydania prawie bez przestoju z `<target>.next` / `.prev` |
+| [Deploy atomowy](atomic.md) | wydania prawie bez przestoju w `<target>.releases` |
 | [Migracje bazy danych](migrations.md) | migracje z automatyczną kopią MySQL/PostgreSQL |
 | [Parametry](inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |

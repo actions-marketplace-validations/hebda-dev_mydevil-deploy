@@ -162,6 +162,13 @@ const CODES = Object.freeze({
       pl: 'Podaj ścieżki względne wobec źródła, po jednej w linii: * w obrębie nazwy, ** przez katalogi, bez „..”.',
     },
   },
+  'MDD-126': {
+    title: { en: 'Invalid keep_releases', pl: 'Nieprawidłowe keep_releases' },
+    fix: {
+      en: 'Use a whole number from 1 to 20, and only with strategy: atomic.',
+      pl: 'Podaj liczbę całkowitą od 1 do 20, i tylko przy strategy: atomic.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {

@@ -10,14 +10,15 @@
 | `source`              | no       | `.`                  | directory in the workspace; its **contents** are uploaded |
 | `domain`              | no       |                      | website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url` |
 | `target`              | yes, or `domain` |                      | server directory, relative to `$HOME` or absolute; with `domain` defaults to the site's public directory |
-| `strategy`            | no       | `atomic`             | `atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
+| `strategy`            | no       | `atomic`             | `atomic`: upload a new release to `<target>.releases/<id>`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
+| `keep_releases`       | no       | `2`                  | `strategy: atomic` only: earlier releases kept in `<target>.releases` (1–20); each is a full copy of the site |
 | `adopt`               | no       | `false`              | allow the first atomic deployment into a directory not created by this tool; a copy is kept in `<target>.pre-mydevil-deploy` |
 | `delete`              | no       | `false`              | `strategy: sync` only: delete files missing from the source (`--delete-after`) |
 | `exclude`             | no       | `.github/`           | rsync patterns, one per line; replaces the default. `.git` is **always** excluded; patterns starting with `!`, `+` or `-` (rsync rule syntax) are rejected |
 | `allow_files`         | no       |                      | files the [upload guard](security.md#upload-guard) lets through, one pattern per line (`*`, `**`), relative to `source` |
 | `preserve`            | no       |                      | atomic mode: paths whose server copy replaces the uploaded one (e.g. `.env`), one per line; excluded paths are carried over automatically |
 | `dry_run`             | no       | `false`              | preview changes only |
-| `prepare_command`     | no       |                      | command run on the server after syncing (atomic mode: inside `<target>.next`, before the swap) |
+| `prepare_command`     | no       |                      | command run on the server after syncing (atomic mode: inside the new release in `<target>.releases`, before the swap) |
 | `migrate_command`     | no       |                      | migration command run on the server — see [Database migrations](migrations.md) |
 | `db_backup`           | no       | `none`               | `mysql` or `postgresql`: dump the database right before `migrate_command` |
 | `db_host`             | with backup |                      | e.g. `mysql1.mydevil.net`, `pgsql1.mydevil.net` |
@@ -37,6 +38,7 @@ step aborts the deployment.
 
 | Output | Value |
 |---|---|
+| `release_id` | id of the release this deployment created, e.g. `20261201-101500-ab12` (also in `.mydevil-deploy/release.json` on the server) |
 | `url` | the website: `https://<domain>/` with `domain`, otherwise the origin of `health_url`; empty without both |
 | `changed_files` | number of files the upload sent or deleted (in a dry run: would send or delete); files whose content did not change are not counted, nor, in atomic mode, files that only the previous release had |
 | `db_backup_file` | path of the database backup made before migrations (relative to the home directory); set as soon as the backup exists, so also when the migration fails |

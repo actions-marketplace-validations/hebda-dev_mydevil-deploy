@@ -165,6 +165,7 @@ async function main() {
       event: JSON_MODE ? emitJson : stepLogger(info, { groups: IN_GITHUB_ACTIONS }),
       // The outputs go to GITHUB_OUTPUT when it is set (inside GitHub Actions), as in the action.
       report: (summary) => {
+        if (summary.release_id) setOutput('release_id', summary.release_id);
         setOutput('url', summary.url);
         if (summary.changed_files !== null) setOutput('changed_files', summary.changed_files);
         if (JSON_MODE) emitJson(summary);

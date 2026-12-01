@@ -6,7 +6,7 @@ the log shows both: on GitHub each step that runs is a collapsible group, the CL
 | # | Step | What it does today | Skipped when |
 |---|---|---|---|
 | 1 | `preflight` | with `domain`: reads `devil www list`, checks the website exists, takes `target` from it if not set, and decides on the restart; runs the [upload guard](security.md#upload-guard); takes the [lock](atomic.md#first-deployment-the-lock-and-the-release-marker); in atomic mode checks a first deployment (`adopt`) | never |
-| 2 | `upload` | rsync to the target, or to `<target>.next` in [atomic mode](atomic.md) | never |
+| 2 | `upload` | rsync to the target; in [atomic mode](atomic.md) first removes the oldest releases beyond `keep_releases`, then uploads a new release to `<target>.releases/<id>` | never |
 | 3 | `shared` | atomic mode: copies excluded paths and `preserve` paths from the live release into the new one | `strategy: sync` |
 | 4 | `prepare` | runs `prepare_command` (atomic mode: inside the new release, before it goes live) | `prepare_command` is not set |
 | 5 | `migrate` | [database backup](migrations.md) if `db_backup` is set, then `migrate_command` | `migrate_command` is not set |
@@ -28,9 +28,9 @@ warning that says so. `upload` lists the file changes (`rsync --dry-run`). Every
 would do, or why it would be skipped:
 
 ```text
-    prepare: dry run, would run prepare_command in domains/example.com/public_html.next/
+    prepare: dry run, would run prepare_command in domains/example.com/public_html.releases/20261201-101500-ab12/
     migrate: skipped (migrate_command not set)
-    activate: dry run, would swap domains/example.com/public_html.next/ in as domains/example.com/public_html/, …
+    activate: dry run, would swap domains/example.com/public_html.releases/20261201-101500-ab12/ in as domains/example.com/public_html/, …
 ```
 
 Example of the CLI output (`--strategy sync`):

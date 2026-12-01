@@ -19,8 +19,9 @@ What and where:
   --domain <domain>            Website as in the MyDevil panel; sets the defaults of
                                target, restart and health_url
   --target <dir>               Target directory on the server, relative to $HOME or absolute
-  --strategy <atomic|sync>     atomic: upload to <target>.next and swap it in (previous kept in
-                               <target>.prev); sync: upload into the target (default atomic)
+  --strategy <atomic|sync>     atomic: upload a release to <target>.releases/<id> and swap it in (earlier
+                               ones kept there); sync: upload into the target (default atomic)
+  --keep-releases <n>          strategy atomic: earlier releases kept for a rollback (default 2)
   --adopt                      Allow the first atomic deployment into an existing directory
                                (a copy is kept in <target>.pre-mydevil-deploy)
   --exclude <pattern>          rsync --exclude pattern; repeatable. Replaces the default (.github/);

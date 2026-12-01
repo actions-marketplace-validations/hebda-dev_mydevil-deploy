@@ -8,7 +8,8 @@ import { STEP_NAMES } from './steps.js';
 /**
  * @typedef {{ step: string, status: 'done' | 'failed' | 'skipped' | 'planned' | 'not_run', ms?: number,
  *   reason?: string, plan?: string }} StepResult
- * @typedef {{ type: 'summary', ok: boolean, dry_run: boolean, strategy: string, target: string, url: string,
+ * @typedef {{ type: 'summary', ok: boolean, dry_run: boolean, strategy: string, target: string,
+ *   release_id: string, previous_release_id: string, url: string,
  *   changed_files: number | null, db_backup_file: string, health: { url: string, status: number } | null,
  *   steps: StepResult[], error?: { code: string, message: string } }} Summary
  */
@@ -62,6 +63,8 @@ function summaryMarkdown(s) {
   const rows = [
     ['Strategy', s.strategy],
     ['Target', s.target],
+    ...(s.release_id ? [['Release', s.release_id]] : []),
+    ...(s.previous_release_id ? [['Previous release', s.previous_release_id]] : []),
     ...(s.url ? [['URL', s.url]] : []),
     ...(s.changed_files !== null ? [[s.dry_run ? 'Files that would change' : 'Changed files', String(s.changed_files)]] : []),
     ...(s.health ? [['Health check', `HTTP ${s.health.status} from ${s.health.url}`]] : []),

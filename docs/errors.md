@@ -105,6 +105,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid allow_files pattern.** Use paths relative to the source, one per line: * within a name, ** across directories, no "..".
 
+### MDD-126
+
+**Invalid keep_releases.** Use a whole number from 1 to 20, and only with strategy: atomic.
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201

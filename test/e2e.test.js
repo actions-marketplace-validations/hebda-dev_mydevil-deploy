@@ -9,7 +9,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
+import { SETTINGS } from '../src/settings.js';
+
 const MAIN = path.join(import.meta.dirname, '..', 'src', 'main.js');
+// The runner passes every input that has a default, set or not: so do the tests, or a check that only fails
+// with a default value (e.g. keep_releases with strategy sync) would pass here and break every real run.
+const INPUT_DEFAULTS = Object.fromEntries(
+  SETTINGS.filter((s) => s.action.default !== '').map((s) => [`INPUT_${s.name.toUpperCase()}`, s.action.default]),
+);
 const POST = path.join(import.meta.dirname, '..', 'src', 'post.js');
 // Synthetic unencrypted OpenSSH key (magic + "none" cipher + a recognisable marker).
 const FAKE_KEY_BODY = Buffer.concat([
@@ -92,6 +99,7 @@ function actionEnv(d, inputs) {
     GITHUB_WORKSPACE: d.ws,
     RUNNER_TEMP: d.temp,
     GITHUB_STATE: stateFile,
+    ...INPUT_DEFAULTS,
     INPUT_HOST: 's1.mydevil.net',
     INPUT_PORT: '22',
     INPUT_USERNAME: 'jan',
@@ -280,9 +288,9 @@ test('post.js only removes its own directory in RUNNER_TEMP', () => {
 // ---------------------------------------------------------------------------
 
 /** Marks a directory as deployed by this tool before (the release marker), so the adoption guard lets it be. */
-function markManaged(dir) {
+function markManaged(dir, id = '20261130-120000-0000') {
   fs.mkdirSync(path.join(dir, '.mydevil-deploy'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), '{"id":"earlier"}\n');
+  fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), `{"id":"${id}"}\n`);
 }
 
 function siteDirs(d) {
@@ -290,9 +298,18 @@ function siteDirs(d) {
   return {
     domain,
     live: path.join(domain, 'public_html'),
-    next: path.join(domain, 'public_html.next'),
-    prev: path.join(domain, 'public_html.prev'),
+    releases: path.join(domain, 'public_html.releases'),
   };
+}
+
+/** The ids of the releases kept in <target>.releases, oldest first. */
+function releaseIds(s) {
+  return fs.existsSync(s.releases) ? fs.readdirSync(s.releases).sort() : [];
+}
+
+/** The directory of the newest kept release: the one that was live before the last deployment. */
+function prevDir(s) {
+  return path.join(s.releases, releaseIds(s).at(-1));
 }
 
 test('e2e atomic: swap, preserve, post command runs in the new release', { skip: !hasRsync }, () => {
@@ -331,17 +348,20 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     assert.equal(fs.readFileSync(path.join(s.live, 'uploads', 'photo.jpg'), 'utf8'), 'jpg');
     assert.ok(!fs.existsSync(path.join(s.live, 'uploads', '.gitkeep')), 'server copy of uploads/ must win');
     // prepare_command ran inside the new release, before it went live.
-    assert.match(fs.readFileSync(path.join(s.live, 'built.txt'), 'utf8').trim(), /public_html\.next$/);
-    // Previous release kept for rollback, no leftovers.
-    assert.equal(fs.readFileSync(path.join(s.prev, 'old.txt'), 'utf8'), 'old');
-    assert.ok(!fs.existsSync(s.next));
+    assert.match(fs.readFileSync(path.join(s.live, 'built.txt'), 'utf8').trim(), /public_html\.releases\/\d{8}-\d{6}-[0-9a-f]{4}$/);
+    // Previous release kept for rollback under its id, no leftovers.
+    assert.deepEqual(releaseIds(s), ['20261130-120000-0000']);
+    assert.equal(fs.readFileSync(path.join(prevDir(s), 'old.txt'), 'utf8'), 'old');
+    const first = JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).id;
+    assert.match(r.stdout, new RegExp(`Release ${first} is live; the previous one is kept in domains/x\\.pl/public_html\\.releases/20261130-120000-0000/`));
     assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
 
-    // Second deployment: .prev now holds the first atomic release.
+    // Second deployment: the first atomic release is kept under its id.
     const r2 = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PRESERVE: '.env' });
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
-    assert.ok(fs.existsSync(path.join(s.prev, 'built.txt')));
-    assert.ok(!fs.existsSync(path.join(s.prev, 'old.txt')));
+    assert.deepEqual(releaseIds(s), ['20261130-120000-0000', first]);
+    assert.ok(fs.existsSync(path.join(prevDir(s), 'built.txt')));
+    assert.ok(!fs.existsSync(path.join(prevDir(s), 'old.txt')));
     assert.equal(fs.readFileSync(path.join(s.live, '.env'), 'utf8'), 'SECRET=server');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -356,8 +376,7 @@ test('e2e atomic: first deployment without a live directory', { skip: !hasRsync 
     const r = runAction(d, { INPUT_STRATEGY: 'atomic' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
-    assert.ok(!fs.existsSync(s.prev));
-    assert.ok(!fs.existsSync(s.next));
+    assert.deepEqual(releaseIds(s), [], 'nothing was live before, so nothing is kept');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -482,7 +501,7 @@ function backupFiles(d, dir = 'mydevil-deploy-backups') {
   return fs.existsSync(p) ? fs.readdirSync(p).sort() : [];
 }
 
-test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: !hasRsync }, () => {
+test('e2e migrate (atomic): backup first, migrate in the new release, then swap', { skip: !hasRsync }, () => {
   const d = setup();
   try {
     const s = siteDirs(d);
@@ -512,8 +531,8 @@ test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: 
     assert.ok(!/password/i.test(args), 'no password on the command line');
     // Backups are private (umask 077) and outside the web root.
     assert.equal(fs.statSync(path.join(d.remote, 'mydevil-deploy-backups', files[0])).mode & 0o077, 0);
-    assert.match(fs.readFileSync(path.join(s.live, 'migrated.txt'), 'utf8').trim(), /public_html\.next$/);
-    assert.equal(fs.readFileSync(outFile, 'utf8'), `db_backup_file=mydevil-deploy-backups/${files[0]}\nurl=\nchanged_files=2\n`);
+    assert.match(fs.readFileSync(path.join(s.live, 'migrated.txt'), 'utf8').trim(), /public_html\.releases\/\d{8}-\d{6}-[0-9a-f]{4}$/);
+    assert.match(fs.readFileSync(outFile, 'utf8'), new RegExp(`^db_backup_file=mydevil-deploy-backups/${files[0].replace(/\./g, '\\.')}\nrelease_id=\\d{8}-\\d{6}-[0-9a-f]{4}\nurl=\nchanged_files=2\n$`));
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -691,28 +710,65 @@ test('e2e atomic: target inside a web root and commands touching the live dir ar
   }
 });
 
-test('e2e atomic: at most two copies of the site exist during deployment', { skip: !hasRsync }, () => {
+test('e2e atomic: keep_releases bounds the copies of the site during and after a deployment', { skip: !hasRsync }, () => {
   const d = setup();
   try {
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
-    fs.mkdirSync(s.prev); // release from two deployments ago
-    markManaged(s.live); // deployed by this tool before
-    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'ls -a .. > ../dirs-during-deploy.txt' });
+    markManaged(s.live, '20261130-150000-0003');
+    for (const id of ['20261130-120000-0001', '20261130-130000-0002']) {
+      fs.mkdirSync(path.join(s.releases, id), { recursive: true });
+      markManaged(path.join(s.releases, id), id);
+    }
+    fs.mkdirSync(path.join(s.releases, '20261130-140000-dead')); // a failed upload: no marker
+    const r = runAction(d, {
+      INPUT_STRATEGY: 'atomic',
+      INPUT_PREPARE_COMMAND: 'ls -a ../.. > ../../dirs-during-deploy.txt; ls .. > ../../releases-during-deploy.txt',
+    });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const during = fs.readFileSync(path.join(s.domain, 'dirs-during-deploy.txt'), 'utf8').split('\n').filter((l) => l.startsWith('public_html'));
-    // Two copies of the site, plus the deployment lock (an empty directory with its owner file).
-    assert.deepEqual(during.sort(), ['public_html', 'public_html.lock', 'public_html.next']);
+    assert.deepEqual(during.sort(), ['public_html', 'public_html.lock', 'public_html.releases']);
+    // keep_releases 2 (the default): the newest kept release and the new one, so three copies with the live one.
+    const releasesDuring = fs.readFileSync(path.join(s.domain, 'releases-during-deploy.txt'), 'utf8').trim().split('\n');
+    assert.equal(releasesDuring.length, 2);
+    assert.equal(releasesDuring[0], '20261130-130000-0002');
+    assert.match(releasesDuring[1], /^\d{8}-\d{6}-[0-9a-f]{4}$/);
+    assert.deepEqual(releaseIds(s), ['20261130-130000-0002', '20261130-150000-0003']);
     assert.ok(!fs.existsSync(path.join(s.domain, 'public_html.lock')), 'the lock is released at the end');
-    assert.ok(fs.existsSync(s.prev), 'the replaced release is kept as .prev');
+
+    // keep_releases: 1 keeps only the release that was live; strategy sync refuses it.
+    const one = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_KEEP_RELEASES: '1' });
+    assert.equal(one.status, 0, one.stdout + one.stderr);
+    assert.equal(releaseIds(s).length, 1);
+    for (const [inputs, msg] of [
+      [{ INPUT_STRATEGY: 'sync', INPUT_KEEP_RELEASES: '3' }, /MDD-126: keep_releases can only be used with strategy: atomic/],
+      [{ INPUT_STRATEGY: 'atomic', INPUT_KEEP_RELEASES: '0' }, /MDD-126: keep_releases must be a whole number from 1 to 20/],
+      [{ INPUT_STRATEGY: 'atomic', INPUT_KEEP_RELEASES: 'all' }, /MDD-126/],
+    ]) {
+      const bad = runAction(d, inputs);
+      assert.equal(bad.status, 1);
+      assert.match(bad.stdout, msg);
+    }
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
 
-// ---------------------------------------------------------------------------
-// Security hardening
-// ---------------------------------------------------------------------------
+test('e2e atomic: directories of the layout before releases (.next, .prev) are reported, not used', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    markManaged(s.live);
+    fs.mkdirSync(path.join(s.domain, 'public_html.prev'));
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /::warning::domains\/x\.pl\/public_html\.prev is left over from an earlier version and no longer used .*rm -rf domains\/x\.pl\/public_html\.prev/);
+    assert.ok(fs.existsSync(path.join(s.domain, 'public_html.prev')), 'never removed by the tool');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
 
 test('e2e: rsync rule syntax in exclude is rejected (would re-include .git)', () => {
   const d = setup();
@@ -808,7 +864,7 @@ test('e2e atomic: rebuilding a carried-over dir never touches the live release',
     assert.equal(fs.readFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v2');
     assert.ok(fs.existsSync(path.join(s.live, 'node_modules', 'new.js')));
     // The previous release (which was live while the command ran) still has its own copy.
-    assert.equal(fs.readFileSync(path.join(s.prev, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v1');
+    assert.equal(fs.readFileSync(path.join(prevDir(s), 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v1');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -869,7 +925,7 @@ test('e2e atomic: after_activate_command runs in the live directory after the sw
     markManaged(s.live); // deployed by this tool before
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
-      INPUT_AFTER_ACTIVATE_COMMAND: 'pwd > activated.txt && test -e index.html && test ! -e ../public_html.next',
+      INPUT_AFTER_ACTIVATE_COMMAND: 'pwd > activated.txt && test -e index.html && test -d ../public_html.releases',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(fs.readFileSync(path.join(s.live, 'activated.txt'), 'utf8'), /public_html\n$/);
@@ -1074,10 +1130,10 @@ test('e2e dry run: the step plan, the guards\' findings and a held lock, with no
     assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-406\): Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(owner=cli laptop, since=2026-12-01T10:00:00\.000Z\)/);
     assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-407\): .*old\.html/);
     assert.doesNotMatch(r.stdout, /token=/);
-    assert.match(r.stdout, /    shared: dry run, would copy .*from domains\/x\.pl\/public_html\/ into domains\/x\.pl\/public_html\.next\//);
-    assert.match(r.stdout, /    prepare: dry run, would run prepare_command in domains\/x\.pl\/public_html\.next\//);
+    assert.match(r.stdout, /    shared: dry run, would copy .*from domains\/x\.pl\/public_html\/ into domains\/x\.pl\/public_html\.releases\/\d{8}-\d{6}-[0-9a-f]{4}\//);
+    assert.match(r.stdout, /    prepare: dry run, would run prepare_command in domains\/x\.pl\/public_html\.releases\/\d{8}-\d{6}-[0-9a-f]{4}\//);
     assert.match(r.stdout, /    migrate: skipped \(migrate_command not set\)/);
-    assert.match(r.stdout, /    activate: dry run, would swap domains\/x\.pl\/public_html\.next\/ in as domains\/x\.pl\/public_html\//);
+    assert.match(r.stdout, /    activate: dry run, would swap domains\/x\.pl\/public_html\.releases\/\d{8}-\d{6}-[0-9a-f]{4}\/ in as domains\/x\.pl\/public_html\/, keeping the previous release in domains\/x\.pl\/public_html\.releases\/ \(keep_releases: 2\)/);
     assert.match(r.stdout, /    health: dry run, would request https:\/\/x\.pl\/up and expect HTTP 200-399/);
     assert.match(r.stdout, /deleting\s+old\.html/, 'the file changes are listed');
     assert.deepEqual(stepLines(r.stdout), [
@@ -1102,10 +1158,11 @@ test('e2e outputs and job summary: url, changed_files, steps with times; written
 
     const r = runAction(d, { ...files, INPUT_TARGET: '', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(fs.readFileSync(outFile, 'utf8'), 'url=https://x.pl/\nchanged_files=2\n');
+    assert.match(fs.readFileSync(outFile, 'utf8'), /^release_id=\d{8}-\d{6}-[0-9a-f]{4}\nurl=https:\/\/x\.pl\/\nchanged_files=2\n$/);
     const md = fs.readFileSync(summaryFile, 'utf8');
     assert.match(md, /^### MyDevil deploy: Deployed\n/);
     assert.match(md, /\| Changed files \| 2 \|/);
+    assert.match(md, /\| Release \| \d{8}-\d{6}-[0-9a-f]{4} \|/);
     assert.match(md, /\| URL \| https:\/\/x\.pl\/ \|/);
     assert.match(md, /\| preflight \| done \| \d+\.\d s \|/);
     assert.match(md, /\| restart \| skipped: php websites have no restart \| \|/);
@@ -1114,7 +1171,7 @@ test('e2e outputs and job summary: url, changed_files, steps with times; written
     for (const f of [outFile, summaryFile]) fs.writeFileSync(f, '');
     const failed = runAction(d, { ...files, INPUT_TARGET: '', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off', INPUT_PREPARE_COMMAND: 'exit 3' });
     assert.equal(failed.status, 1);
-    assert.equal(fs.readFileSync(outFile, 'utf8'), 'url=https://x.pl/\nchanged_files=0\n');
+    assert.match(fs.readFileSync(outFile, 'utf8'), /^release_id=\d{8}-\d{6}-[0-9a-f]{4}\nurl=https:\/\/x\.pl\/\nchanged_files=0\n$/);
     const fmd = fs.readFileSync(summaryFile, 'utf8');
     assert.match(fmd, /^### MyDevil deploy: Deployment failed \(MDD-401\)\n/);
     assert.match(fmd, /\| prepare \| \*\*failed\*\* \|/);

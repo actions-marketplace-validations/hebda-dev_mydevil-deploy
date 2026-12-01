@@ -35,9 +35,13 @@ inputs:
     required: false
     default: ''
   strategy:
-    description: 'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.'
+    description: 'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.'
     required: false
     default: 'atomic'
+  keep_releases:
+    description: 'strategy atomic only: how many earlier releases stay in "<target>.releases" for a rollback (1-20, default 2). Each one is a full copy of the site; the oldest are removed before the upload.'
+    required: false
+    default: ''
   adopt:
     description: 'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once.'
     required: false
@@ -113,6 +117,8 @@ inputs:
     default: '200-399'
 
 outputs:
+  release_id:
+    description: 'Id of the release this deployment created (e.g. 20261201-101500-ab12); also written into .mydevil-deploy/release.json on the server.'
   url:
     description: 'Address of the website: https://<domain>/ with domain, otherwise the origin of health_url; empty without both. Use it as environment.url.'
   changed_files:

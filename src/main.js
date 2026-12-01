@@ -114,6 +114,7 @@ async function main() {
       },
       // Outputs and the job summary, also after a failed step (the summary then shows where it stopped).
       report: (summary) => {
+        if (summary.release_id) setOutput('release_id', summary.release_id);
         setOutput('url', summary.url);
         if (summary.changed_files !== null) setOutput('changed_files', summary.changed_files);
         appendSummary(summaryMarkdown(summary));

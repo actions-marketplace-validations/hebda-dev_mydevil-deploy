@@ -52,6 +52,7 @@ np. `prepare_command` → `--prepare-command`:
 | `--domain`, `--target` | `domain`, `target` |
 | `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, domyślnie, albo `sync`), `adopt`, `delete`, `dry_run` |
+| `--keep-releases <n>` | `keep_releases` |
 | `--allow-files <wzorzec>` | `allow_files`, można powtarzać |
 | `--preserve <ścieżka>` | `preserve`, można powtarzać |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
@@ -78,7 +79,7 @@ wyjście `ssh` i `rsync` trafiają na **stderr**. Format może się jeszcze zmie
 | `step_end` | `step`, `ms`, `ok` oraz `code`, gdy krok się nie udał |
 | `step_skip` | `step`, `reason`; w dry-runie krok, który by się wykonał, ma `reason: "dry run"` i `plan` |
 | `warning` | `message` oraz `code`, gdy dry-run zgłasza sprawdzenie, które zatrzymałoby deploy |
-| `summary` | `ok`, `dry_run`, `strategy`, `target`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (każdy z `step`, `status`: `done`, `failed`, `skipped`, `planned` albo `not_run`, oraz `ms`, `reason` lub `plan`) i `error` po błędzie |
+| `summary` | `ok`, `dry_run`, `strategy`, `target`, `release_id`, `previous_release_id`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (każdy z `step`, `status`: `done`, `failed`, `skipped`, `planned` albo `not_run`, oraz `ms`, `reason` lub `plan`) i `error` po błędzie |
 | `error` | `code`, `message`; ostatnia linia, gdy polecenie kończy się błędem, także przy złej opcji |
 
 ```text

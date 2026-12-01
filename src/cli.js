@@ -54,6 +54,7 @@ ${helpFor('source')}
 ${helpFor('domain')}
 ${helpFor('target')}
 ${helpFor('strategy')}
+${helpFor('keep_releases')}
 ${helpFor('adopt')}
 ${helpFor('exclude')}
 ${helpFor('allow_files')}

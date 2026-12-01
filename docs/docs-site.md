@@ -63,7 +63,7 @@ On the MyDevil account (replace `sX`, `login` and the IP address with yours):
    ```
 
 The site is served from `~/domains/mydevil-deploy.hebda.dev/public_html`. Atomic deployments keep the
-previous version in `public_html.prev`.
+previous versions in `public_html.releases`.
 
 ## Repository setup (once)
 

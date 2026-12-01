@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
-import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
@@ -45,6 +45,9 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   if (!targetRaw && !domain) throw new MddError('MDD-101', 'Missing required setting: target (or domain, to use the website\'s public directory)');
   const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
   const preserve = validatePreserve(get.list('preserve') ?? []);
+  const keepRaw = get.str('keep_releases');
+  if (keepRaw && !atomic) throw new MddError('MDD-126', 'keep_releases can only be used with strategy: atomic');
+  const keep = validateKeepReleases(keepRaw);
   const allow = compileAllowFiles(get.list('allow_files') ?? []);
   if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
   const prepareCmd = get.str('prepare_command');
@@ -75,7 +78,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, allow,
+    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, allow, keep,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
@@ -95,11 +98,20 @@ function setTarget(cfg, raw) {
       if (cmd && refersToLiveDir(cmd, cfg.paths)) {
         throw new MddError('MDD-113',
           `${name} refers to the live directory ${cfg.paths.live}. In atomic mode it already runs inside ` +
-            `${cfg.paths.next} (the new release); remove the cd/path to the live directory from the command.`,
+            `${cfg.paths.releases}/<id> (the new release); remove the cd/path to the live directory from the command.`,
         );
       }
     }
   }
+}
+
+/** keep_releases: how many earlier releases stay on the server (decision M2-D3: 2 by default). */
+function validateKeepReleases(raw) {
+  const v = raw.trim() || '2';
+  if (!/^\d{1,2}$/.test(v) || Number(v) < 1 || Number(v) > 20) {
+    throw new MddError('MDD-126', `keep_releases must be a whole number from 1 to 20, not "${raw}"`);
+  }
+  return Number(v);
 }
 
 /** restart: auto (by site type), true or false. */
@@ -134,6 +146,10 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   const warn = (message, code) => emit({ type: 'warning', message, ...(code ? { code } : {}) });
   let changedFiles = null;
   let health = null;
+  const now = new Date();
+  // One id per deployment: the release directory (atomic), the marker and the release_id output.
+  const releaseId = `${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomToken().slice(0, 4)}`;
+  let previousId = '';
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const sshCapture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
@@ -159,7 +175,6 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   let siteType = '';
   /** @type {string | null} the token of the lock this deployment holds */
   let lockToken = null;
-  const now = new Date();
   const safe = (v) => String(v ?? '').replace(/[^A-Za-z0-9 ._:@+=,/-]/g, '_').slice(0, 120);
   const releaseLock = async () => {
     if (!lockToken) return;
@@ -179,6 +194,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       }
       io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
     }
+    if (atomic) cfg.paths.next = `${cfg.paths.releases}/${releaseId}`;
     await uploadGuard({ cfg, sourceDir, io, stop, warn });
     if (dryRun) {
       const [state, ...owner] = (await sshCapture(lockStatusScript({ live: live() }))).trim().split('\n');
@@ -198,6 +214,12 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       io.info(`Lock taken: ${live()}.lock`);
     }
     if (atomic) {
+      for (const line of (await sshCapture(legacyCheckScript({ live: live() }))).split('\n')) {
+        if (line.startsWith('LEGACY ')) {
+          const dir = line.slice(7);
+          warn(`${dir} is left over from an earlier version and no longer used (releases are kept in ${cfg.paths.releases}/). Remove it with: rm -rf ${dir}`);
+        }
+      }
       const [state, ...entries] = (await sshCapture(adoptionCheckScript({ live: live() }))).trim().split('\n');
       if (state === 'UNMANAGED') {
         const list = entries.slice(0, 20).join(', ') + (entries.length > 20 ? ', …' : '');
@@ -220,7 +242,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     ssh(markerScript({
       dir,
       release: {
-        id: `${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomToken().slice(0, 4)}`,
+        id: releaseId,
         time: now.toISOString(),
         tool: safe(`mydevil-deploy ${meta.version || ''}`.trim()),
         strategy: cfg.strategy,
@@ -249,9 +271,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     step('upload', async () => {
       const { target, paths } = cfg;
       if (atomic) {
-        io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
-        await ssh(atomicPrepareScript(paths));
-        await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
+        io.info(`Atomic deploy: release ${releaseId}: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
+        await ssh(releasesPrepareScript({ releases: paths.releases, next: paths.next, keep: cfg.keep }));
+        await rsync({ target: `${paths.next}/`, del: false, copyDest: `../../${paths.name}` });
       } else {
         io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
         await rsync({ target, del });
@@ -307,11 +329,12 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       atomic &&
         (async () => {
           await marker(cfg.paths.next);
-          io.info(`Swapping releases (previous one kept in ${cfg.paths.prev}/)`);
-          await ssh(atomicSwapScript(cfg.paths));
+          const out = await sshCapture(releasesSwapScript({ ...cfg.paths, id: releaseId }));
+          previousId = /^PREVIOUS (\S*)/m.exec(out)?.[1] ?? '';
+          io.info(`Release ${releaseId} is live${previousId ? `; the previous one is kept in ${cfg.paths.releases}/${previousId}/` : ''}`);
         }),
       'files are live after the upload (strategy: sync)',
-      () => `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the previous release in ${cfg.paths.prev}/`,
+      () => `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the previous release in ${cfg.paths.releases}/ (keep_releases: ${cfg.keep})`,
     ),
     step(
       'after_activate',
@@ -376,6 +399,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       dry_run: dryRun,
       strategy: cfg.strategy,
       target: cfg.target,
+      release_id: dryRun ? '' : releaseId,
+      previous_release_id: previousId,
       url: siteUrl(cfg),
       changed_files: changedFiles,
       db_backup_file: backupFile ?? '',
