@@ -2,6 +2,7 @@
 // The settings registry: every deployment setting once, with its action input, CLI option and short
 // descriptions. The CLI's options, --help and config file keys come from here; tests check that action.yml
 // and the docs agree with it. Names are the action input names (snake_case; --kebab-case on the CLI).
+import { MddError } from './errors.js';
 
 /**
  * @typedef {object} Setting
@@ -361,7 +362,7 @@ const flag = (name) => name.replace(/_/g, '-');
  */
 function setting(name) {
   const s = SETTINGS.find((x) => x.name === name);
-  if (!s) throw new Error(`Unknown setting: ${name}`);
+  if (!s) throw new MddError('MDD-902', `Unknown setting: ${name}`);
   return s;
 }
 

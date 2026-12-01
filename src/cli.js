@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_EXCLUDES } from './deploy.js';
 import { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS } from './settings.js';
+import { MddError } from './errors.js';
 
 // Deployment settings come from the registry (src/settings.js); the options below are the CLI's own.
 const STRING_SETTINGS = SETTINGS.filter((s) => s.cli && s.type === 'string').map((s) => s.name);
@@ -23,7 +24,7 @@ const helpEntry = (left, text) =>
 /** @param {string} name */
 const helpFor = (name) => {
   const { cli } = setting(name);
-  if (!cli || !cli.help) throw new Error(`${name} has no --help text`);
+  if (!cli || !cli.help) throw new MddError('MDD-902', `${name} has no --help text`);
   const left = `--${flag(name)}${cli.short ? `, -${cli.short}` : ''}${cli.arg ? ` ${cli.arg}` : ''}`;
   return helpEntry(left, cli.help.map((t) => t.replace('{defaultExcludes}', DEFAULT_EXCLUDES.join(', '))));
 };
@@ -93,7 +94,7 @@ function parseCommandLine(argv) {
   try {
     return parseArgs({ args: argv, options, strict: true, allowPositionals: false }).values;
   } catch (e) {
-    throw new Error(`${/** @type {Error} */ (e).message}\nRun "mydevil-deploy --help" for usage.`);
+    throw new MddError('MDD-118', `${/** @type {Error} */ (e).message}\nRun "mydevil-deploy --help" for usage.`);
   }
 }
 
@@ -106,16 +107,16 @@ function readConfigFile(file) {
   try {
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (e) {
-    throw new Error(`Cannot read config file ${file}: ${/** @type {Error} */ (e).message}`);
+    throw new MddError('MDD-115', `Cannot read config file ${file}: ${/** @type {Error} */ (e).message}`);
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error(`Config file ${file} must contain a JSON object`);
+    throw new MddError('MDD-115', `Config file ${file} must contain a JSON object`);
   }
   for (const key of Object.keys(data)) {
     if (SECRET_KEYS.has(key)) {
-      throw new Error(`${key} must not be stored in a config file — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
+      throw new MddError('MDD-116', `${key} must not be stored in a config file — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
     }
-    if (!CONFIG_KEYS.has(key)) throw new Error(`Unknown setting in ${file}: ${key}`);
+    if (!CONFIG_KEYS.has(key)) throw new MddError('MDD-115', `Unknown setting in ${file}: ${key}`);
   }
   return data;
 }
@@ -145,10 +146,10 @@ function accessor(settings) {
   const str = (name, { required = false } = {}) => {
     const v = settings[name];
     if (v !== undefined && v !== null && typeof v !== 'string' && typeof v !== 'number') {
-      throw new Error(`${name} must be a string`);
+      throw new MddError('MDD-117', `${name} must be a string`);
     }
     const s = v === undefined || v === null ? '' : String(v).trim();
-    if (required && s === '') throw new Error(`Missing required option: --${flag(name)}`);
+    if (required && s === '') throw new MddError('MDD-101', `Missing required option: --${flag(name)}`);
     return s;
   };
   /** @param {string} name */
@@ -156,14 +157,14 @@ function accessor(settings) {
     const v = settings[name];
     if (v === undefined || v === false || v === 'false') return false;
     if (v === true || v === 'true') return true;
-    throw new Error(`${name} must be true or false`);
+    throw new MddError('MDD-102', `${name} must be true or false`);
   };
   /** @param {string} name */
   const list = (name) => {
     const v = settings[name];
     if (v === undefined || v === null) return null;
     const items = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\r?\n/) : null;
-    if (!items || items.some((x) => typeof x !== 'string')) throw new Error(`${name} must be a list of strings`);
+    if (!items || items.some((x) => typeof x !== 'string')) throw new MddError('MDD-117', `${name} must be a list of strings`);
     return items.map((s) => s.trim()).filter((s) => s !== '' && !s.startsWith('#'));
   };
   return { str, bool, list };
@@ -178,8 +179,8 @@ function accessor(settings) {
  */
 function localFile(file, what) {
   const abs = path.resolve(file);
-  if (/\s/.test(abs)) throw new Error(`${what} path must not contain whitespace: ${abs}`);
-  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) throw new Error(`${what} not found: ${abs}`);
+  if (/\s/.test(abs)) throw new MddError('MDD-120', `${what} path must not contain whitespace: ${abs}`);
+  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) throw new MddError('MDD-120', `${what} not found: ${abs}`);
   return abs;
 }
 

@@ -6,6 +6,7 @@ import { getBooleanInput, getInput, getMultilineInput, info, saveState, setFaile
 import { resolveSource } from './validate.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
+import { MddError } from './errors.js';
 
 let tmpDir = null;
 let currentChild = null;
@@ -56,7 +57,7 @@ function run(cmd, args) {
 
 async function main() {
   if (process.platform === 'win32') {
-    throw new Error('Windows runners are not supported — use a Linux or macOS runner (e.g. ubuntu-latest)');
+    throw new MddError('MDD-121', 'Windows runners are not supported — use a Linux or macOS runner (e.g. ubuntu-latest)');
   }
 
   // --- Inputs and validation ----------------------------------------------
@@ -75,7 +76,7 @@ async function main() {
 
   // --- Temporary key files (0700 / 0600) ------------------------------------
   const base = process.env.RUNNER_TEMP;
-  if (!base) throw new Error('RUNNER_TEMP is not set — this action must run on a GitHub Actions runner');
+  if (!base) throw new MddError('MDD-901', 'RUNNER_TEMP is not set — this action must run on a GitHub Actions runner');
   tmpDir = writeKeyFiles(base, { privateKey, knownHosts });
   saveState('tmp_dir', tmpDir);
 

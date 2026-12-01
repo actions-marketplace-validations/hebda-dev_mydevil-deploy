@@ -19,6 +19,9 @@ Integration tests (`.github/workflows/integration.yml`) run only in CI. Don't tr
 - **Zero runtime npm dependencies.** Node.js built-ins only; `src/workflow.js` replaces `@actions/core`.
   The only devDependencies are `typescript` and `@types/node` (types of the oldest supported Node.js line),
   pinned exactly, with `package-lock.json` and `ignore-scripts=true`. `test/deps.test.js` fails otherwise.
+- **Errors carry codes.** Throw `new MddError('MDD-xxx', message)` (`src/errors.js`), never `new Error()`. A new
+  code goes into the catalog and into `docs/errors.md` / `docs/pl/errors.md`; a published code never changes
+  its meaning. `test/errors.test.js` checks all of it.
 - **Types in JSDoc.** New and changed modules start with `// @ts-check`; no `.ts` files.
 - **No build step.** `action.yml` runs `src/main.js` (with `src/post.js` as the post step) directly on `node24`.
   Code must run on Node 22.12+ (`engines`, the CLI) and on the action's `node24`. CI tests on Node 22, 24 and 26.
