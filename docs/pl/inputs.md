@@ -2,11 +2,11 @@
 
 | Parametr              | Wymagany | Domyślnie            | Opis |
 |-----------------------|----------|----------------------|------|
-| `host`                | tak      |                      | np. `s1.mydevil.net` |
+| `host`                | tak¹     |                      | np. `s1.mydevil.net` |
 | `port`                | nie      | `22`                 | port SSH |
-| `username`            | tak      |                      | login MyDevil |
+| `username`            | tak¹     |                      | login MyDevil |
 | `ssh_private_key`     | tak      |                      | klucz prywatny (bez hasła), z `secrets` |
-| `known_hosts`         | tak      |                      | wpis(y) known_hosts serwera |
+| `known_hosts`         | tak¹     |                      | wpis(y) known_hosts serwera; publiczne, więc mogą być w pliku konfiguracyjnym |
 | `source`              | nie      | `.`                  | katalog w workspace; wysyłana jest jego **zawartość** |
 | `source_git`          | nie      | `false`              | wyślij ostatni commit katalogu `source` (`git archive HEAD`) zamiast plików z dysku — zob. [Wysyłka ostatniego commita](cli.md#wysyłka-ostatniego-commita) |
 | `domain`              | nie      |                      | strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url` |
@@ -33,8 +33,13 @@
 | `restart`             | nie      | `auto`               | `auto`: `devil www restart <domena>` dla stron Node.js, Python i Ruby, dla innych pominięty; `true` albo `false` |
 | `health_url`          | nie      |                      | URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd); z `domain` domyślnie `https://<domain>/`, `off` wyłącza |
 | `health_expect`       | nie      | `200-399`            | kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać |
+| `config`              | nie      | `mydevil-deploy.json` | plik konfiguracyjny w workspace, czytany, jeśli istnieje — zob. [Plik konfiguracyjny](config.md); parametry ustawione w workflow mają pierwszeństwo |
+| `env`                 | nie      |                      | środowisko z pliku konfiguracyjnego; wymagane, gdy jest ich kilka |
 | `command`             | nie      | `deploy`             | `deploy` (domyślnie) albo `rollback`: przywrócenie wcześniejszego wydania — patrz [Rollback](rollback.md) |
 | `rollback_to`         | nie      |                      | przy `command: rollback`: id wydania; puste oznacza najnowsze starsze od działającego |
+
+¹ W workflow albo w [pliku konfiguracyjnym](config.md). Wartość ustawiona w workflow wygrywa z plikiem; pominięty
+(albo pusty) parametr nigdy nie przykrywa wartości z pliku.
 
 Kroki, którymi sterują te parametry, i ich kolejność opisuje strona [Kroki wdrożenia](steps.md). Błąd w dowolnym
 kroku przerywa deploy.

@@ -1,7 +1,7 @@
 # Plik konfiguracyjny
 
 Jeden plik, `mydevil-deploy.json`, trzyma ustawienia projektu. CLI czyta go przez `--config` (`-c`), a `init` go
-tworzy. Kluczami są [nazwy parametrów](inputs.md) w `snake_case`, a listy mogą być tablicami.
+tworzy; czyta go też [akcja](#w-github-actions). Kluczami są [nazwy parametrów](inputs.md) w `snake_case`, a listy mogą być tablicami.
 
 ```json
 {
@@ -44,7 +44,7 @@ małych liter, cyfr, `-` i `_`.
 
 Od najsilniejszej do najsłabszej:
 
-1. opcja w wierszu poleceń;
+1. opcja w wierszu poleceń albo parametr ustawiony w workflow;
 2. wybrane środowisko;
 3. poziom główny pliku;
 4. wartość wbudowana.
@@ -66,6 +66,22 @@ port          22                              default
 
 Bez `--show-origin` wypisuje połączone ustawienia jako JSON. `config validate` sprawdza wszystko, co da się
 sprawdzić bez połączenia (przy problemie kończy się kodem 1 i [kodem błędu](errors.md)). Oba przyjmują `--json`.
+
+## W GitHub Actions
+
+Akcja czyta `mydevil-deploy.json` z workspace, jeśli istnieje (parametr `config` wskazuje inny plik, który wtedy
+musi istnieć), a `env` wybiera środowisko. W workflow musi zostać tylko klucz:
+
+```yaml
+      - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
+        with:
+          ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
+          env: production
+```
+
+Parametr ustawiony w workflow wygrywa z plikiem. Parametr pominięty albo ustawiony na pusty tekst nigdy nie
+przykrywa wartości z pliku. Log podaje plik, pierwsze 12 znaków jego SHA-256 i środowisko, więc da się potem
+sprawdzić, z której wersji ustawień korzystał deploy.
 
 ## Traktuj go jak kod
 

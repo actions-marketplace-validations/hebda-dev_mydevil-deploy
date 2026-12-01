@@ -1,7 +1,7 @@
 # Config file
 
 One file, `mydevil-deploy.json`, holds the settings of a project. The CLI reads it with `--config` (`-c`), and
-`init` writes it. Its keys are the [input names](inputs.md), in `snake_case`, and lists can be arrays.
+`init` writes it; the [action](#in-github-actions) reads it too. Its keys are the [input names](inputs.md), in `snake_case`, and lists can be arrays.
 
 ```json
 {
@@ -44,7 +44,7 @@ lowercase letters, digits, `-` and `_`.
 
 From strongest to weakest:
 
-1. an option on the command line;
+1. an option on the command line, or an input set in the workflow;
 2. the chosen environment;
 3. the top level of the file;
 4. the built-in default.
@@ -67,6 +67,22 @@ port          22                              default
 Without `--show-origin` it prints the merged settings as JSON. `config validate` checks everything that can be
 checked without connecting (it exits with 1 and an [error code](errors.md) when something is wrong). Both take
 `--json`.
+
+## In GitHub Actions
+
+The action reads `mydevil-deploy.json` from the workspace when it exists (the `config` input names another file,
+which must then exist), and `env` chooses the environment. Only the key has to stay in the workflow:
+
+```yaml
+      - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
+        with:
+          ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
+          env: production
+```
+
+An input set in the workflow wins over the file. An input left out, or set to an empty string, never hides the
+file's value. The log names the file, the first 12 characters of its SHA-256 and the environment, so you can tell
+afterwards which version of the settings a deployment used.
 
 ## Treat it as code
 

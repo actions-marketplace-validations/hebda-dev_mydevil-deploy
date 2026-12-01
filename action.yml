@@ -8,28 +8,32 @@ branding:
 inputs:
   host:
     description: 'MyDevil SSH server, e.g. s1.mydevil.net'
-    required: true
-  port:
-    description: 'SSH port'
     required: false
-    default: '22'
+    default: ''
+  port:
+    description: 'SSH port. Default: 22.'
+    required: false
+    default: ''
   username:
     description: 'MyDevil account login'
-    required: true
+    required: false
+    default: ''
   ssh_private_key:
     description: 'SSH private key (pass it via secrets!). Preferably a dedicated, passphrase-less ed25519 key used only for deployment.'
     required: true
+    default: ''
   known_hosts:
     description: 'known_hosts entry/entries for the server (pass via vars or secrets, or put it in the config file: it is public). Host key verification is always strict.'
-    required: true
+    required: false
+    default: ''
   source:
-    description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.'
+    description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded. Default: . (the whole workspace).'
     required: false
-    default: '.'
+    default: ''
   source_git:
-    description: 'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker.'
+    description: 'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker. Default: false.'
     required: false
-    default: 'false'
+    default: ''
   domain:
     description: 'The website as in the MyDevil panel, e.g. example.com. It is looked up with "devil www list" before anything changes on the server, and sets the defaults of target (the site''s public directory), restart and health_url (https://<domain>/).'
     required: false
@@ -39,9 +43,9 @@ inputs:
     required: false
     default: ''
   strategy:
-    description: 'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.'
+    description: 'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set. Default: atomic.'
     required: false
-    default: 'atomic'
+    default: ''
   keep_releases:
     description: 'strategy atomic only: how many earlier releases stay in "<target>.releases" for a rollback (1-20, default 2). Each one is a full copy of the site; the oldest are removed before the upload.'
     required: false
@@ -51,18 +55,17 @@ inputs:
     required: false
     default: ''
   adopt:
-    description: 'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once.'
+    description: 'Allow the first atomic deployment into a directory that this tool did not create (it has no .mydevil-deploy marker). Its current content is first copied to "<target>.pre-mydevil-deploy", which the tool never deletes. Needed only once. Default: false.'
     required: false
-    default: 'false'
+    default: ''
   delete:
-    description: 'strategy sync only: delete files on the server that do not exist in the source (rsync --delete).'
+    description: 'strategy sync only: delete files on the server that do not exist in the source (rsync --delete). Default: false.'
     required: false
-    default: 'false'
+    default: ''
   exclude:
-    description: 'rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected.'
+    description: 'rsync --exclude patterns, one per line. Setting this replaces the default list. .git is always excluded; patterns starting with !, + or - (rsync rule syntax) are rejected. Default: .github/.'
     required: false
-    default: |
-      .github/
+    default: ''
   allow_files:
     description: 'Files the upload guard lets through, one pattern per line, relative to source (* within a name, ** across directories; a pattern without / matches the name anywhere). The guard stops a deployment that would upload files looking like secrets (.env, *.pem, *.key, id_rsa, *.sql, *.sqlite, *.bak, ...) to a public directory.'
     required: false
@@ -76,9 +79,9 @@ inputs:
     required: false
     default: ''
   dry_run:
-    description: 'Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read.'
+    description: 'Only show the plan: which steps would run or be skipped and why, what the guards found and which files would change (rsync --dry-run). The server is only read. Default: false.'
     required: false
-    default: 'false'
+    default: ''
   prepare_command:
     description: 'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). With strategy atomic it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
     required: false
@@ -88,9 +91,9 @@ inputs:
     required: false
     default: ''
   db_backup:
-    description: 'Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub.'
+    description: 'Back up the database right before migrate_command: none, mysql or postgresql. Credentials are read on the server from ~/.my.cnf or ~/.pgpass, never passed through GitHub. Default: none.'
     required: false
-    default: 'none'
+    default: ''
   db_host:
     description: 'Database host for the backup, e.g. mysql1.mydevil.net or pgsql1.mydevil.net.'
     required: false
@@ -104,29 +107,37 @@ inputs:
     required: false
     default: ''
   db_backup_dir:
-    description: 'Backup directory relative to the home directory; must not be inside a web root (public_*).'
+    description: 'Backup directory relative to the home directory; must not be inside a web root (public_*). Default: mydevil-deploy-backups.'
     required: false
-    default: 'mydevil-deploy-backups'
+    default: ''
   db_backup_keep:
-    description: 'Number of newest backups of this database to keep.'
+    description: 'Number of newest backups of this database to keep. Default: 10.'
     required: false
-    default: '10'
+    default: ''
   after_activate_command:
     description: 'Optional command run on the server after the new files are live (e.g. "php artisan queue:restart"). With strategy atomic it runs inside the live directory, after the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
     required: false
     default: ''
   restart:
-    description: 'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain.'
+    description: 'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain. Default: auto.'
     required: false
-    default: 'auto'
+    default: ''
   health_url:
     description: 'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once. With domain it defaults to https://<domain>/; "off" disables it.'
     required: false
     default: ''
   health_expect:
-    description: 'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status).'
+    description: 'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399.'
     required: false
-    default: '200-399'
+    default: ''
+  config:
+    description: 'Config file, relative to GITHUB_WORKSPACE (see https://mydevil-deploy.hebda.dev/config.html). Inputs set in the workflow override it. Default: mydevil-deploy.json, read when it exists.'
+    required: false
+    default: ''
+  env:
+    description: 'Environment of the config file to use; needed when it has several.'
+    required: false
+    default: ''
   command:
     description: 'What the action does: "deploy" (the default) or "rollback", which makes an earlier release live again (strategy atomic; see rollback_to), then runs after_activate_command, the restart and the health check. Migrations are not reverted. The CLI has the commands mydevil-deploy rollback and mydevil-deploy releases instead.'
     required: false
