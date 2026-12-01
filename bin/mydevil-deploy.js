@@ -11,6 +11,7 @@ import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, 
 import { readConfig, deploy } from '../src/deploy.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
 import { runInit } from '../src/init.js';
+import { MddError } from '../src/errors.js';
 
 const PKG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
 const IN_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
@@ -60,7 +61,7 @@ async function init(argv) {
       allowPositionals: false,
     }).values;
   } catch (e) {
-    throw new Error(`${e.message}\nRun "mydevil-deploy --help" for usage.`);
+    throw new MddError('MDD-118', `${e.message}\nRun "mydevil-deploy --help" for usage.`);
   }
   if (args.help) return void process.stdout.write(HELP);
   await runInit({
@@ -80,7 +81,7 @@ async function main() {
   if (args.help) return void process.stdout.write(HELP);
   if (args.version) return void process.stdout.write(`${PKG.version}\n`);
   if (process.platform === 'win32') {
-    throw new Error('Windows is not supported — run mydevil-deploy from WSL, Linux or macOS');
+    throw new MddError('MDD-121', 'Windows is not supported — run mydevil-deploy from WSL, Linux or macOS');
   }
 
   const settings = mergeSettings(args);
@@ -94,13 +95,13 @@ async function main() {
   const envKey = process.env.MYDEVIL_SSH_KEY;
   if (envKey) {
     // CI mode: same isolation as the GitHub Action.
-    if (args.identity) throw new Error('Use either MYDEVIL_SSH_KEY or --identity, not both');
+    if (args.identity) throw new MddError('MDD-119', 'Use either MYDEVIL_SSH_KEY or --identity, not both');
     if (IN_GITHUB_ACTIONS) setSecret(envKey);
     const privateKey = normalizePrivateKey(envKey);
     const knownHostsText = args['known-hosts']
       ? fs.readFileSync(localFile(args['known-hosts'], 'known_hosts file'), 'utf8')
       : process.env.MYDEVIL_KNOWN_HOSTS;
-    if (!knownHostsText) throw new Error('MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS or --known-hosts');
+    if (!knownHostsText) throw new MddError('MDD-119', 'MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS or --known-hosts');
     const knownHosts = normalizeKnownHosts(knownHostsText);
     tmpDir = writeKeyFiles(os.tmpdir(), { privateKey, knownHosts });
     sshOpts = sshOptions({

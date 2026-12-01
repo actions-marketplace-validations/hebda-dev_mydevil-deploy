@@ -8,6 +8,7 @@ import { resolveSource, validateDomain, validateExcludes, validateHost, validate
 import { atomicPaths, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { DEFAULT_EXCLUDES } from './deploy.js';
+import { MddError, detailOf } from './errors.js';
 
 /**
  * Line-based prompter. Works on a terminal and on piped input: lines that arrive before the
@@ -32,7 +33,7 @@ function createPrompter(input, output) {
     output.write('\n');
     rl.close();
   });
-  const endError = () => new Error(cancelled ? 'Cancelled — nothing written' : 'Input ended before all questions were answered');
+  const endError = () => new MddError('MDD-601', cancelled ? 'Cancelled — nothing written' : 'Input ended before all questions were answered');
   rl.on('close', () => {
     closed = true;
     if (waiting) waiting.reject(endError());
@@ -63,7 +64,7 @@ function createPrompter(input, output) {
       try {
         return check(answer);
       } catch (e) {
-        say(`  ! ${e.message}`);
+        say(`  ! ${detailOf(e)}`); // asked again: the code adds nothing here
       }
     }
   }
@@ -76,7 +77,7 @@ function createPrompter(input, output) {
       check: (v) => {
         if (/^(y|yes|t|tak)$/i.test(v)) return true;
         if (/^(n|no|nie)$/i.test(v)) return false;
-        throw new Error('Answer y or n');
+        throw new MddError('MDD-602', 'Answer y or n');
       },
     });
   }
@@ -108,11 +109,11 @@ async function runInit({ input, output, cwd, file, force, validate }) {
   try {
     const out = path.resolve(cwd, file);
     if (!fs.statSync(path.dirname(out), { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error(`Directory for the config file does not exist: ${path.dirname(out)}`);
+      throw new MddError('MDD-120', `Directory for the config file does not exist: ${path.dirname(out)}`);
     }
     if (fs.existsSync(out) && !force) {
       const overwrite = await p.yesNo({ title: `${out} already exists. Overwrite it?`, help: [] });
-      if (!overwrite) throw new Error('Nothing written');
+      if (!overwrite) throw new MddError('MDD-601', 'Nothing written');
     }
 
     p.say('Creates a config file for "mydevil-deploy --config". Press Enter to accept the value in [brackets].');
@@ -207,7 +208,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     const paths = s.atomic ? atomicPaths(validateTarget(s.target)) : null;
     const notLiveDir = (name) => (v) => {
       if (v && paths && refersToLiveDir(v, paths)) {
-        throw new Error(`In atomic mode ${name} already runs inside ${paths.next}; do not cd into ${paths.live}`);
+        throw new MddError('MDD-113', `In atomic mode ${name} already runs inside ${paths.next}; do not cd into ${paths.live}`);
       }
       return v;
     };
@@ -301,7 +302,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     try {
       validate(s);
     } catch (e) {
-      throw new Error(`The answers do not form a valid configuration: ${e.message}`);
+      throw new MddError(e instanceof MddError ? e.code : 'MDD-601', `The answers do not form a valid configuration: ${detailOf(e)}`);
     }
 
     const json = `${JSON.stringify(s, null, 2)}\n`;

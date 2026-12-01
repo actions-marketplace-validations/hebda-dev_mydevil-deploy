@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MddError } from './errors.js';
 
 /**
  * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
@@ -22,12 +23,12 @@ function opensshCipherName(base64Body) {
   const buf = Buffer.from(base64Body.replace(/\s+/g, ''), 'base64');
   const magic = Buffer.from('openssh-key-v1\0', 'latin1');
   if (buf.length < magic.length + 4 || !buf.subarray(0, magic.length).equals(magic)) {
-    throw new Error('ssh_private_key is not a valid OpenSSH private key');
+    throw new MddError('MDD-201', 'ssh_private_key is not a valid OpenSSH private key');
   }
   const len = buf.readUInt32BE(magic.length);
   const start = magic.length + 4;
   if (len === 0 || len > 64 || start + len > buf.length) {
-    throw new Error('ssh_private_key is not a valid OpenSSH private key');
+    throw new MddError('MDD-201', 'ssh_private_key is not a valid OpenSSH private key');
   }
   return buf.subarray(start, start + len).toString('latin1');
 }
@@ -40,14 +41,14 @@ function normalizePrivateKey(key) {
   const k = String(key).replace(/\r\n/g, '\n').trim();
   const m = /^-----BEGIN ([A-Z ]*)PRIVATE KEY-----\n([\s\S]+)\n-----END \1PRIVATE KEY-----$/.exec(k);
   if (!m) {
-    throw new Error('ssh_private_key does not look like a PEM/OpenSSH private key');
+    throw new MddError('MDD-201', 'ssh_private_key does not look like a PEM/OpenSSH private key');
   }
   const encryptedMsg = 'Passphrase-protected keys are not supported — use a dedicated deploy key';
   if (m[1] === 'OPENSSH ') {
-    if (opensshCipherName(m[2]) !== 'none') throw new Error(encryptedMsg);
+    if (opensshCipherName(m[2]) !== 'none') throw new MddError('MDD-202', encryptedMsg);
   } else if (/ENCRYPTED/.test(m[1]) || /^Proc-Type:.*ENCRYPTED/m.test(m[2])) {
     // PKCS#8 "ENCRYPTED PRIVATE KEY" or legacy PEM with a "Proc-Type: 4,ENCRYPTED" header.
-    throw new Error(encryptedMsg);
+    throw new MddError('MDD-202', encryptedMsg);
   }
   return `${k}\n`;
 }
@@ -62,9 +63,9 @@ function normalizeKnownHosts(text) {
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '' && !l.startsWith('#'));
-  if (lines.length === 0) throw new Error('known_hosts is empty');
+  if (lines.length === 0) throw new MddError('MDD-203', 'known_hosts is empty');
   for (const l of lines) {
-    if (l.split(/\s+/).length < 3) throw new Error('Invalid known_hosts entry');
+    if (l.split(/\s+/).length < 3) throw new MddError('MDD-203', 'Invalid known_hosts entry');
   }
   return `${lines.join('\n')}\n`;
 }
@@ -185,10 +186,11 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
       if (err) reject(err);
       else resolve();
     };
-    child.on('error', (e) => done(new Error(`Cannot start ${cmd}: ${e.message}`)));
+    child.on('error', (e) => done(new MddError('MDD-204', `Cannot start ${cmd}: ${e.message}`)));
     child.on('close', (code, signal) => {
       if (code === 0) done();
-      else done(new Error(`${cmd} exited with ${code ?? signal}`));
+      // rsync is the upload; ssh runs the commands on the server.
+      else done(new MddError(cmd === 'rsync' ? 'MDD-301' : 'MDD-401', `${cmd} exited with ${code ?? signal}`));
     });
   });
 }

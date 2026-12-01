@@ -27,6 +27,7 @@ wdrożenia są wszędzie takie same.
 | `src/remote/sh.js` | skrypty uruchamiane na serwerze | każda ścieżka jest ponownie sprawdzana ścisłym wzorcem; skrypty są opakowane w `sh -c '…'` i odrzucają apostrofy |
 | `src/remote/atomic.js` | tryb atomowy na serwerze | `.next`/`.prev` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy |
 | `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |
+| `src/errors.js` | błędy pokazywane użytkownikowi | każdy błąd to `MddError` z kodem z katalogu, opisanym w [Kodach błędów](errors.md) |
 | `src/settings.js` | lista ustawień | każde ustawienie raz: parametr akcji, opcja CLI, krótkie opisy; `action.yml`, `--help` i dokumentacja są z nim porównywane |
 | `src/deploy.js` | kolejność kroków | czyta ustawienia przez walidatory i wykonuje kroki |
 

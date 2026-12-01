@@ -2,6 +2,7 @@
 // Atomic mode: upload to "<target>.next", then swap directories on the server.
 import { assertSafeRemotePath, remoteSh } from './sh.js';
 import { PATH_SEGMENT_RE } from '../validate.js';
+import { MddError } from '../errors.js';
 
 /**
  * Paths used by atomic mode, derived from a validated target ("a/b/" -> a/b, a/b.next, a/b.prev).
@@ -16,7 +17,7 @@ function atomicPaths(target) {
   // <target>.next and <target>.prev are created next to the target. Inside a web root they would be
   // served publicly: old code could be executed and preserved files (.env) downloaded.
   if (segments.some((s) => s.startsWith('public_'))) {
-    throw new Error(
+    throw new MddError('MDD-112', 
       `atomic: true cannot be used for "${target}" because it is inside a web root (public_*): ` +
         'the .next/.prev directories would be publicly accessible. Use the web root itself as target, ' +
         'e.g. domains/example.com/public_html',
@@ -56,7 +57,7 @@ const ATOMIC_PATTERN_RE = /^[A-Za-z0-9._@+*?/[\]-]+$/;
 function validateAtomicExcludes(patterns) {
   for (const p of patterns) {
     if (!ATOMIC_PATTERN_RE.test(p)) {
-      throw new Error(
+      throw new MddError('MDD-108', 
         `With atomic: true, exclude patterns may only contain letters, digits and . _ @ + - * ? / [ ]: "${p}"`,
       );
     }
@@ -101,10 +102,10 @@ function atomicCarryOverScript({ live, next, excludes }) {
 function validatePreserve(paths) {
   return paths.map((raw) => {
     const p = raw.replace(/\/+$/, '');
-    if (p === '' || p.startsWith('/')) throw new Error(`preserve paths must be relative: "${raw}"`);
+    if (p === '' || p.startsWith('/')) throw new MddError('MDD-111', `preserve paths must be relative: "${raw}"`);
     for (const seg of p.split('/')) {
       if (!PATH_SEGMENT_RE.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-')) {
-        throw new Error(`Disallowed preserve path segment: "${seg}"`);
+        throw new MddError('MDD-111', `Disallowed preserve path segment: "${seg}"`);
       }
     }
     return p;

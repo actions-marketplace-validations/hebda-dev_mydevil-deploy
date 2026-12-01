@@ -1,5 +1,6 @@
 // @ts-check
 // rsync arguments for the upload.
+import { MddError } from './errors.js';
 
 /**
  * @typedef {{ sourceDir: string, target: string, user: string, host: string, sshOpts: string[],
@@ -12,7 +13,7 @@
  * @returns {string}
  */
 function quoteForRsyncShell(s) {
-  if (/['\0\r\n]/.test(s)) throw new Error(`Disallowed characters in path: ${s}`);
+  if (/['\0\r\n]/.test(s)) throw new MddError('MDD-902', `Disallowed characters in path: ${s}`);
   return /^[A-Za-z0-9_./=,:@+-]+$/.test(s) ? s : `'${s}'`;
 }
 

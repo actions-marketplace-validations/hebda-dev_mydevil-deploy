@@ -1,0 +1,250 @@
+// @ts-check
+// Error codes. Every error shown to the user carries a code "MDD-xxx", documented in docs/errors.md
+// (English and Polish). A code never changes its meaning once published; new codes are added at the end
+// of their range.
+//
+//   1xx settings and validation   2xx keys, SSH, local programs   3xx upload (rsync)
+//   4xx steps on the server       5xx databases                   6xx the init wizard
+//   9xx environment and internal safety checks
+
+/** @typedef {{ en: string, pl: string }} Text */
+
+/** @type {Readonly<Record<string, { title: Text, fix: Text }>>} */
+const CODES = Object.freeze({
+  'MDD-101': {
+    title: { en: 'A required setting is missing', pl: 'Brak wymaganego ustawienia' },
+    fix: { en: 'Set the input or option named in the message.', pl: 'Ustaw parametr albo opcję podaną w komunikacie.' },
+  },
+  'MDD-102': {
+    title: { en: 'A true/false setting has another value', pl: 'Ustawienie typu tak/nie ma inną wartość' },
+    fix: { en: 'Use true or false.', pl: 'Użyj true albo false.' },
+  },
+  'MDD-103': {
+    title: { en: 'Invalid host', pl: 'Nieprawidłowy host' },
+    fix: {
+      en: 'Use the SSH server name, e.g. s1.mydevil.net (the CLI also accepts a Host alias from ~/.ssh/config).',
+      pl: 'Podaj nazwę serwera SSH, np. s1.mydevil.net (CLI przyjmuje też alias Host z ~/.ssh/config).',
+    },
+  },
+  'MDD-104': {
+    title: { en: 'Invalid port', pl: 'Nieprawidłowy port' },
+    fix: { en: 'Use a number from 1 to 65535, usually 22.', pl: 'Podaj liczbę od 1 do 65535, zwykle 22.' },
+  },
+  'MDD-105': {
+    title: { en: 'Invalid username', pl: 'Nieprawidłowa nazwa użytkownika' },
+    fix: { en: 'Use the MyDevil account login.', pl: 'Podaj login konta MyDevil.' },
+  },
+  'MDD-106': {
+    title: { en: 'Invalid target directory', pl: 'Nieprawidłowy katalog docelowy' },
+    fix: {
+      en: 'Use a path such as domains/example.com/public_html: letters, digits and . _ @ + -, no "..", not the home directory itself.',
+      pl: 'Podaj ścieżkę w rodzaju domains/example.com/public_html: litery, cyfry i . _ @ + -, bez „..”, nie sam katalog domowy.',
+    },
+  },
+  'MDD-107': {
+    title: { en: 'Invalid source directory', pl: 'Nieprawidłowy katalog źródłowy' },
+    fix: {
+      en: 'Point source at an existing directory inside the workspace (the action) or the current directory (the CLI).',
+      pl: 'Wskaż w source istniejący katalog wewnątrz workspace (akcja) albo bieżącego katalogu (CLI).',
+    },
+  },
+  'MDD-108': {
+    title: { en: 'Invalid exclude pattern', pl: 'Nieprawidłowy wzorzec exclude' },
+    fix: {
+      en: 'Do not start patterns with !, + or -; in atomic mode use only letters, digits and . _ @ + - * ? / [ ].',
+      pl: 'Wzorce nie mogą zaczynać się od !, + ani -; w trybie atomowym używaj tylko liter, cyfr i . _ @ + - * ? / [ ].',
+    },
+  },
+  'MDD-109': {
+    title: { en: 'Invalid domain', pl: 'Nieprawidłowa domena' },
+    fix: { en: 'Use a domain name such as example.com.', pl: 'Podaj nazwę domeny, np. example.com.' },
+  },
+  'MDD-110': {
+    title: { en: 'Invalid warmup_url', pl: 'Nieprawidłowy warmup_url' },
+    fix: { en: 'Use an http(s) URL without a user name or password.', pl: 'Podaj adres http(s) bez loginu i hasła.' },
+  },
+  'MDD-111': {
+    title: { en: 'Invalid preserve path', pl: 'Nieprawidłowa ścieżka preserve' },
+    fix: {
+      en: 'Use paths relative to the target, and only together with atomic: true.',
+      pl: 'Podaj ścieżki względne wobec katalogu docelowego i tylko razem z atomic: true.',
+    },
+  },
+  'MDD-112': {
+    title: { en: 'Atomic mode inside a web root', pl: 'Tryb atomowy wewnątrz web rootu' },
+    fix: {
+      en: 'Use the web root itself as the target, e.g. domains/example.com/public_html.',
+      pl: 'Ustaw sam web root jako katalog docelowy, np. domains/example.com/public_html.',
+    },
+  },
+  'MDD-113': {
+    title: { en: 'A command changes the live directory in atomic mode', pl: 'Polecenie zmienia działający katalog w trybie atomowym' },
+    fix: {
+      en: 'In atomic mode commands already run inside the new release; remove the cd into the live directory.',
+      pl: 'W trybie atomowym polecenia działają już w nowym wydaniu; usuń cd do działającego katalogu.',
+    },
+  },
+  'MDD-114': {
+    title: { en: 'Invalid database backup settings', pl: 'Nieprawidłowe ustawienia kopii bazy' },
+    fix: {
+      en: 'Check db_backup, db_host, db_name, db_user, db_backup_dir and db_backup_keep; a backup also needs migrate_command.',
+      pl: 'Sprawdź db_backup, db_host, db_name, db_user, db_backup_dir i db_backup_keep; kopia wymaga też migrate_command.',
+    },
+  },
+  'MDD-115': {
+    title: { en: 'Invalid config file', pl: 'Nieprawidłowy plik konfiguracyjny' },
+    fix: {
+      en: 'The --config file must be a JSON object with the setting names as keys (snake_case).',
+      pl: 'Plik --config musi być obiektem JSON z nazwami ustawień jako kluczami (snake_case).',
+    },
+  },
+  'MDD-116': {
+    title: { en: 'A secret in the config file', pl: 'Sekret w pliku konfiguracyjnym' },
+    fix: {
+      en: 'Remove the key from the file; use ssh-agent, --identity or MYDEVIL_SSH_KEY instead.',
+      pl: 'Usuń klucz z pliku; użyj ssh-agenta, --identity albo MYDEVIL_SSH_KEY.',
+    },
+  },
+  'MDD-117': {
+    title: { en: 'A setting has the wrong type', pl: 'Ustawienie ma zły typ' },
+    fix: {
+      en: 'Use a string, true/false or a list of strings, as the message says.',
+      pl: 'Użyj tekstu, true/false albo listy tekstów, jak mówi komunikat.',
+    },
+  },
+  'MDD-118': {
+    title: { en: 'Invalid command line', pl: 'Nieprawidłowy wiersz poleceń' },
+    fix: { en: 'Run mydevil-deploy --help to see the options.', pl: 'Uruchom mydevil-deploy --help, żeby zobaczyć opcje.' },
+  },
+  'MDD-119': {
+    title: { en: 'Conflicting key options', pl: 'Sprzeczne opcje klucza' },
+    fix: {
+      en: 'Use MYDEVIL_SSH_KEY together with MYDEVIL_KNOWN_HOSTS (or --known-hosts), and not with --identity.',
+      pl: 'Używaj MYDEVIL_SSH_KEY razem z MYDEVIL_KNOWN_HOSTS (albo --known-hosts) i nie razem z --identity.',
+    },
+  },
+  'MDD-120': {
+    title: { en: 'Local file not usable', pl: 'Nie można użyć pliku lokalnego' },
+    fix: {
+      en: 'Give an existing file whose path has no spaces.',
+      pl: 'Podaj istniejący plik, którego ścieżka nie zawiera spacji.',
+    },
+  },
+  'MDD-121': {
+    title: { en: 'Unsupported operating system', pl: 'Nieobsługiwany system operacyjny' },
+    fix: {
+      en: 'Run on Linux or macOS (a Linux runner such as ubuntu-latest, or WSL on Windows).',
+      pl: 'Uruchom na Linuksie albo macOS (runner linuksowy, np. ubuntu-latest, albo WSL na Windowsie).',
+    },
+  },
+  'MDD-201': {
+    title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
+    fix: {
+      en: 'Pass the whole private key, including the BEGIN and END lines.',
+      pl: 'Przekaż cały klucz prywatny, razem z liniami BEGIN i END.',
+    },
+  },
+  'MDD-202': {
+    title: { en: 'The private key has a passphrase', pl: 'Klucz prywatny ma hasło' },
+    fix: {
+      en: 'Use a dedicated deploy key without a passphrase (ssh-keygen -t ed25519 -N "").',
+      pl: 'Użyj osobnego klucza wdrożeniowego bez hasła (ssh-keygen -t ed25519 -N "").',
+    },
+  },
+  'MDD-203': {
+    title: { en: 'Invalid known_hosts', pl: 'Nieprawidłowe known_hosts' },
+    fix: {
+      en: 'Pass the server\'s known_hosts lines, e.g. the output of ssh-keyscan s1.mydevil.net checked against the fingerprint MyDevil publishes.',
+      pl: 'Przekaż linie known_hosts serwera, np. wynik ssh-keyscan s1.mydevil.net sprawdzony z odciskiem publikowanym przez MyDevil.',
+    },
+  },
+  'MDD-204': {
+    title: { en: 'A local program cannot be started', pl: 'Nie można uruchomić lokalnego programu' },
+    fix: { en: 'Install ssh and rsync and make sure they are on PATH.', pl: 'Zainstaluj ssh i rsync i upewnij się, że są w PATH.' },
+  },
+  'MDD-301': {
+    title: { en: 'The upload failed', pl: 'Wysyłka się nie udała' },
+    fix: {
+      en: 'Read the rsync and ssh messages above: a rejected key, a host key mismatch or a missing directory are the usual causes.',
+      pl: 'Przeczytaj komunikaty rsync i ssh powyżej: najczęstsze przyczyny to odrzucony klucz, niezgodny klucz hosta albo brak katalogu.',
+    },
+  },
+  'MDD-401': {
+    title: { en: 'A command on the server failed', pl: 'Polecenie na serwerze się nie powiodło' },
+    fix: {
+      en: 'Read the command\'s output above; run it by hand over SSH to see the full error.',
+      pl: 'Przeczytaj wyjście polecenia powyżej; uruchom je ręcznie przez SSH, żeby zobaczyć pełny błąd.',
+    },
+  },
+  'MDD-402': {
+    title: { en: 'The migration failed', pl: 'Migracja się nie udała' },
+    fix: {
+      en: 'Fix the migration; the message says whether the new release went live and how to restore the backup.',
+      pl: 'Popraw migrację; komunikat mówi, czy nowe wydanie zostało włączone i jak przywrócić kopię.',
+    },
+  },
+  'MDD-403': {
+    title: { en: 'The warm-up request failed', pl: 'Żądanie rozgrzewające się nie powiodło' },
+    fix: {
+      en: 'Make warmup_url point at a page that returns 200, and check the app\'s logs on the server.',
+      pl: 'Ustaw warmup_url na stronę, która zwraca 200, i sprawdź logi aplikacji na serwerze.',
+    },
+  },
+  'MDD-501': {
+    title: { en: 'The database backup failed', pl: 'Kopia bazy się nie udała' },
+    fix: {
+      en: 'Check ~/.my.cnf or ~/.pgpass on the server (mode 600) and the db_* settings; migrate_command was not run.',
+      pl: 'Sprawdź ~/.my.cnf albo ~/.pgpass na serwerze (prawa 600) i ustawienia db_*; migrate_command nie zostało uruchomione.',
+    },
+  },
+  'MDD-601': {
+    title: { en: 'The wizard stopped', pl: 'Kreator przerwał pracę' },
+    fix: {
+      en: 'Nothing was written. Run mydevil-deploy init again (with --force to overwrite an existing file).',
+      pl: 'Nic nie zostało zapisane. Uruchom mydevil-deploy init jeszcze raz (z --force, żeby nadpisać istniejący plik).',
+    },
+  },
+  'MDD-602': {
+    title: { en: 'Invalid answer in the wizard', pl: 'Nieprawidłowa odpowiedź w kreatorze' },
+    fix: { en: 'Answer as the question says; the wizard asks again.', pl: 'Odpowiedz tak, jak mówi pytanie; kreator zapyta ponownie.' },
+  },
+  'MDD-901': {
+    title: { en: 'Not running on a GitHub Actions runner', pl: 'Akcja nie działa na runnerze GitHub Actions' },
+    fix: { en: 'Use the action in a GitHub Actions workflow; locally, use the CLI.', pl: 'Używaj akcji w workflow GitHub Actions; lokalnie używaj CLI.' },
+  },
+  'MDD-902': {
+    title: { en: 'Internal safety check', pl: 'Wewnętrzne sprawdzenie bezpieczeństwa' },
+    fix: {
+      en: 'A value reached a place it should not. Please report it (SECURITY.md), with the message but without secrets.',
+      pl: 'Wartość trafiła tam, gdzie nie powinna. Zgłoś to (SECURITY.md), z komunikatem, ale bez sekretów.',
+    },
+  },
+});
+
+/** An error for the user: the message starts with its code, e.g. "MDD-103: Invalid host: x". */
+class MddError extends Error {
+  /**
+   * @param {string} code a key of CODES
+   * @param {string} detail what went wrong, without the code
+   */
+  constructor(code, detail) {
+    if (!(code in CODES)) throw new Error(`Unknown error code: ${code}`);
+    super(`${code}: ${detail}`);
+    this.name = 'MddError';
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+/**
+ * The message of any error without an MDD code prefix, for wrapping it into another message.
+ *
+ * @param {unknown} err
+ * @returns {string}
+ */
+function detailOf(err) {
+  if (err instanceof MddError) return err.detail;
+  return err instanceof Error ? err.message : String(err);
+}
+
+export { CODES, MddError, detailOf };

@@ -1,0 +1,154 @@
+# Kody błędów
+
+Każdy błąd zgłaszany przez akcję i CLI zaczyna się od kodu, np. `MDD-103: Invalid host: …`. Znajdź kod poniżej:
+każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy się nie zmienia.
+
+## Ustawienia i walidacja (1xx)
+
+### MDD-101
+
+**Brak wymaganego ustawienia.** Ustaw parametr albo opcję podaną w komunikacie.
+
+### MDD-102
+
+**Ustawienie typu tak/nie ma inną wartość.** Użyj true albo false.
+
+### MDD-103
+
+**Nieprawidłowy host.** Podaj nazwę serwera SSH, np. s1.mydevil.net (CLI przyjmuje też alias Host z ~/.ssh/config).
+
+### MDD-104
+
+**Nieprawidłowy port.** Podaj liczbę od 1 do 65535, zwykle 22.
+
+### MDD-105
+
+**Nieprawidłowa nazwa użytkownika.** Podaj login konta MyDevil.
+
+### MDD-106
+
+**Nieprawidłowy katalog docelowy.** Podaj ścieżkę w rodzaju domains/example.com/public_html: litery, cyfry i . _ @ + -, bez „..”, nie sam katalog domowy.
+
+### MDD-107
+
+**Nieprawidłowy katalog źródłowy.** Wskaż w source istniejący katalog wewnątrz workspace (akcja) albo bieżącego katalogu (CLI).
+
+### MDD-108
+
+**Nieprawidłowy wzorzec exclude.** Wzorce nie mogą zaczynać się od !, + ani -; w trybie atomowym używaj tylko liter, cyfr i . _ @ + - * ? / [ ].
+
+### MDD-109
+
+**Nieprawidłowa domena.** Podaj nazwę domeny, np. example.com.
+
+### MDD-110
+
+**Nieprawidłowy warmup_url.** Podaj adres http(s) bez loginu i hasła.
+
+### MDD-111
+
+**Nieprawidłowa ścieżka preserve.** Podaj ścieżki względne wobec katalogu docelowego i tylko razem z atomic: true.
+
+### MDD-112
+
+**Tryb atomowy wewnątrz web rootu.** Ustaw sam web root jako katalog docelowy, np. domains/example.com/public_html.
+
+### MDD-113
+
+**Polecenie zmienia działający katalog w trybie atomowym.** W trybie atomowym polecenia działają już w nowym wydaniu; usuń cd do działającego katalogu.
+
+### MDD-114
+
+**Nieprawidłowe ustawienia kopii bazy.** Sprawdź db_backup, db_host, db_name, db_user, db_backup_dir i db_backup_keep; kopia wymaga też migrate_command.
+
+### MDD-115
+
+**Nieprawidłowy plik konfiguracyjny.** Plik --config musi być obiektem JSON z nazwami ustawień jako kluczami (snake_case).
+
+### MDD-116
+
+**Sekret w pliku konfiguracyjnym.** Usuń klucz z pliku; użyj ssh-agenta, --identity albo MYDEVIL_SSH_KEY.
+
+### MDD-117
+
+**Ustawienie ma zły typ.** Użyj tekstu, true/false albo listy tekstów, jak mówi komunikat.
+
+### MDD-118
+
+**Nieprawidłowy wiersz poleceń.** Uruchom mydevil-deploy --help, żeby zobaczyć opcje.
+
+### MDD-119
+
+**Sprzeczne opcje klucza.** Używaj MYDEVIL_SSH_KEY razem z MYDEVIL_KNOWN_HOSTS (albo --known-hosts) i nie razem z --identity.
+
+### MDD-120
+
+**Nie można użyć pliku lokalnego.** Podaj istniejący plik, którego ścieżka nie zawiera spacji.
+
+### MDD-121
+
+**Nieobsługiwany system operacyjny.** Uruchom na Linuksie albo macOS (runner linuksowy, np. ubuntu-latest, albo WSL na Windowsie).
+
+## Klucze, SSH i programy lokalne (2xx)
+
+### MDD-201
+
+**To nie jest klucz prywatny.** Przekaż cały klucz prywatny, razem z liniami BEGIN i END.
+
+### MDD-202
+
+**Klucz prywatny ma hasło.** Użyj osobnego klucza wdrożeniowego bez hasła (ssh-keygen -t ed25519 -N "").
+
+### MDD-203
+
+**Nieprawidłowe known_hosts.** Przekaż linie known_hosts serwera, np. wynik ssh-keyscan s1.mydevil.net sprawdzony z odciskiem publikowanym przez MyDevil.
+
+### MDD-204
+
+**Nie można uruchomić lokalnego programu.** Zainstaluj ssh i rsync i upewnij się, że są w PATH.
+
+## Wysyłka (3xx)
+
+### MDD-301
+
+**Wysyłka się nie udała.** Przeczytaj komunikaty rsync i ssh powyżej: najczęstsze przyczyny to odrzucony klucz, niezgodny klucz hosta albo brak katalogu.
+
+## Kroki na serwerze (4xx)
+
+### MDD-401
+
+**Polecenie na serwerze się nie powiodło.** Przeczytaj wyjście polecenia powyżej; uruchom je ręcznie przez SSH, żeby zobaczyć pełny błąd.
+
+### MDD-402
+
+**Migracja się nie udała.** Popraw migrację; komunikat mówi, czy nowe wydanie zostało włączone i jak przywrócić kopię.
+
+### MDD-403
+
+**Żądanie rozgrzewające się nie powiodło.** Ustaw warmup_url na stronę, która zwraca 200, i sprawdź logi aplikacji na serwerze.
+
+## Bazy danych (5xx)
+
+### MDD-501
+
+**Kopia bazy się nie udała.** Sprawdź ~/.my.cnf albo ~/.pgpass na serwerze (prawa 600) i ustawienia db_*; migrate_command nie zostało uruchomione.
+
+## Kreator init (6xx)
+
+### MDD-601
+
+**Kreator przerwał pracę.** Nic nie zostało zapisane. Uruchom mydevil-deploy init jeszcze raz (z --force, żeby nadpisać istniejący plik).
+
+### MDD-602
+
+**Nieprawidłowa odpowiedź w kreatorze.** Odpowiedz tak, jak mówi pytanie; kreator zapyta ponownie.
+
+## Środowisko i wewnętrzne zabezpieczenia (9xx)
+
+### MDD-901
+
+**Akcja nie działa na runnerze GitHub Actions.** Używaj akcji w workflow GitHub Actions; lokalnie używaj CLI.
+
+### MDD-902
+
+**Wewnętrzne sprawdzenie bezpieczeństwa.** Wartość trafiła tam, gdzie nie powinna. Zgłoś to (SECURITY.md), z komunikatem, ale bez sekretów.

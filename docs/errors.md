@@ -1,0 +1,154 @@
+# Error codes
+
+Every error the action and the CLI report starts with a code, e.g. `MDD-103: Invalid host: …`. Look the code up
+below: each entry says what went wrong and how to fix it. A code never changes its meaning.
+
+## Settings and validation (1xx)
+
+### MDD-101
+
+**A required setting is missing.** Set the input or option named in the message.
+
+### MDD-102
+
+**A true/false setting has another value.** Use true or false.
+
+### MDD-103
+
+**Invalid host.** Use the SSH server name, e.g. s1.mydevil.net (the CLI also accepts a Host alias from ~/.ssh/config).
+
+### MDD-104
+
+**Invalid port.** Use a number from 1 to 65535, usually 22.
+
+### MDD-105
+
+**Invalid username.** Use the MyDevil account login.
+
+### MDD-106
+
+**Invalid target directory.** Use a path such as domains/example.com/public_html: letters, digits and . _ @ + -, no "..", not the home directory itself.
+
+### MDD-107
+
+**Invalid source directory.** Point source at an existing directory inside the workspace (the action) or the current directory (the CLI).
+
+### MDD-108
+
+**Invalid exclude pattern.** Do not start patterns with !, + or -; in atomic mode use only letters, digits and . _ @ + - * ? / [ ].
+
+### MDD-109
+
+**Invalid domain.** Use a domain name such as example.com.
+
+### MDD-110
+
+**Invalid warmup_url.** Use an http(s) URL without a user name or password.
+
+### MDD-111
+
+**Invalid preserve path.** Use paths relative to the target, and only together with atomic: true.
+
+### MDD-112
+
+**Atomic mode inside a web root.** Use the web root itself as the target, e.g. domains/example.com/public_html.
+
+### MDD-113
+
+**A command changes the live directory in atomic mode.** In atomic mode commands already run inside the new release; remove the cd into the live directory.
+
+### MDD-114
+
+**Invalid database backup settings.** Check db_backup, db_host, db_name, db_user, db_backup_dir and db_backup_keep; a backup also needs migrate_command.
+
+### MDD-115
+
+**Invalid config file.** The --config file must be a JSON object with the setting names as keys (snake_case).
+
+### MDD-116
+
+**A secret in the config file.** Remove the key from the file; use ssh-agent, --identity or MYDEVIL_SSH_KEY instead.
+
+### MDD-117
+
+**A setting has the wrong type.** Use a string, true/false or a list of strings, as the message says.
+
+### MDD-118
+
+**Invalid command line.** Run mydevil-deploy --help to see the options.
+
+### MDD-119
+
+**Conflicting key options.** Use MYDEVIL_SSH_KEY together with MYDEVIL_KNOWN_HOSTS (or --known-hosts), and not with --identity.
+
+### MDD-120
+
+**Local file not usable.** Give an existing file whose path has no spaces.
+
+### MDD-121
+
+**Unsupported operating system.** Run on Linux or macOS (a Linux runner such as ubuntu-latest, or WSL on Windows).
+
+## Keys, SSH and local programs (2xx)
+
+### MDD-201
+
+**Not a private key.** Pass the whole private key, including the BEGIN and END lines.
+
+### MDD-202
+
+**The private key has a passphrase.** Use a dedicated deploy key without a passphrase (ssh-keygen -t ed25519 -N "").
+
+### MDD-203
+
+**Invalid known_hosts.** Pass the server's known_hosts lines, e.g. the output of ssh-keyscan s1.mydevil.net checked against the fingerprint MyDevil publishes.
+
+### MDD-204
+
+**A local program cannot be started.** Install ssh and rsync and make sure they are on PATH.
+
+## Upload (3xx)
+
+### MDD-301
+
+**The upload failed.** Read the rsync and ssh messages above: a rejected key, a host key mismatch or a missing directory are the usual causes.
+
+## Steps on the server (4xx)
+
+### MDD-401
+
+**A command on the server failed.** Read the command's output above; run it by hand over SSH to see the full error.
+
+### MDD-402
+
+**The migration failed.** Fix the migration; the message says whether the new release went live and how to restore the backup.
+
+### MDD-403
+
+**The warm-up request failed.** Make warmup_url point at a page that returns 200, and check the app's logs on the server.
+
+## Databases (5xx)
+
+### MDD-501
+
+**The database backup failed.** Check ~/.my.cnf or ~/.pgpass on the server (mode 600) and the db_* settings; migrate_command was not run.
+
+## The init wizard (6xx)
+
+### MDD-601
+
+**The wizard stopped.** Nothing was written. Run mydevil-deploy init again (with --force to overwrite an existing file).
+
+### MDD-602
+
+**Invalid answer in the wizard.** Answer as the question says; the wizard asks again.
+
+## Environment and internal safety checks (9xx)
+
+### MDD-901
+
+**Not running on a GitHub Actions runner.** Use the action in a GitHub Actions workflow; locally, use the CLI.
+
+### MDD-902
+
+**Internal safety check.** A value reached a place it should not. Please report it (SECURITY.md), with the message but without secrets.

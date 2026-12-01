@@ -2,6 +2,7 @@
 // Database backup before migrations: validation and the remote dump script.
 import { assertSafeRemotePath, remoteSh } from './sh.js';
 import { PATH_SEGMENT_RE, validateHost } from '../validate.js';
+import { MddError } from '../errors.js';
 
 /**
  * @typedef {{ engine: string, host: string, user: string, db: string, dir: string, keep: number,
@@ -19,7 +20,7 @@ const DB_IDENTIFIER_RE = /^[A-Za-z0-9_]{1,64}$/;
 function validateDbEngine(value) {
   const v = value.toLowerCase();
   if (v === '' || v === 'none') return null;
-  if (!DB_ENGINES.includes(v)) throw new Error(`db_backup must be one of: none, ${DB_ENGINES.join(', ')}`);
+  if (!DB_ENGINES.includes(v)) throw new MddError('MDD-114', `db_backup must be one of: none, ${DB_ENGINES.join(', ')}`);
   return v;
 }
 
@@ -29,7 +30,7 @@ function validateDbEngine(value) {
  * @returns {string}
  */
 function validateDbIdentifier(value, label) {
-  if (!DB_IDENTIFIER_RE.test(value)) throw new Error(`Invalid ${label}: only letters, digits and _ are allowed`);
+  if (!DB_IDENTIFIER_RE.test(value)) throw new MddError('MDD-114', `Invalid ${label}: only letters, digits and _ are allowed`);
   return value;
 }
 
@@ -41,12 +42,12 @@ function validateDbIdentifier(value, label) {
  */
 function validateBackupDir(raw) {
   const p = raw.replace(/\/+$/, '');
-  if (p === '' || p.startsWith('/')) throw new Error('db_backup_dir must be a path relative to the home directory');
+  if (p === '' || p.startsWith('/')) throw new MddError('MDD-114', 'db_backup_dir must be a path relative to the home directory');
   for (const seg of p.split('/')) {
     if (!PATH_SEGMENT_RE.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-')) {
-      throw new Error(`Disallowed db_backup_dir segment: "${seg}"`);
+      throw new MddError('MDD-114', `Disallowed db_backup_dir segment: "${seg}"`);
     }
-    if (seg.startsWith('public_')) throw new Error('db_backup_dir must not be inside a web root (public_*)');
+    if (seg.startsWith('public_')) throw new MddError('MDD-114', 'db_backup_dir must not be inside a web root (public_*)');
   }
   return p;
 }
@@ -57,7 +58,7 @@ function validateBackupDir(raw) {
  */
 function validateBackupKeep(raw) {
   if (!/^\d{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1000) {
-    throw new Error('db_backup_keep must be a number between 1 and 1000');
+    throw new MddError('MDD-114', 'db_backup_keep must be a number between 1 and 1000');
   }
   return Number(raw);
 }
@@ -111,7 +112,7 @@ function dbBackupScript({ engine, host, user, db, dir, keep, timestamp }) {
         `&& test -s ${file}; } || { rc=$?; rm -f ${file}; exit $rc; }`,
     );
   } else {
-    throw new Error(`Unsupported database engine: ${engine}`);
+    throw new MddError('MDD-902', `Unsupported database engine: ${engine}`);
   }
   parts.push(`test -s ${file}`);
   // Retention: newest first, delete everything after the first `keep` finished dumps of this database.
@@ -129,7 +130,7 @@ function dbBackupScript({ engine, host, user, db, dir, keep, timestamp }) {
  * @returns {string}
  */
 function privateFileCheck(name) {
-  if (!/^\.[a-z]+(?:\.[a-z]+)?$/.test(name)) throw new Error(`Unexpected file name: ${name}`);
+  if (!/^\.[a-z]+(?:\.[a-z]+)?$/.test(name)) throw new MddError('MDD-902', `Unexpected file name: ${name}`);
   return (
     `if test -n "$(find ${name} \\( -perm -040 -o -perm -020 -o -perm -004 -o -perm -002 \\) -print)"; then ` +
     `echo "~/${name} is readable or writable by other users. Run: chmod 600 ~/${name}" >&2; exit 1; fi`

@@ -2,6 +2,7 @@
 // Validation of user input: strict allowlists, nothing is ever passed to a shell.
 import fs from 'node:fs';
 import path from 'node:path';
+import { MddError, detailOf } from './errors.js';
 
 const HOSTNAME_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
@@ -14,7 +15,7 @@ const PATH_SEGMENT_RE = /^[A-Za-z0-9._@+-]+$/;
  * @returns {string}
  */
 function validateHost(host) {
-  if (!HOSTNAME_RE.test(host)) throw new Error(`Invalid host: ${host}`);
+  if (!HOSTNAME_RE.test(host)) throw new MddError('MDD-103', `Invalid host: ${host}`);
   return host.toLowerCase();
 }
 
@@ -35,7 +36,7 @@ function validateSshHost(host, { allowAlias = false } = {}) {
   try {
     return validateHost(host);
   } catch (e) {
-    if (allowAlias) throw new Error(`${/** @type {Error} */ (e).message} (expected a host name or a Host alias from ~/.ssh/config)`);
+    if (allowAlias) throw new MddError('MDD-103', `${detailOf(e)} (expected a host name or a Host alias from ~/.ssh/config)`);
     throw e;
   }
 }
@@ -45,7 +46,7 @@ function validateSshHost(host, { allowAlias = false } = {}) {
  * @returns {string}
  */
 function validateDomain(domain) {
-  if (!HOSTNAME_RE.test(domain)) throw new Error(`Invalid domain: ${domain}`);
+  if (!HOSTNAME_RE.test(domain)) throw new MddError('MDD-109', `Invalid domain: ${domain}`);
   return domain.toLowerCase();
 }
 
@@ -54,9 +55,9 @@ function validateDomain(domain) {
  * @returns {number}
  */
 function validatePort(port) {
-  if (!/^\d{1,5}$/.test(port)) throw new Error(`Invalid port: ${port}`);
+  if (!/^\d{1,5}$/.test(port)) throw new MddError('MDD-104', `Invalid port: ${port}`);
   const n = Number(port);
-  if (n < 1 || n > 65535) throw new Error(`Invalid port: ${port}`);
+  if (n < 1 || n > 65535) throw new MddError('MDD-104', `Invalid port: ${port}`);
   return n;
 }
 
@@ -65,7 +66,7 @@ function validatePort(port) {
  * @returns {string}
  */
 function validateUsername(user) {
-  if (!USERNAME_RE.test(user)) throw new Error('Invalid username');
+  if (!USERNAME_RE.test(user)) throw new MddError('MDD-105', 'Invalid username');
   return user;
 }
 
@@ -79,20 +80,20 @@ function validateUsername(user) {
  * @returns {string}
  */
 function validateTarget(target, { allowDelete = false } = {}) {
-  if (typeof target !== 'string' || target === '') throw new Error('Input target must not be empty');
+  if (typeof target !== 'string' || target === '') throw new MddError('MDD-106', 'Input target must not be empty');
   const absolute = target.startsWith('/');
   const segments = target.split('/').filter((s) => s !== '');
-  if (segments.length === 0) throw new Error('Input target must not point to the root directory');
+  if (segments.length === 0) throw new MddError('MDD-106', 'Input target must not point to the root directory');
   for (const seg of segments) {
     if (!PATH_SEGMENT_RE.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-')) {
-      throw new Error(`Disallowed target path segment: "${seg}"`);
+      throw new MddError('MDD-106', `Disallowed target path segment: "${seg}"`);
     }
   }
   // Safety net: --delete on $HOME or a too shallow directory would wipe the whole account.
   if (allowDelete) {
     const minDepth = absolute ? 4 : 2; // e.g. /usr/home/login/x or domains/x
     if (segments.length < minDepth) {
-      throw new Error(
+      throw new MddError('MDD-106', 
         `Refusing delete=true for a too shallow path "${target}". ` +
           'Point to a specific directory, e.g. domains/example.com/public_html',
       );
@@ -111,19 +112,19 @@ function validateTarget(target, { allowDelete = false } = {}) {
  * @returns {string}
  */
 function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
-  if (!workspace) throw new Error(`${workspaceLabel} is not set`);
+  if (!workspace) throw new MddError('MDD-901', `${workspaceLabel} is not set`);
   const wsReal = fs.realpathSync(workspace);
   const candidate = path.resolve(wsReal, source || '.');
   let real;
   try {
     real = fs.realpathSync(candidate);
   } catch {
-    throw new Error(`Source directory does not exist: ${source}`);
+    throw new MddError('MDD-107', `Source directory does not exist: ${source}`);
   }
   if (real !== wsReal && !real.startsWith(wsReal + path.sep)) {
-    throw new Error(`Source directory must be inside ${workspaceLabel}`);
+    throw new MddError('MDD-107', `Source directory must be inside ${workspaceLabel}`);
   }
-  if (!fs.statSync(real).isDirectory()) throw new Error(`Source is not a directory: ${source}`);
+  if (!fs.statSync(real).isDirectory()) throw new MddError('MDD-107', `Source is not a directory: ${source}`);
   return real.endsWith(path.sep) ? real : real + path.sep;
 }
 
@@ -140,11 +141,11 @@ const ALWAYS_EXCLUDED = ['.git'];
  */
 function validateExcludes(patterns) {
   for (const p of patterns) {
-    if (/[\0\r\n]/.test(p)) throw new Error('Disallowed characters in exclude pattern');
+    if (/[\0\r\n]/.test(p)) throw new MddError('MDD-108', 'Disallowed characters in exclude pattern');
     // rsync parses rule syntax even in --exclude: "!" clears the whole list and "+ x" is an INCLUDE
     // rule, so either could re-include .git. Plain patterns never need to start with these characters.
     if (/^[!+-]/.test(p)) {
-      throw new Error(`exclude patterns must not start with "!", "+" or "-" (rsync rule syntax): "${p}"`);
+      throw new MddError('MDD-108', `exclude patterns must not start with "!", "+" or "-" (rsync rule syntax): "${p}"`);
     }
   }
   // .git first: rsync uses the first matching rule.
@@ -162,10 +163,10 @@ function validateWarmupUrl(raw) {
   try {
     u = new URL(raw);
   } catch {
-    throw new Error(`Invalid warmup_url: ${raw}`);
+    throw new MddError('MDD-110', `Invalid warmup_url: ${raw}`);
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('warmup_url must be an http(s) URL');
-  if (u.username || u.password) throw new Error('warmup_url must not contain credentials');
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new MddError('MDD-110', 'warmup_url must be an http(s) URL');
+  if (u.username || u.password) throw new MddError('MDD-110', 'warmup_url must not contain credentials');
   return u.href;
 }
 

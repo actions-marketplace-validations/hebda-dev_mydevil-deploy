@@ -6,6 +6,7 @@ import { validateDomain, validateExcludes, validateHost, validatePort, validateS
 import { buildRsyncArgs } from './rsync.js';
 import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
+import { MddError, detailOf } from './errors.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
 
@@ -27,7 +28,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const target = validateTarget(get.str('target', { required: true }), { allowDelete: del || atomic });
   const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
   const preserve = validatePreserve(get.list('preserve') ?? []);
-  if (preserve.length > 0 && !atomic) throw new Error('preserve can only be used with atomic: true');
+  if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with atomic: true');
   const postCmd = get.str('post_deploy_command');
   const restartRaw = get.str('restart_domain');
   const restartDomain = restartRaw ? validateDomain(restartRaw) : '';
@@ -43,7 +44,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
     validateAtomicExcludes(excludes);
     for (const [name, cmd] of [['post_deploy_command', postCmd], ['migrate_command', migrateCmd]]) {
       if (cmd && refersToLiveDir(cmd, paths)) {
-        throw new Error(
+        throw new MddError('MDD-113', 
           `${name} refers to the live directory ${paths.live}. In atomic mode it already runs inside ` +
             `${paths.next} (the new release); remove the cd/path to the live directory from the command.`,
         );
@@ -53,7 +54,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const dbEngine = validateDbEngine(get.str('db_backup'));
   let db = null;
   if (dbEngine) {
-    if (!migrateCmd) throw new Error('db_backup requires migrate_command');
+    if (!migrateCmd) throw new MddError('MDD-114', 'db_backup requires migrate_command');
     const name = validateDbIdentifier(get.str('db_name', { required: true }), 'db_name');
     db = {
       engine: dbEngine,
@@ -153,7 +154,11 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
   if (db) {
     const { script, file } = dbBackupScript({ ...db, timestamp: backupTimestamp() });
     io.info(`Database backup (${db.engine}: ${db.db}) -> ~/${file}`);
-    await ssh(script);
+    try {
+      await ssh(script);
+    } catch (err) {
+      throw new MddError('MDD-501', `Database backup failed: ${detailOf(err)}. migrate_command was not run.`);
+    }
     backup = { ...db, file };
     io.setOutput('db_backup_file', file);
   }
@@ -165,7 +170,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
     const restore = backup
       ? ` If the migration left the database half-applied, restore the backup on the server with: cd && ${dbRestoreHint(backup)}`
       : '';
-    throw new Error(`Migration failed: ${err.message}.${where}${restore}`);
+    throw new MddError('MDD-402', `Migration failed: ${detailOf(err)}.${where}${restore}`);
   }
   return backup ? backup.file : null;
 }
@@ -185,15 +190,15 @@ async function warmup(io, url, { attempts = 3, timeoutMs = 60000, delayMs = 3000
       io.info(`Warm-up response: HTTP ${res.status}`);
       if (res.status < 400) return;
       if (res.status < 500) {
-        throw new Error(`Warm-up failed: ${url} answered HTTP ${res.status}. Point warmup_url at a page that should return 200.`);
+        throw new MddError('MDD-403', `Warm-up failed: ${url} answered HTTP ${res.status}. Point warmup_url at a page that should return 200.`);
       }
     } catch (e) {
-      if (e.message.startsWith('Warm-up failed')) throw e;
+      if (e instanceof MddError && e.code === 'MDD-403') throw e;
       io.info(`Warm-up request failed: ${e.message}`);
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, delayMs));
   }
-  throw new Error(`Warm-up failed: ${url} did not answer with 2xx/3xx after ${attempts} attempts`);
+  throw new MddError('MDD-403', `Warm-up failed: ${url} did not answer with 2xx/3xx after ${attempts} attempts`);
 }
 
 export { readConfig, deploy, DEFAULT_EXCLUDES };

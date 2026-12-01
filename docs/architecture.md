@@ -27,6 +27,7 @@ deployment steps are the same everywhere.
 | `src/remote/sh.js` | scripts that run on the server | every path is re-checked against a strict pattern; scripts are wrapped in `sh -c '…'` and refuse quotes |
 | `src/remote/atomic.js` | atomic mode on the server | `.next`/`.prev` next to the target, never inside a web root; swap by two renames |
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
+| `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |
 | `src/deploy.js` | the order of the steps | reads the settings through the validators and runs the steps |
 

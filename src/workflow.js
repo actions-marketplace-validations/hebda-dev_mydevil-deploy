@@ -2,6 +2,7 @@
 // Minimal GitHub Actions runner API (replaces @actions/core): inputs, workflow commands, outputs and state.
 // Everything written to stdout here is read by the runner, so user data is always escaped.
 import fs from 'node:fs';
+import { MddError } from './errors.js';
 
 /** @typedef {{ required?: boolean, env?: NodeJS.ProcessEnv }} InputOptions */
 
@@ -14,7 +15,7 @@ function getInput(name, { required = false, env = process.env } = {}) {
   const key = `INPUT_${name.replace(/ /g, '_').toUpperCase()}`;
   const value = (env[key] || '').trim();
   if (required && value === '') {
-    throw new Error(`Missing required input: ${name}`);
+    throw new MddError('MDD-101', `Missing required input: ${name}`);
   }
   return value;
 }
@@ -28,7 +29,7 @@ function getBooleanInput(name, opts) {
   const value = getInput(name, opts).toLowerCase();
   if (value === '' || value === 'false') return false;
   if (value === 'true') return true;
-  throw new Error(`Input ${name} must be "true" or "false"`);
+  throw new MddError('MDD-102', `Input ${name} must be "true" or "false"`);
 }
 
 /**
