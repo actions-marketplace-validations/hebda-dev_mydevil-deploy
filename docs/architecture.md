@@ -30,7 +30,8 @@ deployment steps are the same everywhere.
 | `src/remote/devil.js` | output of `devil` on the server | parsed by columns; an unknown layout is an error, never a guess |
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
 | `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |
-| `src/config.js` | the config file and its environments | only registry keys plus `$schema` and `environments`; the private key and action-only inputs are rejected; with several environments one must be chosen |
+| `src/config.js` | the config file and its environments | only registry keys plus `$schema`, `runtime` and `environments`; the private key and action-only inputs are rejected; with several environments one must be chosen |
+| `src/runtime.js` | `runtime` and placeholders in commands | versions checked against `data/mydevil-facts.json` (public facts shipped in the package) before connecting; placeholders become fixed absolute paths, an unknown one is an error |
 | `src/schema.js` | the JSON Schema of the config file | generated from the registry; `schema/v1.json` is checked against it |
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |
 | `src/git.js` | `source_git`: the committed state of the source | `git archive` into a fresh `0700` temporary directory, removed at the end and on cancellation; `git` and `tar` run without a shell; uncommitted changes to tracked files stop it |

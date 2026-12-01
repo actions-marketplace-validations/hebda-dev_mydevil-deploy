@@ -11,6 +11,8 @@ tworzy; czyta go też [akcja](#w-github-actions). Kluczami są [nazwy parametró
   "known_hosts": "s1.mydevil.net ssh-ed25519 AAAA…",
   "source": "dist",
   "exclude": [".github/", "node_modules/"],
+  "runtime": { "node": "24" },
+  "prepare_command": "{npm} ci && {npm} run build",
   "environments": {
     "production": { "domain": "example.com" },
     "staging": { "domain": "staging.example.com", "keep_releases": "1" }
@@ -28,10 +30,35 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   repozytorium. Odrzucane są też parametry tylko dla akcji (`command`, `rollback_to`): CLI ma na nie polecenia.
 - **`known_hosts` może w nim być.** Klucz hosta jest publiczny, a trzymany w repozytorium przypina serwer dla
   każdego deployu. `--known-hosts` i `MYDEVIL_KNOWN_HOSTS` mają pierwszeństwo.
+- **`runtime`** przypina wersje Node.js, PHP i Pythona używane przez [placeholdery](#wersje-runtimeów-i-placeholdery).
 - **`$schema`** wskazuje edytorom [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): edytor podpowiada
   wtedy klucze i opisuje każdy z nich. Schemat jest też w paczce npm (`schema/v1.json`).
 - **Nieznany klucz to błąd**, z najbliższą nazwą jako podpowiedzią (`helth_url` → czy chodziło o `health_url`?),
   więc literówka nie wyłączy po cichu żadnego ustawienia.
+
+## Wersje runtime'ów i placeholdery
+
+Zwykłe `node`, `npm`, `php` i `python` na serwerze MyDevil to stałe wersje domyślne (np. Node.js 22 i PHP 8.3),
+a nie te, których potrzebuje projekt. `runtime` wybiera wersje, a placeholdery w `prepare_command`,
+`migrate_command` i `after_activate_command` zamieniają się w ich ścieżki bezwzględne:
+
+| Placeholder | Wymaga | Zamienia się w (przy `"node": "24"`, `"php": "8.4"`, `"python": "3.13"`) |
+|---|---|---|
+| `{node}`, `{npm}`, `{npx}` | `runtime.node` | `/usr/local/bin/node24`, `/usr/local/bin/npm24`, `/usr/local/bin/npx24` |
+| `{php}` | `runtime.php` | `/usr/local/bin/php84` |
+| `{composer}` | `runtime.php` | `/usr/local/bin/php84 /usr/local/bin/composer` (Composer uruchamiany wybranym PHP) |
+| `{python}` | `runtime.python` | `/usr/local/bin/python3.13` |
+| `{pip}` | `runtime.python` | `/usr/local/bin/python3.13 -m pip` |
+
+- Wersje to napisy w cudzysłowach (`"8.4"`, nie `8.4`). Dostępne: Node.js 16–26, PHP 5.6, 7.0–7.4 i 8.0–8.5,
+  Python 2.7 i 3.8–3.15. Lista jest w paczce (`data/mydevil-facts.json`), więc wersja, której MyDevil nie ma, to
+  błąd jeszcze przed połączeniem.
+- `runtime` stoi na najwyższym poziomie pliku i obowiązuje we wszystkich środowiskach.
+- Placeholdery działają w poleceniach z każdej warstwy: z pliku, ze środowiska, z opcji CLI i z parametru w
+  workflow. Placeholder bez ustawionego runtime'u albo nieznany, np. `{nmp}`, to [błąd](errors.md#mdd-131).
+- Składnia powłoki zostaje bez zmian: `${HOME}`, `{}` i `a.{js,css}` nie są placeholderami. Słowo z małych liter w
+  nawiasach klamrowych już tak, więc program awk zapisz jako `'{ print $1 }'`, ze spacjami.
+- `config print` pokazuje polecenia z już wstawionymi ścieżkami.
 
 ## Środowiska
 
@@ -80,7 +107,7 @@ musi istnieć), a `env` wybiera środowisko. W workflow musi zostać tylko klucz
 ```
 
 Parametr ustawiony w workflow wygrywa z plikiem. Parametr pominięty albo ustawiony na pusty tekst nigdy nie
-przykrywa wartości z pliku. Log podaje plik, pierwsze 12 znaków jego SHA-256 i środowisko, więc da się potem
+przykrywa wartości z pliku. Log podaje plik, pierwsze 12 znaków jego SHA-256, środowisko i runtime, więc da się potem
 sprawdzić, z której wersji ustawień korzystał deploy.
 
 ## Traktuj go jak kod

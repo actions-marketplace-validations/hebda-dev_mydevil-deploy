@@ -37,7 +37,9 @@ test('readConfigFile: settings, $schema and environments; unknown keys get a sug
     [{ environments: {} }, /MDD-129: environments in .* must be an object with at least one environment/],
     [{ environments: { Prod: {} } }, /MDD-129: Invalid environment name in .*: "Prod"/],
     [{ environments: { prod: 'x' } }, /MDD-129: Environment prod in .* must be an object/],
-    [{ environments: { prod: { environments: {} } } }, /MDD-115: Unknown setting in .*, environment prod: environments/],
+    [{ environments: { prod: { environments: {} } } }, /MDD-115: environments can only be set at the top level of the file, not in .*, environment prod/],
+    [{ environments: { prod: { runtime: { php: '8.4' } } } }, /MDD-115: runtime can only be set at the top level/],
+    [{ runtime: { php: '9.9' } }, /MDD-130: php 9\.9 is not available on MyDevil/],
     [{ environments: { prod: { ssh_private_key: 'x' } } }, /MDD-116/],
     [{ $schema: 1 }, /MDD-115: \$schema in .* must be a string/],
     ['[1]', /MDD-115: Config file .* must contain a JSON object/],
@@ -79,7 +81,7 @@ test('resolveSettings: default < file < environment < flag, each with its origin
     assert.throws(() => resolveSettings({ file: f, env: 'production' }), /MDD-129: Environment production was asked for, but .* has no environments/);
   });
   // No file: flags only.
-  assert.deepEqual(resolveSettings({ flags: { host: 'h' } }), { values: { host: 'h' }, origins: { host: 'flag' }, env: '' });
+  assert.deepEqual(resolveSettings({ flags: { host: 'h' } }), { values: { host: 'h' }, origins: { host: 'flag' }, env: '', runtime: {} });
 });
 
 test('schema/v1.json is generated from the registry and covers every config key', () => {

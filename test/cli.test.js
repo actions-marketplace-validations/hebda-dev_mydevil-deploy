@@ -394,6 +394,19 @@ test('CLI config file v1: environments, config print --show-origin, config valid
     assert.match(invalid.stderr, /MDD-104/);
     assert.match(cli(d, ['config', 'show']).stderr, /MDD-118: config needs print or validate/);
 
+    // runtime: placeholders become absolute paths in print; a version MyDevil lacks fails validate.
+    const rt = path.join(d.project, 'runtime.json');
+    fs.writeFileSync(rt, JSON.stringify({ host: 's1.mydevil.net', username: 'login', target: 't', runtime: { node: '24' }, prepare_command: '{npm} ci' }));
+    const rtPlain = JSON.parse(cli(d, ['config', 'print', '-c', rt]).stdout);
+    assert.deepEqual(rtPlain.runtime, { node: '24' });
+    assert.equal(rtPlain.prepare_command, '/usr/local/bin/npm24 ci');
+    const rtOrigin = cli(d, ['config', 'print', '-c', rt, '--show-origin']).stdout;
+    assert.match(rtOrigin, /^# runtime: node 24$/m);
+    assert.match(rtOrigin, /^prepare_command +\/usr\/local\/bin\/npm24 ci +file$/m);
+    assert.deepEqual(JSON.parse(cli(d, ['config', 'print', '-c', rt, '--json']).stdout).runtime, { node: '24' });
+    fs.writeFileSync(rt, JSON.stringify({ host: 's1.mydevil.net', username: 'login', target: 't', runtime: { node: '14' } }));
+    assert.match(cli(d, ['config', 'validate', '-c', rt]).stderr, /MDD-130: node 14 is not available on MyDevil/);
+
     // A deployment pins the host key from the file (local mode) and removes the temporary file afterwards.
     const r = cli(d, ['-c', cfg, '--env', 'production']);
     assert.equal(r.status, 0, r.stderr);

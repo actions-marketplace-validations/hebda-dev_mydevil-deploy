@@ -30,7 +30,8 @@ wdrożenia są wszędzie takie same.
 | `src/remote/devil.js` | wyjście `devil` na serwerze | czytane po kolumnach; nieznany układ to błąd, nigdy zgadywanie |
 | `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |
 | `src/errors.js` | błędy pokazywane użytkownikowi | każdy błąd to `MddError` z kodem z katalogu, opisanym w [Kodach błędów](errors.md) |
-| `src/config.js` | plik konfiguracyjny i jego środowiska | tylko klucze z rejestru oraz `$schema` i `environments`; klucz prywatny i parametry tylko dla akcji są odrzucane; przy kilku środowiskach trzeba wybrać jedno |
+| `src/config.js` | plik konfiguracyjny i jego środowiska | tylko klucze z rejestru oraz `$schema`, `runtime` i `environments`; klucz prywatny i parametry tylko dla akcji są odrzucane; przy kilku środowiskach trzeba wybrać jedno |
+| `src/runtime.js` | `runtime` i placeholdery w poleceniach | wersje sprawdzane z `data/mydevil-facts.json` (publiczne fakty w paczce) przed połączeniem; placeholdery to stałe ścieżki bezwzględne, nieznany placeholder to błąd |
 | `src/schema.js` | JSON Schema pliku konfiguracyjnego | generowany z rejestru; `schema/v1.json` jest z nim porównywany |
 | `src/settings.js` | lista ustawień | każde ustawienie raz: parametr akcji, opcja CLI, krótkie opisy; `action.yml`, `--help` i dokumentacja są z nim porównywane |
 | `src/git.js` | `source_git`: zatwierdzony stan źródła | `git archive` do nowego katalogu tymczasowego `0700`, usuwanego na końcu i po anulowaniu; `git` i `tar` bez powłoki; niezatwierdzone zmiany w śledzonych plikach zatrzymują deploy |

@@ -121,6 +121,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowe środowisko.** Wybierz środowisko z pliku konfiguracyjnego przez --env (env w akcji); nazwy z małych liter, cyfr, - i _.
 
+### MDD-130
+
+**Nieprawidłowy runtime.** Ustaw runtime na najwyższym poziomie pliku konfiguracyjnego jako obiekt wersji dostępnych na MyDevil, w cudzysłowach, np. { "php": "8.4", "node": "24" }.
+
+### MDD-131
+
+**Nieprawidłowy placeholder.** Użyj {node}, {npm}, {npx}, {php}, {composer}, {python} albo {pip}, z odpowiednim runtime w pliku konfiguracyjnym; inne nawiasy klamrowe zapisz ze spacją w środku, np. { print }.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201

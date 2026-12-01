@@ -121,6 +121,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid environment.** Choose an environment of the config file with --env (env in the action); names use lowercase letters, digits, - and _.
 
+### MDD-130
+
+**Invalid runtime.** Set runtime at the top level of the config file as an object of quoted versions available on MyDevil, e.g. { "php": "8.4", "node": "24" }.
+
+### MDD-131
+
+**Invalid placeholder.** Use {node}, {npm}, {npx}, {php}, {composer}, {python} or {pip}, with the matching runtime in the config file; write other braces with a space inside, e.g. { print }.
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201

@@ -11,6 +11,8 @@ One file, `mydevil-deploy.json`, holds the settings of a project. The CLI reads 
   "known_hosts": "s1.mydevil.net ssh-ed25519 AAAA…",
   "source": "dist",
   "exclude": [".github/", "node_modules/"],
+  "runtime": { "node": "24" },
+  "prepare_command": "{npm} ci && {npm} run build",
   "environments": {
     "production": { "domain": "example.com" },
     "staging": { "domain": "staging.example.com", "keep_releases": "1" }
@@ -28,10 +30,35 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   committed. Action-only inputs (`command`, `rollback_to`) are rejected too: the CLI has commands for them.
 - **`known_hosts` may be in it.** A host key is public, and keeping it in the repository pins the server for
   every deployment. `--known-hosts` and `MYDEVIL_KNOWN_HOSTS` override it.
+- **`runtime`** pins the Node.js, PHP and Python versions used by the [placeholders](#runtime-versions-and-placeholders).
 - **`$schema`** points editors at the [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): with it, an
   editor suggests the keys and explains each one. The schema also ships in the npm package (`schema/v1.json`).
 - **An unknown key is an error**, with the closest name as a hint (`helth_url` → did you mean `health_url`?), so
   a typo cannot silently turn a setting off.
+
+## Runtime versions and placeholders
+
+The plain `node`, `npm`, `php` and `python` on a MyDevil server are fixed defaults (for example Node.js 22 and
+PHP 8.3), not the versions your project needs. `runtime` picks the versions, and placeholders in
+`prepare_command`, `migrate_command` and `after_activate_command` become their absolute paths:
+
+| Placeholder | Needs | Becomes (with `"node": "24"`, `"php": "8.4"`, `"python": "3.13"`) |
+|---|---|---|
+| `{node}`, `{npm}`, `{npx}` | `runtime.node` | `/usr/local/bin/node24`, `/usr/local/bin/npm24`, `/usr/local/bin/npx24` |
+| `{php}` | `runtime.php` | `/usr/local/bin/php84` |
+| `{composer}` | `runtime.php` | `/usr/local/bin/php84 /usr/local/bin/composer` (Composer run by the chosen PHP) |
+| `{python}` | `runtime.python` | `/usr/local/bin/python3.13` |
+| `{pip}` | `runtime.python` | `/usr/local/bin/python3.13 -m pip` |
+
+- Versions are strings in quotes (`"8.4"`, not `8.4`). Available: Node.js 16–26, PHP 5.6, 7.0–7.4 and 8.0–8.5,
+  Python 2.7 and 3.8–3.15. The list ships with the package (`data/mydevil-facts.json`), so a version MyDevil does
+  not have is an error before connecting.
+- `runtime` belongs to the top level of the file and applies to every environment.
+- Placeholders work in commands from any layer: the file, an environment, a CLI option or a workflow input. A
+  placeholder whose runtime is not set, or an unknown one such as `{nmp}`, is an [error](errors.md#mdd-131).
+- Shell syntax is left alone: `${HOME}`, `{}` and `a.{js,css}` are not placeholders. A lowercase word in braces
+  is, so write an awk program as `'{ print $1 }'`, with spaces.
+- `config print` shows the commands with the paths already in place.
 
 ## Environments
 
@@ -81,7 +108,7 @@ which must then exist), and `env` chooses the environment. Only the key has to s
 ```
 
 An input set in the workflow wins over the file. An input left out, or set to an empty string, never hides the
-file's value. The log names the file, the first 12 characters of its SHA-256 and the environment, so you can tell
+file's value. The log names the file, the first 12 characters of its SHA-256, the environment and the runtime, so you can tell
 afterwards which version of the settings a deployment used.
 
 ## Treat it as code

@@ -103,7 +103,8 @@ async function main() {
   if (file) {
     // Audit trail (plan §8.8): which file, which version of it, which environment.
     const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
-    info(`Config: ${path.relative(workspace, file)} (sha256 ${hash})${resolved.env ? `, environment ${resolved.env}` : ''}`);
+    const runtime = Object.entries(resolved.runtime).map(([k, v]) => `${k} ${v}`).join(', ');
+    info(`Config: ${path.relative(workspace, file)} (sha256 ${hash})${resolved.env ? `, environment ${resolved.env}` : ''}${runtime ? `, runtime ${runtime}` : ''}`);
   }
   const settings = accessor(resolved.values, {
     missing: (name) => `Missing required input: ${name} (set it in the workflow or in the config file)`,

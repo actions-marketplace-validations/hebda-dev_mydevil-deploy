@@ -247,9 +247,14 @@ function writeKnownHosts(text) {
 function printConfig(resolved, showOrigin) {
   const all = describeSettings(resolved);
   const shown = (v) => (Array.isArray(v) ? v.join(', ') : String(v));
-  if (JSON_MODE) return emitJson({ type: 'config', env: resolved.env, settings: showOrigin ? all : resolved.values });
-  if (!showOrigin) return void process.stdout.write(`${JSON.stringify(resolved.values, null, 2)}\n`);
+  const hasRuntime = Object.keys(resolved.runtime).length > 0;
+  if (JSON_MODE) return emitJson({ type: 'config', env: resolved.env, runtime: resolved.runtime, settings: showOrigin ? all : resolved.values });
+  if (!showOrigin) {
+    const out = hasRuntime ? { runtime: resolved.runtime, ...resolved.values } : resolved.values;
+    return void process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+  }
   if (resolved.env) process.stdout.write(`# environment: ${resolved.env}\n`);
+  if (hasRuntime) process.stdout.write(`# runtime: ${Object.entries(resolved.runtime).map(([k, v]) => `${k} ${v}`).join(', ')}\n`);
   const width = Math.max(...Object.keys(all).map((k) => k.length));
   for (const [name, { value, origin }] of Object.entries(all)) {
     const text = name === 'known_hosts' && value ? `${String(value).split('\n').length} line(s)` : shown(value);

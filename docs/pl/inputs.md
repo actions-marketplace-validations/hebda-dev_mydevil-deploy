@@ -21,15 +21,15 @@
 | `shared`              | nie      |                      | tylko `strategy: atomic`: ścieżki, do których każde wydanie ma symlink w `<target>.shared` (np. `storage/`, `.env`), po jednej w linii — patrz [Ścieżki wspólne](atomic.md#ścieżki-wspólne) |
 | `preserve`            | nie      |                      | tryb atomowy: ścieżki, których wersja z serwera zastępuje wersję z uploadu (np. `.env`), po jednej w linii; wykluczone ścieżki są przenoszone automatycznie |
 | `dry_run`             | nie      | `false`              | tylko podgląd zmian |
-| `prepare_command`     | nie      |                      | komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w nowym wydaniu w `<target>.releases`, przed podmianą) |
-| `migrate_command`     | nie      |                      | komenda migracji uruchamiana na serwerze — patrz [Migracje bazy danych](migrations.md) |
+| `prepare_command`     | nie      |                      | komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w nowym wydaniu w `<target>.releases`, przed podmianą); może zawierać [placeholdery](config.md#wersje-runtimeów-i-placeholdery), np. `{npm}` |
+| `migrate_command`     | nie      |                      | komenda migracji uruchamiana na serwerze — patrz [Migracje bazy danych](migrations.md); może zawierać [placeholdery](config.md#wersje-runtimeów-i-placeholdery), np. `{npm}` |
 | `db_backup`           | nie      | `none`               | `mysql` lub `postgresql`: zrzut bazy tuż przed `migrate_command` |
 | `db_host`             | przy kopii |                      | np. `mysql1.mydevil.net`, `pgsql1.mydevil.net` |
 | `db_name`             | przy kopii |                      | nazwa bazy |
 | `db_user`             | nie      | `db_name`            | użytkownik bazy |
 | `db_backup_dir`       | nie      | `mydevil-deploy-backups` | względem katalogu domowego, nigdy w `public_*` |
 | `db_backup_keep`      | nie      | `10`                 | liczba najnowszych kopii każdej bazy do zachowania |
-| `after_activate_command` | nie      |                      | komenda wykonywana na serwerze, gdy nowe pliki już działają (tryb atomowy: w działającym katalogu, po podmianie) |
+| `after_activate_command` | nie      |                      | komenda wykonywana na serwerze, gdy nowe pliki już działają (tryb atomowy: w działającym katalogu, po podmianie); może zawierać [placeholdery](config.md#wersje-runtimeów-i-placeholdery), np. `{npm}` |
 | `restart`             | nie      | `auto`               | `auto`: `devil www restart <domena>` dla stron Node.js, Python i Ruby, dla innych pominięty; `true` albo `false` |
 | `health_url`          | nie      |                      | URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd); z `domain` domyślnie `https://<domain>/`, `off` wyłącza |
 | `health_expect`       | nie      | `200-399`            | kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać |
