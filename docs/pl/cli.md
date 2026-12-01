@@ -195,9 +195,10 @@ Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzo
 npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --dry-run
 ```
 
-Nieznany klucz to błąd, więc literówka nie wyłączy po cichu żadnego ustawienia. `ssh_private_key` i
-`known_hosts` są w pliku odrzucane, bo pliki konfiguracyjne zwykle trafiają do repozytorium. Klucz przekaż
-w jeden ze sposobów opisanych niżej.
+Nieznany klucz to błąd, więc literówka nie wyłączy po cichu żadnego ustawienia. `ssh_private_key` jest w pliku
+odrzucany, bo pliki konfiguracyjne zwykle trafiają do repozytorium; klucz przekaż w jeden ze sposobów opisanych
+niżej. Plik może też przypiąć klucz hosta (`known_hosts`) i mieć kilka środowisk (`--env`): zob.
+[Plik konfiguracyjny](config.md).
 
 ## Uwierzytelnianie
 

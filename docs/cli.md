@@ -194,9 +194,9 @@ Settings you repeat on every deploy can live in a JSON file, created by `init` o
 npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --dry-run
 ```
 
-An unknown key is an error, so a typo cannot silently turn a setting off. `ssh_private_key` and
-`known_hosts` are rejected in the file, because config files tend to be committed. Pass the key the ways
-described below.
+An unknown key is an error, so a typo cannot silently turn a setting off. `ssh_private_key` is rejected in
+the file, because config files tend to be committed; pass the key the ways described below. The file can also
+pin the host key (`known_hosts`) and hold several environments (`--env`): see [Config file](config.md).
 
 ## Authentication
 

@@ -41,10 +41,11 @@ test('registry: names are unique snake_case, every setting has summaries in both
     assert.match(s.name, /^[a-z]+(?:_[a-z]+)*$/);
     assert.ok(s.summary.en && s.summary.pl, `${s.name}: summary missing`);
     // Secrets are never CLI options; action-only inputs have CLI commands instead (rollback, releases).
-    assert.equal(s.cli === null, Boolean(s.secret || s.actionOnly), `${s.name}: secrets and action-only inputs are never CLI options, all others are`);
+    assert.equal(s.cli === null, Boolean(s.secret || s.actionOnly || s.cliCustom), `${s.name}: secrets, action-only inputs and settings with their own CLI option are never --<name> options, all others are`);
     assert.ok(!(s.secret && s.actionOnly), `${s.name}: secret or action-only, not both`);
   }
-  assert.deepEqual([...SECRET_KEYS].sort(), ['known_hosts', 'ssh_private_key']);
+  assert.deepEqual([...SECRET_KEYS].sort(), ['ssh_private_key']);
+  assert.ok(CONFIG_KEYS.has('known_hosts'), 'known_hosts is public: a config file may pin it (M3-D2)');
   assert.deepEqual(SETTINGS.filter((s) => s.actionOnly).map((s) => s.name), ['command', 'rollback_to']);
   for (const n of ['command', 'rollback_to']) assert.ok(!CONFIG_KEYS.has(n), `${n} must not be accepted from a config file`);
   assert.equal(CONFIG_KEYS.size + SECRET_KEYS.size + 2, SETTINGS.length, 'every setting is a config key, a secret or action-only');

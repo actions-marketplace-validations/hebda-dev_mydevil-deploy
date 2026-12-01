@@ -353,3 +353,54 @@ test('CLI --source-git: the last commit; --allow-dirty leaves uncommitted change
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('CLI config file v1: environments, config print --show-origin, config validate, known_hosts pinned from the file', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const cfg = path.join(d.project, 'mydevil-deploy.json');
+    const kh = 's1.mydevil.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTestsOnly000000000000000000';
+    fs.writeFileSync(cfg, JSON.stringify({
+      $schema: 'https://mydevil-deploy.hebda.dev/schema/v1.json',
+      host: 's1.mydevil.net', username: 'login', source: 'dist', strategy: 'sync', known_hosts: kh,
+      environments: {
+        production: { target: 'domains/example.com/public_html' },
+        staging: { target: 'domains/other.com/public_html', dry_run: true },
+      },
+    }));
+
+    // Several environments: --env is required.
+    const none = cli(d, ['-c', cfg]);
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /MDD-129: .* has several environments \(production, staging\): choose one with --env/);
+
+    const print = cli(d, ['config', 'print', '-c', cfg, '--env', 'staging', '--show-origin', '--username', 'other']);
+    assert.equal(print.status, 0, print.stderr);
+    assert.match(print.stdout, /^# environment: staging$/m);
+    assert.match(print.stdout, /^target +domains\/other\.com\/public_html +env:staging$/m);
+    assert.match(print.stdout, /^username +other +flag$/m);
+    assert.match(print.stdout, /^host +s1\.mydevil\.net +file$/m);
+    assert.match(print.stdout, /^port +22 +default$/m);
+    assert.match(print.stdout, /^known_hosts +1 line\(s\) +file$/m, 'host keys are not printed in full');
+    const plain = JSON.parse(cli(d, ['config', 'print', '-c', cfg, '--env', 'production']).stdout);
+    assert.equal(plain.target, 'domains/example.com/public_html');
+    const json = JSON.parse(cli(d, ['config', 'print', '-c', cfg, '--env', 'production', '--show-origin', '--json']).stdout);
+    assert.deepEqual(json.settings.target, { value: 'domains/example.com/public_html', origin: 'env:production' });
+
+    const valid = cli(d, ['config', 'validate', '-c', cfg, '--env', 'production']);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.match(valid.stdout, /Settings from .*mydevil-deploy\.json \(environment production\) are valid\./);
+    const invalid = cli(d, ['config', 'validate', '-c', cfg, '--env', 'production', '--port', 'x']);
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /MDD-104/);
+    assert.match(cli(d, ['config', 'show']).stderr, /MDD-118: config needs print or validate/);
+
+    // A deployment pins the host key from the file (local mode) and removes the temporary file afterwards.
+    const r = cli(d, ['-c', cfg, '--env', 'production']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(fs.readFileSync(d.log, 'utf8'), /UserKnownHostsFile=\S*mydevil-deploy-[^/\s]+\/known_hosts -o GlobalKnownHostsFile=\/dev\/null/);
+    assert.deepEqual(fs.readdirSync(d.temp).filter((f) => f.startsWith('mydevil-deploy-')), []);
+    assert.ok(fs.existsSync(path.join(d.remote, 'domains', 'example.com', 'public_html', 'index.html')));
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

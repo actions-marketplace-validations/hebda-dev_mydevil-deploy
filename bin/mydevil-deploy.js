@@ -13,7 +13,8 @@ import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, 
 import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
-import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
+import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
+import { describeSettings } from '../src/config.js';
 import { runInit } from '../src/init.js';
 import { MddError } from '../src/errors.js';
 import { exportGitSource } from '../src/git.js';
@@ -100,9 +101,14 @@ async function main() {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
   // mydevil-deploy unlock --force <settings>: removes a lock left by a deployment that was killed.
   // mydevil-deploy releases / rollback [--to <id>] [--yes] <settings>: kept releases (strategy atomic).
-  const sub = ['unlock', 'releases', 'rollback'].includes(process.argv[2]) ? process.argv[2] : '';
+  // mydevil-deploy config print [--show-origin] | config validate <settings>: no connection.
+  const sub = ['unlock', 'releases', 'rollback', 'config'].includes(process.argv[2]) ? process.argv[2] : '';
   const isUnlock = sub === 'unlock';
-  const args = parseCommandLine(process.argv.slice(sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback' });
+  const configCommand = sub === 'config' ? process.argv[3] : '';
+  if (sub === 'config' && configCommand !== 'print' && configCommand !== 'validate') {
+    throw new MddError('MDD-118', `config needs print or validate, not "${configCommand ?? ''}"\nRun "mydevil-deploy --help" for usage.`);
+  }
+  const args = parseCommandLine(process.argv.slice(sub === 'config' ? 4 : sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback' });
   if (isUnlock && !args.help && !args.force) {
     throw new MddError('MDD-118', 'unlock removes the lock of another deployment, even a running one; run it with --force');
   }
@@ -112,14 +118,23 @@ async function main() {
     throw new MddError('MDD-121', 'Windows is not supported — run mydevil-deploy from WSL, Linux or macOS');
   }
 
-  const settings = mergeSettings(args);
+  const resolved = resolveArgs(args);
+  const settings = resolved.values;
+  if (configCommand === 'print') return void printConfig(resolved, Boolean(args['show-origin']));
   // ~/.ssh/config (and with it a Host alias) only applies in local mode, not with MYDEVIL_SSH_KEY.
   const cfg = readConfig(accessor(settings), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY });
+  if (configCommand === 'validate') {
+    const where = typeof args.config === 'string' ? args.config : 'the command line';
+    if (JSON_MODE) return void emitJson({ type: 'config_valid', file: where, env: resolved.env });
+    return void say(`Settings from ${where}${resolved.env ? ` (environment ${resolved.env})` : ''} are valid.`);
+  }
   const cwd = process.cwd();
   let sourceDir = resolveSource(accessor(settings).str('source') || '.', cwd, 'the current directory');
   let baseDir = cwd;
   if (args['allow-dirty'] && !cfg.sourceGit) throw new MddError('MDD-118', '--allow-dirty needs --source-git');
 
+  // known_hosts from the config file pins the host key; --known-hosts and MYDEVIL_KNOWN_HOSTS override it.
+  const fileKnownHosts = accessor(settings).str('known_hosts');
   let sshOpts;
   let interactive = false;
   const envKey = process.env.MYDEVIL_SSH_KEY;
@@ -130,8 +145,8 @@ async function main() {
     const privateKey = normalizePrivateKey(envKey);
     const knownHostsText = args['known-hosts']
       ? fs.readFileSync(localFile(args['known-hosts'], 'known_hosts file'), 'utf8')
-      : process.env.MYDEVIL_KNOWN_HOSTS;
-    if (!knownHostsText) throw new MddError('MDD-119', 'MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS or --known-hosts');
+      : process.env.MYDEVIL_KNOWN_HOSTS || fileKnownHosts;
+    if (!knownHostsText) throw new MddError('MDD-119', 'MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS, --known-hosts or known_hosts in the config file');
     const knownHosts = normalizeKnownHosts(knownHostsText);
     tmpDir = writeKeyFiles(os.tmpdir(), { privateKey, knownHosts });
     sshOpts = sshOptions({
@@ -143,7 +158,9 @@ async function main() {
     sshOpts = localSshOptions({
       port: cfg.port,
       identityFile: args.identity ? localFile(args.identity, 'Identity file') : '',
-      knownHostsFile: args['known-hosts'] ? localFile(args['known-hosts'], 'known_hosts file') : '',
+      knownHostsFile: args['known-hosts']
+        ? localFile(args['known-hosts'], 'known_hosts file')
+        : fileKnownHosts ? writeKnownHosts(normalizeKnownHosts(fileKnownHosts)) : '',
     });
     // Let ssh ask for a key passphrase / confirm an agent key when a person is at the terminal.
     interactive = Boolean(process.stdin.isTTY);
@@ -212,6 +229,32 @@ async function main() {
     rollback,
   });
   if (result.dbBackupFile) say(`Database backup file: ~/${result.dbBackupFile}`);
+}
+
+/** Writes known_hosts from the config file into a private temporary file for ssh (removed by cleanup). */
+function writeKnownHosts(text) {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-'));
+  fs.chmodSync(tmpDir, 0o700);
+  const file = path.join(tmpDir, 'known_hosts');
+  fs.writeFileSync(file, text.endsWith('\n') ? text : `${text}\n`, { mode: 0o600, flag: 'wx' });
+  return file;
+}
+
+/**
+ * mydevil-deploy config print: the settings a deployment would use, as JSON (only values that are set), or with
+ * --show-origin one line per setting with its source.
+ */
+function printConfig(resolved, showOrigin) {
+  const all = describeSettings(resolved);
+  const shown = (v) => (Array.isArray(v) ? v.join(', ') : String(v));
+  if (JSON_MODE) return emitJson({ type: 'config', env: resolved.env, settings: showOrigin ? all : resolved.values });
+  if (!showOrigin) return void process.stdout.write(`${JSON.stringify(resolved.values, null, 2)}\n`);
+  if (resolved.env) process.stdout.write(`# environment: ${resolved.env}\n`);
+  const width = Math.max(...Object.keys(all).map((k) => k.length));
+  for (const [name, { value, origin }] of Object.entries(all)) {
+    const text = name === 'known_hosts' && value ? `${String(value).split('\n').length} line(s)` : shown(value);
+    process.stdout.write(`${name.padEnd(width)}  ${(text || '-').padEnd(30)}  ${origin}\n`);
+  }
 }
 
 /** Asks a yes/no question in the terminal (on stderr, so that stdout stays JSON with --json). */

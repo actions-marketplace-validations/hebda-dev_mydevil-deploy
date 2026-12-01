@@ -117,6 +117,7 @@ Pełna dokumentacja jest w [`docs/pl/`](docs/pl/index.md) i online pod adresem *
 | [Migracje bazy danych](docs/pl/migrations.md) | migracje z automatyczną kopią MySQL/PostgreSQL |
 | [Parametry](docs/pl/inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](docs/pl/cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |
+| [Plik konfiguracyjny](docs/pl/config.md) | jeden plik JSON ze środowiskami, schematem dla edytorów i źródłem każdej wartości |
 | [Model bezpieczeństwa](docs/pl/security.md) | co gwarantuje akcja i jak utwardzić klucz do deployu |
 | [Strona dokumentacji](docs/pl/docs-site.md) | jak ta strona jest budowana i wdrażana samą akcją |
 | [Rozwój](docs/pl/development.md) | testy, testy integracyjne i sprawdzanie wycieków w logach |

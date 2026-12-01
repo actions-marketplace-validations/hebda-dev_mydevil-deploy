@@ -12,6 +12,8 @@ import { MddError } from './errors.js';
  * @property {boolean} [secret] never accepted from a config file or the command line
  * @property {boolean} [actionOnly] an action input only: the CLI has a command for it instead, so it is not
  *   accepted from a config file either
+ * @property {boolean} [cliCustom] the CLI takes it through an option of its own (known_hosts: --known-hosts <file>),
+ *   not --<name>; a config file may still contain it
  * @property {{ required: boolean, default: string, description: string }} action the input in action.yml
  * @property {{ short?: string, arg?: string, help: string[] | null } | null} cli the option --<kebab-name>;
  *   help: lines for --help ({defaultExcludes} is filled in), null when listed in a combined line; null when
@@ -83,14 +85,15 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    // Public data (decision M3-D2): it may be in a config file, which then pins the host key in the repository.
     name: 'known_hosts',
     type: 'string',
-    secret: true,
+    cliCustom: true,
     action: {
       required: true,
       default: '',
       description:
-        'known_hosts entry/entries for the server (pass via secrets or vars). Host key verification is always strict.',
+        'known_hosts entry/entries for the server (pass via vars or secrets, or put it in the config file: it is public). Host key verification is always strict.',
     },
     cli: null,
     summary: {
@@ -551,9 +554,36 @@ const RENAMED = Object.freeze({
   restart_domain: 'domain',
 });
 
+/**
+ * The closest setting name to a mistyped one (edit distance at most 2, or a prefix), for "did you mean".
+ *
+ * @param {string} name
+ * @param {Iterable<string>} names
+ * @returns {string}
+ */
+function suggest(name, names) {
+  /** @param {string} a @param {string} b */
+  const distance = (a, b) => {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = row;
+    }
+    return prev[b.length];
+  };
+  let best = '';
+  let bestScore = Infinity;
+  for (const n of names) {
+    const score = n.startsWith(name) || name.startsWith(n) ? 1 : distance(name, n);
+    if (score < bestScore) [best, bestScore] = [n, score];
+  }
+  return bestScore <= 2 ? best : '';
+}
+
 /** Settings a --config file may contain. */
 const CONFIG_KEYS = new Set(SETTINGS.filter((s) => !s.secret && !s.actionOnly).map((s) => s.name));
 /** Settings that must never come from a config file (it tends to end up in the repository). */
 const SECRET_KEYS = new Set(SETTINGS.filter((s) => s.secret).map((s) => s.name));
 
-export { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS, RENAMED };
+export { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS, RENAMED, suggest };

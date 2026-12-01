@@ -208,6 +208,9 @@ async function build({ docsDir, outDir, ref, apiUrl, token, log = () => {} }) {
   }
 
   fs.copyFileSync(path.join(import.meta.dirname, 'docs-assets', 'style.css'), path.join(outDir, 'style.css'));
+  // The config file schema, at the address its $id and the docs give (https://<site>/schema/v1.json).
+  fs.mkdirSync(path.join(outDir, 'schema'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'schema', 'v1.json'), path.join(outDir, 'schema', 'v1.json'));
   const en = langs[0];
   const t = STRINGS[en.code] || STRINGS.en;
   // 404 page: absolute links, it can be served from any path.

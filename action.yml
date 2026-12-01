@@ -20,7 +20,7 @@ inputs:
     description: 'SSH private key (pass it via secrets!). Preferably a dedicated, passphrase-less ed25519 key used only for deployment.'
     required: true
   known_hosts:
-    description: 'known_hosts entry/entries for the server (pass via secrets or vars). Host key verification is always strict.'
+    description: 'known_hosts entry/entries for the server (pass via vars or secrets, or put it in the config file: it is public). Host key verification is always strict.'
     required: true
   source:
     description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.'
