@@ -43,7 +43,7 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 ### MDD-110
 
-**Invalid warmup_url.** Use an http(s) URL without a user name or password.
+**Invalid health check settings.** health_url: an http(s) URL without a user name or password; health_expect: a status code or range, or one line of text.
 
 ### MDD-111
 
@@ -91,6 +91,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 ## Keys, SSH and local programs (2xx)
 
+### MDD-122
+
+**A setting was renamed.** Use the new name given in the message (see the docs of the inputs or the CLI).
+
+### MDD-123
+
+**Invalid strategy.** Use strategy atomic or sync; delete works only with sync.
+
 ### MDD-201
 
 **Not a private key.** Pass the whole private key, including the BEGIN and END lines.
@@ -125,7 +133,7 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 ### MDD-403
 
-**The warm-up request failed.** Make warmup_url point at a page that returns 200, and check the app's logs on the server.
+**The health check failed.** Make health_url point at a page that answers as health_expect says, and check the app's logs on the server.
 
 ## Databases (5xx)
 

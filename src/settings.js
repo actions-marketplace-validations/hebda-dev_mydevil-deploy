@@ -127,18 +127,33 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'strategy',
+    type: 'string',
+    action: {
+      required: false,
+      default: 'sync',
+      description:
+        'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target.',
+    },
+    cli: { arg: '<atomic|sync>', help: ['atomic: upload to <target>.next and swap it in (previous kept in', '<target>.prev); sync: upload into the target (default sync)'] },
+    summary: {
+      en: '`atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target',
+      pl: '`atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego',
+    },
+  },
+  {
     name: 'delete',
     type: 'boolean',
     action: {
       required: false,
       default: 'false',
       description:
-        'Delete files on the server that do not exist in the source (rsync --delete).',
+        'strategy sync only: delete files on the server that do not exist in the source (rsync --delete).',
     },
-    cli: { help: ['Delete files on the server that do not exist in the source'] },
+    cli: { help: ['Sync only: delete files on the server that do not exist in the source'] },
     summary: {
-      en: 'delete files missing from the source (`--delete-after`)',
-      pl: 'usuń pliki nieobecne w źródle (`--delete-after`)',
+      en: '`strategy: sync` only: delete files missing from the source (`--delete-after`)',
+      pl: 'tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`)',
     },
   },
   {
@@ -157,21 +172,6 @@ const SETTINGS = Object.freeze([
     },
   },
   {
-    name: 'atomic',
-    type: 'boolean',
-    action: {
-      required: false,
-      default: 'false',
-      description:
-        'Upload to "<target>.next" (unchanged files are copied on the server), run post_deploy_command there, then swap it with the live directory. The previous release is kept in "<target>.prev". Paths matching exclude are copied over from the live release (they belong to the server, as in the default mode); other files that exist only on the server are dropped. Exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ]. The target must not be nested inside a web root (public_*).',
-    },
-    cli: { help: ['Upload to <target>.next and swap it in (previous kept in <target>.prev)'] },
-    summary: {
-      en: 'upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md)',
-      pl: 'wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md)',
-    },
-  },
-  {
     name: 'preserve',
     type: 'list',
     action: {
@@ -180,25 +180,10 @@ const SETTINGS = Object.freeze([
       description:
         'Atomic mode only: paths relative to target whose server copy replaces the uploaded one (e.g. .env), one per line. Excluded paths are carried over automatically.',
     },
-    cli: { arg: '<path>', help: ['Atomic mode: server copy of this path wins (e.g. .env); repeatable'] },
+    cli: { arg: '<path>', help: ['strategy atomic: server copy of this path wins (e.g. .env); repeatable'] },
     summary: {
       en: 'atomic mode: paths whose server copy replaces the uploaded one (e.g. `.env`), one per line; excluded paths are carried over automatically',
       pl: 'tryb atomowy: ścieżki, których wersja z serwera zastępuje wersję z uploadu (np. `.env`), po jednej w linii; wykluczone ścieżki są przenoszone automatycznie',
-    },
-  },
-  {
-    name: 'warmup_url',
-    type: 'string',
-    action: {
-      required: false,
-      default: '',
-      description:
-        'Optional URL requested from the runner after deployment (and restart) to trigger the cold start; redirects are followed and the final response must be 2xx/3xx. 5xx is retried (the app may still be starting); 4xx fails at once.',
-    },
-    cli: { arg: '<url>', help: ['Request this URL afterwards (cold start + smoke test)'] },
-    summary: {
-      en: 'URL requested after deployment to trigger the cold start; must answer 2xx/3xx (5xx retried, 4xx fails at once)',
-      pl: 'URL odpytywany po deployu, żeby wywołać zimny start; musi zwrócić 2xx/3xx (5xx ponawiane, 4xx od razu błąd)',
     },
   },
   {
@@ -217,13 +202,13 @@ const SETTINGS = Object.freeze([
     },
   },
   {
-    name: 'post_deploy_command',
+    name: 'prepare_command',
     type: 'string',
     action: {
       required: false,
       default: '',
       description:
-        'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). In atomic mode it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!',
+        'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). With strategy atomic it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!',
     },
     cli: { arg: '<cmd>', help: ['e.g. "/usr/local/bin/npm24 ci --omit=dev"'] },
     summary: {
@@ -238,7 +223,7 @@ const SETTINGS = Object.freeze([
       required: false,
       default: '',
       description:
-        'Optional command that applies database migrations on the server (e.g. "/usr/local/bin/npx24 prisma migrate deploy", "php artisan migrate --force"). Runs after post_deploy_command; in atomic mode inside the new release, before the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!',
+        'Optional command that applies database migrations on the server (e.g. "/usr/local/bin/npx24 prisma migrate deploy", "php artisan migrate --force"). Runs after prepare_command; with strategy atomic inside the new release, before the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!',
     },
     cli: { arg: '<cmd>', help: ['e.g. "/usr/local/bin/npx24 prisma migrate deploy"'] },
     summary: {
@@ -337,6 +322,21 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'after_activate_command',
+    type: 'string',
+    action: {
+      required: false,
+      default: '',
+      description:
+        'Optional command run on the server after the new files are live (e.g. "php artisan queue:restart"). With strategy atomic it runs inside the live directory, after the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!',
+    },
+    cli: { arg: '<cmd>', help: ['e.g. "php artisan queue:restart" (after the files are live)'] },
+    summary: {
+      en: 'command run on the server after the new files are live (atomic: in the live directory, after the swap)',
+      pl: 'komenda wykonywana na serwerze, gdy nowe pliki już działają (tryb atomowy: w działającym katalogu, po podmianie)',
+    },
+  },
+  {
     name: 'restart_domain',
     type: 'string',
     action: {
@@ -349,6 +349,36 @@ const SETTINGS = Object.freeze([
     summary: {
       en: '`devil www restart <domain>`',
       pl: '`devil www restart <domena>`',
+    },
+  },
+  {
+    name: 'health_url',
+    type: 'string',
+    action: {
+      required: false,
+      default: '',
+      description:
+        'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once.',
+    },
+    cli: { arg: '<url>', help: ['Request this URL afterwards (cold start + health check)'] },
+    summary: {
+      en: 'URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once)',
+      pl: 'URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd)',
+    },
+  },
+  {
+    name: 'health_expect',
+    type: 'string',
+    action: {
+      required: false,
+      default: '200-399',
+      description:
+        'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status).',
+    },
+    cli: { arg: '<code|text>', help: ['Status code or range (default 200-399), or text the page must contain'] },
+    summary: {
+      en: 'status code or range (e.g. `200`, `200-399`), or a text the page must contain',
+      pl: 'kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać',
     },
   },
 ]);
@@ -366,9 +396,21 @@ function setting(name) {
   return s;
 }
 
+/**
+ * Settings renamed before 1.0 (milestone M1): the old name is rejected with a hint to the new one, in the action,
+ * on the command line and in a --config file. There are no aliases.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+const RENAMED = Object.freeze({
+  post_deploy_command: 'prepare_command',
+  atomic: 'strategy: atomic',
+  warmup_url: 'health_url',
+});
+
 /** Settings a --config file may contain. */
 const CONFIG_KEYS = new Set(SETTINGS.filter((s) => !s.secret).map((s) => s.name));
 /** Settings that must never come from a config file (it tends to end up in the repository). */
 const SECRET_KEYS = new Set(SETTINGS.filter((s) => s.secret).map((s) => s.name));
 
-export { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS };
+export { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS, RENAMED };

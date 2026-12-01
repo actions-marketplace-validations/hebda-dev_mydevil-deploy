@@ -8,8 +8,8 @@
 > przez nie, autor akcji otrzyma prowizję, a Ty otrzymasz 20% zniżki na swoje nowe konto.
 
 Akcja GitHub (Node.js) do bezpiecznego deployu kodu z repozytorium na hosting
-[MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) przez **rsync + SSH**, z opcjonalną komendą
-po deployu i restartem aplikacji (`devil www restart`).
+[MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) przez **rsync + SSH**, z opcjonalnymi komendami
+przed i po włączeniu nowych plików oraz restartem aplikacji (`devil www restart`).
 
 **Zero zależności npm.** Akcja używa wyłącznie wbudowanych modułów Node.js oraz
 systemowych `ssh` i `rsync` dostępnych na runnerach `ubuntu-*`. Nie ma kroku budowania
@@ -26,8 +26,8 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
 - **[Migracje bazy z automatyczną kopią](docs/pl/migrations.md):** działa z każdym narzędziem do migracji
   (Prisma, Knex, Laravel, Django, Alembic, …). MySQL i PostgreSQL są zrzucane tuż przed migracjami,
   a hasła do baz nigdy nie opuszczają serwera.
-- **Stworzona dla MyDevil:** `devil www restart` dla aplikacji Node.js, Python i Ruby oraz żądanie rozgrzewające,
-  żeby pierwszy odwiedzający nie trafił na zimny start.
+- **Stworzona dla MyDevil:** `devil www restart` dla aplikacji Node.js, Python i Ruby oraz health check, który
+  przy okazji oszczędza pierwszemu odwiedzającemu zimny start.
 - **[Deploy z release'ów](docs/pl/releases.md):** przykładowy workflow wdraża po
   opublikowaniu release'u na GitHubie; ponowny deploy starszego tagu to Twój rollback.
 - **[Narzędzie wiersza poleceń](docs/pl/cli.md):** ten sam deployment przez `npx`, z własnego komputera albo innego
@@ -88,7 +88,7 @@ jobs:
             .github/
             node_modules/
             .env
-          post_deploy_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
           restart_domain: example.com
 ```
 

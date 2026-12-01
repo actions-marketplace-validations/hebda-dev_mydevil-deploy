@@ -44,13 +44,13 @@ Co musisz zrobić Ty:
 4. Ustaw `permissions: contents: read` i `persist-credentials: false` w checkout.
 5. **Nie uruchamiaj deployu na `pull_request_target`** ani dla PR-ów z forków — kod z forka
    miałby dostęp do klucza.
-6. **Nie wstawiaj niezaufanych danych do `post_deploy_command`** (np. `${{ github.event.head_commit.message }}`,
+6. **Nie wstawiaj niezaufanych danych do `prepare_command`** (np. `${{ github.event.head_commit.message }}`,
    tytułów PR, nazw gałęzi) — to klasyczny *script injection*. Jest to komenda powłoki
    wykonywana na serwerze z założenia; traktuj ją jak kod.
 7. Pamiętaj, że to, co trafia do `source`, ląduje na serwerze — wyklucz `.env`, klucze itp.
 8. **Przekazuj klucz wyłącznie jako sekret** (`${{ secrets.… }}`), nigdy przez output kroku ani zwykłą zmienną:
    runner wypisuje parametry `with:` każdego kroku, a automatycznie maskowane są tylko sekrety.
-9. **Nie wstawiaj sekretów aplikacji do `post_deploy_command` ani `migrate_command`.** W logu GitHuba są
+9. **Nie wstawiaj sekretów aplikacji do `prepare_command` ani `migrate_command`.** W logu GitHuba są
    maskowane, ale na współdzielonym serwerze linia poleceń może być widoczna na liście procesów. Trzymaj je
    w pliku `.env` na serwerze (w trybie atomowym dodaj go do `preserve`).
    Wszystko, co leży w `public_html`, można pobrać przez HTTP. MyDevil blokuje pliki zaczynające się od kropki,

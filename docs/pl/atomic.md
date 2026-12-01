@@ -1,6 +1,6 @@
 # Deploy atomowy (prawie zero-downtime)
 
-MyDevil nie ma wbudowanego trybu konserwacji, a zwykły rsync podmienia pliki po kolei. Z `atomic: true`
+MyDevil nie ma wbudowanego trybu konserwacji, a zwykły rsync podmienia pliki po kolei. Z `strategy: atomic`
 nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy jest kompletne:
 
 1. rsync wysyła pliki do `<target>.next/`. Niezmienione pliki są kopiowane na serwerze z działającego
@@ -8,15 +8,17 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
 2. Wszystko, co pasuje do `exclude` (np. `uploads/`, `node_modules/`, `.env`), jest kopiowane z działającego wydania
    do nowego, więc wykluczone ścieżki należą do serwera dokładnie jak w trybie domyślnym. Ścieżki z `preserve` też są
    kopiowane, a ich wersja z serwera zastępuje wersję z uploadu.
-3. `post_deploy_command` uruchamia się **wewnątrz `<target>.next/`**, zanim cokolwiek trafi na produkcję —
+3. `prepare_command` uruchamia się **wewnątrz `<target>.next/`**, zanim cokolwiek trafi na produkcję —
    np. `npm ci` nie zmienia już `node_modules` pod działającą aplikacją. Jeśli komenda się nie powiedzie,
    działająca strona pozostaje nietknięta.
 4. Dwie operacje `mv` podmieniają katalogi: `<target>` → `<target>.prev`, `<target>.next` → `<target>`.
    Strona jest niedostępna tylko pomiędzy nimi (milisekundy). Jeśli druga operacja się nie powiedzie,
    poprzednie wydanie wraca na miejsce.
-5. `restart_domain` restartuje aplikację, a `warmup_url` odpytuje stronę z runnera, żeby zimnego startu
-   nie odczuł pierwszy odwiedzający. Działa też jak szybki test: końcowa odpowiedź musi mieć kod 2xx/3xx;
-   5xx jest ponawiane, póki aplikacja startuje, a 4xx (np. 404 po zepsutym deployu) od razu kończy się błędem.
+5. `after_activate_command` uruchamia się w działającym katalogu (np. `php artisan queue:restart`).
+   `restart_domain` restartuje aplikację, a `health_url` odpytuje stronę z runnera, żeby zimnego startu nie
+   odczuł pierwszy odwiedzający. Działa to też jak test dymny: odpowiedź musi pasować do `health_expect`
+   (domyślnie 2xx/3xx); 5xx jest ponawiane, dopóki aplikacja startuje, a każda inna niezgodność (np. 404 po
+   zepsutym deployu) od razu kończy się błędem.
 
 ```yaml
       - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
@@ -26,15 +28,15 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
           ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           target: domains/example.com/public_nodejs
-          atomic: true
+          strategy: atomic
           exclude: |
             .github/
             node_modules/
           preserve: |
             .env
-          post_deploy_command: /usr/local/bin/npm24 ci --omit=dev   # uruchamiane w public_nodejs.next; npm z wersji Node.js strony
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev   # uruchamiane w public_nodejs.next; npm z wersji Node.js strony
           restart_domain: example.com
-          warmup_url: https://example.com/
+          health_url: https://example.com/
 ```
 
 **Zanim to włączysz:**
@@ -48,7 +50,7 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
   deployu trafiają do `.prev` zamiast do nowego wydania.
 - **Wzorce `exclude` są ograniczone** w trybie atomowym do liter, cyfr i `. _ @ + - * ? / [ ]`, bo są używane
   w komendzie na serwerze.
-- **Żadnych ścieżek bezwzględnych do `.next`.** `post_deploy_command` działa w `<target>.next`; wszystko, co
+- **Żadnych ścieżek bezwzględnych do `.next`.** `prepare_command` działa w `<target>.next`; wszystko, co
   zapisuje bieżącą ścieżkę bezwzględną w generowanych plikach (np. cache konfiguracji frameworków), po
   podmianie wskazywałoby na nieistniejący katalog. Generuj takie cache w trakcie działania aplikacji albo ze ścieżkami względnymi.
 - **Miejsce na dysku:** w każdej chwili istnieją najwyżej dwie kopie strony. Wydanie sprzed dwóch deployów jest
@@ -64,7 +66,7 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
   podmieniony katalog bez restartu; dla aplikacji Node.js zawsze ustawiaj `restart_domain`.
 - **Target musi być samym katalogiem WWW** (np. `domains/example.com/public_html`) albo leżeć poza katalogami WWW.
   Target zagnieżdżony w `public_*` jest odrzucany, bo `.next` i `.prev` byłyby dostępne publicznie.
-- **Komendy już działają w nowym wydaniu.** Jeśli przełączasz istniejący workflow na `atomic: true`, usuń z
-  `post_deploy_command` i `migrate_command` każde `cd` do działającego katalogu. Inaczej zmieniałyby działającą
+- **Komendy już działają w nowym wydaniu.** Jeśli przełączasz istniejący workflow na `strategy: atomic`, usuń z
+  `prepare_command` i `migrate_command` każde `cd` do działającego katalogu. Inaczej zmieniałyby działającą
   stronę zamiast nowego wydania; akcja odrzuca komendy, które wskazują działający katalog.
 - `atomic` oznacza dokładną kopię (jak `delete: true`) i ma to samo zabezpieczenie przed zbyt płytkimi ścieżkami.

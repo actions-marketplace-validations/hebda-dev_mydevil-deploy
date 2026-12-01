@@ -89,7 +89,7 @@ test('CLI rejects unknown options and invalid settings before touching the serve
 
 test('CLI uses the local ssh setup (agent, config) with strict host keys', { skip: !hasRsync }, () => {
   const d = setup();
-  const r = cli(d, [...BASE, '--source', 'dist', '--post-deploy-command', 'echo done > post.txt'], {
+  const r = cli(d, [...BASE, '--source', 'dist', '--prepare-command', 'echo done > post.txt'], {
     SSH_AUTH_SOCK: '/tmp/agent.sock',
     MYDEVIL_UNRELATED_SECRET: 'nope',
   });
@@ -198,4 +198,26 @@ test('CLI accepts a ~/.ssh/config Host alias in local mode only', { skip: !hasRs
   assert.equal(ci.status, 1);
   assert.match(ci.stderr, /Invalid host: mydevil/);
   assert.match(cli(d, ['--host=-oProxyCommand=x', '--username', 'login', '--target', 'domains/example.com/public_html']).stderr, /Invalid host/);
+});
+
+test('CLI rejects renamed options and config keys with the new name', () => {
+  const d = setup();
+  try {
+    for (const [args, hint] of [
+      [['--atomic'], '--atomic is now --strategy atomic'],
+      [['--post-deploy-command', 'x'], '--post-deploy-command is now --prepare-command'],
+      [['--warmup-url=https://example.com/'], '--warmup-url is now --health-url'],
+    ]) {
+      const r = cli(d, [...BASE, ...args]);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, new RegExp(`MDD-122: ${hint}`));
+    }
+    const file = path.join(d.project, 'old.json');
+    fs.writeFileSync(file, JSON.stringify({ post_deploy_command: 'npm ci' }));
+    const r = cli(d, [...BASE, '--config', file]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /MDD-122: post_deploy_command in .*old\.json is now prepare_command/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
 });

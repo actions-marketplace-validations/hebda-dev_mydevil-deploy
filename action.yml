@@ -29,8 +29,12 @@ inputs:
   target:
     description: 'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute.'
     required: true
+  strategy:
+    description: 'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target.'
+    required: false
+    default: 'sync'
   delete:
-    description: 'Delete files on the server that do not exist in the source (rsync --delete).'
+    description: 'strategy sync only: delete files on the server that do not exist in the source (rsync --delete).'
     required: false
     default: 'false'
   exclude:
@@ -38,28 +42,20 @@ inputs:
     required: false
     default: |
       .github/
-  atomic:
-    description: 'Upload to "<target>.next" (unchanged files are copied on the server), run post_deploy_command there, then swap it with the live directory. The previous release is kept in "<target>.prev". Paths matching exclude are copied over from the live release (they belong to the server, as in the default mode); other files that exist only on the server are dropped. Exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ]. The target must not be nested inside a web root (public_*).'
-    required: false
-    default: 'false'
   preserve:
     description: 'Atomic mode only: paths relative to target whose server copy replaces the uploaded one (e.g. .env), one per line. Excluded paths are carried over automatically.'
-    required: false
-    default: ''
-  warmup_url:
-    description: 'Optional URL requested from the runner after deployment (and restart) to trigger the cold start; redirects are followed and the final response must be 2xx/3xx. 5xx is retried (the app may still be starting); 4xx fails at once.'
     required: false
     default: ''
   dry_run:
     description: 'Only show what would change (rsync --dry-run); post-deploy commands are skipped.'
     required: false
     default: 'false'
-  post_deploy_command:
-    description: 'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). In atomic mode it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
+  prepare_command:
+    description: 'Optional command run on the server after syncing (e.g. "cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev"; use the npm of the Node.js version the site runs). With strategy atomic it runs inside the new release directory before the swap, so it must not cd into the live directory. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
     required: false
     default: ''
   migrate_command:
-    description: 'Optional command that applies database migrations on the server (e.g. "/usr/local/bin/npx24 prisma migrate deploy", "php artisan migrate --force"). Runs after post_deploy_command; in atomic mode inside the new release, before the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
+    description: 'Optional command that applies database migrations on the server (e.g. "/usr/local/bin/npx24 prisma migrate deploy", "php artisan migrate --force"). Runs after prepare_command; with strategy atomic inside the new release, before the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
     required: false
     default: ''
   db_backup:
@@ -86,10 +82,22 @@ inputs:
     description: 'Number of newest backups of this database to keep.'
     required: false
     default: '10'
+  after_activate_command:
+    description: 'Optional command run on the server after the new files are live (e.g. "php artisan queue:restart"). With strategy atomic it runs inside the live directory, after the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
+    required: false
+    default: ''
   restart_domain:
     description: 'Optional: domain to restart with "devil www restart <domain>".'
     required: false
     default: ''
+  health_url:
+    description: 'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once.'
+    required: false
+    default: ''
+  health_expect:
+    description: 'What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status).'
+    required: false
+    default: '200-399'
 
 outputs:
   db_backup_file:

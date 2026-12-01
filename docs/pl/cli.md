@@ -43,7 +43,7 @@ npx --yes mydevil-deploy@1.0.0 \
 ```
 
 Bez `--dry-run` deploy wykona się naprawdę. Opcje mają nazwy [parametrów](inputs.md) w formie `--kebab-case`,
-np. `post_deploy_command` → `--post-deploy-command`:
+np. `prepare_command` → `--prepare-command`:
 
 | Opcja | Parametr / znaczenie |
 |---|---|
@@ -51,11 +51,12 @@ np. `post_deploy_command` → `--post-deploy-command`:
 | `--source` | `source`, względem bieżącego katalogu. Musi leżeć wewnątrz niego, więc `..` jest odrzucane |
 | `--target` | `target` |
 | `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
-| `--delete`, `--atomic`, `--dry-run` (`-n`) | `delete`, `atomic`, `dry_run` |
+| `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` albo `sync`), `delete`, `dry_run` |
 | `--preserve <ścieżka>` | `preserve`, można powtarzać |
-| `--post-deploy-command`, `--migrate-command` | `post_deploy_command`, `migrate_command` |
+| `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | parametry [kopii bazy](migrations.md) |
-| `--restart-domain`, `--warmup-url` | `restart_domain`, `warmup_url` |
+| `--after-activate-command`, `--restart-domain` | `after_activate_command`, `restart_domain` |
+| `--health-url`, `--health-expect` | `health_url`, `health_expect` |
 | `--identity <plik>` (`-i`) | klucz prywatny do użycia (zob. [Uwierzytelnianie](#uwierzytelnianie)) |
 | `--known-hosts <plik>` | plik known_hosts do weryfikacji serwera |
 | `--config <plik>` (`-c`) | plik z ustawieniami (zob. [Plik konfiguracyjny](#plik-konfiguracyjny)) |
@@ -75,7 +76,7 @@ npx --yes mydevil-deploy@1.0.0 init
 - połączenie (host, port, login),
 - co wysłać (źródło, tryb atomowy albo usuwanie, wykluczenia, preserve),
 - dokąd (target),
-- co uruchomić potem (komenda po deployu, migracje, kopia bazy, restart, URL do rozgrzewki).
+- co uruchomić potem (komenda przygotowania, migracje, kopia bazy, komenda po włączeniu, restart, URL health checku).
 
 Pytania, które nie mają zastosowania, są pomijane. Na przykład o usuwanie plików pyta tylko bez trybu
 atomowego, a o bazę tylko wtedy, gdy podano komendę migracji. Enter przyjmuje wartość w `[nawiasach]`.
@@ -86,7 +87,7 @@ i zadawana ponownie. Przed zapisem całość jest sprawdzana jeszcze raz. Kilka 
 wychwycone:
 
 - target zbyt płytki dla `delete`,
-- komenda po deployu, która w trybie atomowym robi `cd` do działającego katalogu,
+- komenda przygotowania, która przy `strategy: atomic` robi `cd` do działającego katalogu,
 - wzorzec wykluczenia niedozwolony w trybie atomowym.
 
 Część wartości domyślnych wynika z wcześniejszych odpowiedzi. Na przykład domena do restartu jest
@@ -108,11 +109,11 @@ Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzo
   "username": "login",
   "source": ".",
   "target": "domains/example.com/public_nodejs",
-  "atomic": true,
+  "strategy": "atomic",
   "exclude": [".github/", "node_modules/", ".env"],
-  "post_deploy_command": "/usr/local/bin/npm24 ci --omit=dev",
+  "prepare_command": "/usr/local/bin/npm24 ci --omit=dev",
   "restart_domain": "example.com",
-  "warmup_url": "https://example.com/"
+  "health_url": "https://example.com/"
 }
 ```
 

@@ -35,17 +35,17 @@ do not run.
           ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           target: domains/example.com/public_nodejs
-          atomic: true
+          strategy: atomic
           preserve: |
             .env
-          post_deploy_command: /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev
           migrate_command: /usr/local/bin/npx24 prisma migrate deploy
           db_backup: mysql
           db_host: mysql1.mydevil.net
           db_name: m1111_app
           db_user: m1111
           restart_domain: example.com
-          warmup_url: https://example.com/
+          health_url: https://example.com/
 ```
 
 One-time setup on the server — the password stays there and never passes through GitHub:
@@ -99,7 +99,7 @@ backup are lost in the restored tables.
   the new release is not activated and the previous one stays live. The schema may still be partially
   changed — MySQL cannot roll back DDL (`ALTER TABLE`, …) — which is what the backup is for.
 - **Default mode:** migrations run after the files were synced, so the new code is briefly live against
-  the old schema. Prefer `atomic: true` when you use migrations.
+  the old schema. Prefer `strategy: atomic` when you use migrations.
 - **Write backward-compatible migrations** (expand → deploy → contract): add columns and tables first,
   remove old ones in a later release. During the swap — and after a code rollback to `.prev` — the
   previous version of the code runs against the new schema. Rolling back code does not roll back the database.

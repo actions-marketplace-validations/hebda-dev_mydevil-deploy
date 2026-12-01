@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { resolveSource, validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateWarmupUrl } from './validate.js';
+import { resolveSource, validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateHealthUrl } from './validate.js';
 import { atomicPaths, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { DEFAULT_EXCLUDES } from './deploy.js';
@@ -153,14 +153,15 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     if (source !== '.') s.source = source;
 
     // --- How ------------------------------------------------------------------------------------
-    s.atomic = await p.yesNo({
-      title: 'Atomic deployment? (atomic)',
+    const atomic = await p.yesNo({
+      title: 'Atomic deployment? (strategy: atomic)',
       help: [
         'Uploads into <target>.next and swaps it in at once; the previous release stays in <target>.prev',
         'for a quick rollback. Recommended for apps (Node.js, Python, Ruby). See https://mydevil-deploy.hebda.dev/atomic.html',
       ],
     });
-    if (!s.atomic) {
+    if (atomic) s.strategy = 'atomic';
+    if (!atomic) {
       s.delete = await p.yesNo({
         title: 'Delete server files missing from the source? (delete)',
         help: ['Keeps the server an exact copy. Excluded paths (next question) are never deleted.'],
@@ -177,13 +178,13 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       check: (v) => {
         const list = splitList(v);
         const all = validateExcludes(list);
-        if (s.atomic) validateAtomicExcludes(all);
+        if (atomic) validateAtomicExcludes(all);
         return list;
       },
     });
     if (exclude.join(',') !== DEFAULT_EXCLUDES.join(',')) s.exclude = exclude;
 
-    if (s.atomic) {
+    if (atomic) {
       const preserve = await p.ask({
         title: 'Server files that win over the upload (preserve)',
         help: ['Comma-separated paths relative to the target, e.g. .env. Leave empty for none.'],
@@ -200,12 +201,12 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'or domains/example.com/public_nodejs (Node.js). It must already exist.',
       ],
       check: (v) => {
-        validateTarget(v, { allowDelete: Boolean(s.delete || s.atomic) });
-        if (s.atomic) atomicPaths(validateTarget(v));
+        validateTarget(v, { allowDelete: Boolean(s.delete || atomic) });
+        if (atomic) atomicPaths(validateTarget(v));
         return v;
       },
     });
-    const paths = s.atomic ? atomicPaths(validateTarget(s.target)) : null;
+    const paths = atomic ? atomicPaths(validateTarget(s.target)) : null;
     const notLiveDir = (name) => (v) => {
       if (v && paths && refersToLiveDir(v, paths)) {
         throw new MddError('MDD-113', `In atomic mode ${name} already runs inside ${paths.next}; do not cd into ${paths.live}`);
@@ -214,8 +215,8 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     };
 
     // --- After the upload -----------------------------------------------------------------------
-    s.post_deploy_command = await p.ask({
-      title: 'Command to run on the server after the upload (post_deploy_command)',
+    s.prepare_command = await p.ask({
+      title: 'Command to run on the server after the upload (prepare_command)',
       help: [
         paths
           ? `Runs inside the new release (${paths.next}) before it goes live, e.g. /usr/local/bin/npm24 ci --omit=dev.`
@@ -223,7 +224,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'Use the npm of the Node.js version chosen for the site in the panel (npm24 for Node.js 24): plain npm is',
         "MyDevil's default Node.js. Leave empty for none. Never put secrets here: keep them in a .env file on the server.",
       ],
-      check: notLiveDir('post_deploy_command'),
+      check: notLiveDir('prepare_command'),
     });
     s.migrate_command = await p.ask({
       title: 'Database migration command (migrate_command)',
@@ -276,6 +277,15 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       }
     }
 
+    s.after_activate_command = await p.ask({
+      title: 'Command to run once the new files are live (after_activate_command)',
+      help: [
+        paths
+          ? `Runs in ${paths.live} after the swap, e.g. php artisan queue:restart. Leave empty for none.`
+          : 'Runs in your home directory after the other commands. Leave empty for none.',
+      ],
+    });
+
     const domain = domainFromTarget(s.target);
     const appDir = /\/public_(nodejs|python|ruby)\/?$/.test(s.target);
     s.restart_domain = await p.ask({
@@ -287,13 +297,13 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       def: appDir ? domain : '',
       check: (v) => (v === '-' ? '' : v ? validateDomain(v) : ''),
     });
-    s.warmup_url = await p.ask({
-      title: 'URL to request after deploying (warmup_url)',
+    s.health_url = await p.ask({
+      title: 'URL to check after deploying (health_url)',
       help: [
         'Checked for a 2xx/3xx answer; also spares the first visitor the cold start.',
         `e.g. https://${domain || 'example.com'}/. Leave empty to skip.`,
       ],
-      check: (v) => (v ? validateWarmupUrl(v) : ''),
+      check: (v) => (v ? validateHealthUrl(v) : ''),
     });
 
     // Drop empty and false values: the file holds only what differs from the defaults.

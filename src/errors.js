@@ -60,8 +60,11 @@ const CODES = Object.freeze({
     fix: { en: 'Use a domain name such as example.com.', pl: 'Podaj nazwę domeny, np. example.com.' },
   },
   'MDD-110': {
-    title: { en: 'Invalid warmup_url', pl: 'Nieprawidłowy warmup_url' },
-    fix: { en: 'Use an http(s) URL without a user name or password.', pl: 'Podaj adres http(s) bez loginu i hasła.' },
+    title: { en: 'Invalid health check settings', pl: 'Nieprawidłowe ustawienia health checku' },
+    fix: {
+      en: 'health_url: an http(s) URL without a user name or password; health_expect: a status code or range, or one line of text.',
+      pl: 'health_url: adres http(s) bez loginu i hasła; health_expect: kod lub zakres kodów albo jedna linia tekstu.',
+    },
   },
   'MDD-111': {
     title: { en: 'Invalid preserve path', pl: 'Nieprawidłowa ścieżka preserve' },
@@ -137,6 +140,14 @@ const CODES = Object.freeze({
       pl: 'Uruchom na Linuksie albo macOS (runner linuksowy, np. ubuntu-latest, albo WSL na Windowsie).',
     },
   },
+  'MDD-122': {
+    title: { en: 'A setting was renamed', pl: 'Ustawienie ma nową nazwę' },
+    fix: { en: 'Use the new name given in the message (see the docs of the inputs or the CLI).', pl: 'Użyj nowej nazwy podanej w komunikacie (zob. dokumentację parametrów albo CLI).' },
+  },
+  'MDD-123': {
+    title: { en: 'Invalid strategy', pl: 'Nieprawidłowa strategia' },
+    fix: { en: 'Use strategy atomic or sync; delete works only with sync.', pl: 'Użyj strategy atomic albo sync; delete działa tylko z sync.' },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {
@@ -184,10 +195,10 @@ const CODES = Object.freeze({
     },
   },
   'MDD-403': {
-    title: { en: 'The warm-up request failed', pl: 'Żądanie rozgrzewające się nie powiodło' },
+    title: { en: 'The health check failed', pl: 'Health check się nie powiódł' },
     fix: {
-      en: 'Make warmup_url point at a page that returns 200, and check the app\'s logs on the server.',
-      pl: 'Ustaw warmup_url na stronę, która zwraca 200, i sprawdź logi aplikacji na serwerze.',
+      en: 'Make health_url point at a page that answers as health_expect says, and check the app\'s logs on the server.',
+      pl: 'Ustaw health_url na stronę, która odpowiada tak, jak mówi health_expect, i sprawdź logi aplikacji na serwerze.',
     },
   },
   'MDD-501': {

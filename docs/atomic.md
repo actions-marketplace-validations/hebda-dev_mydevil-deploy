@@ -1,6 +1,6 @@
 # Atomic deployments (near zero-downtime)
 
-MyDevil has no built-in maintenance mode, and a plain rsync replaces files one by one. With `atomic: true`
+MyDevil has no built-in maintenance mode, and a plain rsync replaces files one by one. With `strategy: atomic`
 the new release is prepared next to the live one and swapped in only when it is complete:
 
 1. rsync uploads to `<target>.next/`. Unchanged files are copied on the server from the live directory
@@ -8,14 +8,15 @@ the new release is prepared next to the live one and swapped in only when it is 
 2. Everything matching `exclude` (e.g. `uploads/`, `node_modules/`, `.env`) is copied from the live release into
    the new one, so excluded paths belong to the server exactly as in the default mode. Paths in `preserve` are
    copied too, and their server copy replaces the uploaded one.
-3. `post_deploy_command` runs **inside `<target>.next/`**, before anything goes live — e.g. `npm ci`
+3. `prepare_command` runs **inside `<target>.next/`**, before anything goes live — e.g. `npm ci`
    no longer modifies `node_modules` under the running application. If it fails, the live site is untouched.
 4. Two renames swap the directories: `<target>` → `<target>.prev`, `<target>.next` → `<target>`.
    The site is unavailable only between the two renames (milliseconds). If the second rename fails,
    the previous release is moved back.
-5. `restart_domain` restarts the app; `warmup_url` then requests the site from the runner, so the first
-   visitor does not pay for the cold start. It doubles as a smoke test: the final response must be 2xx/3xx;
-   5xx is retried while the app starts, and 4xx (e.g. a 404 after a broken deployment) fails at once.
+5. `after_activate_command` runs in the live directory (e.g. `php artisan queue:restart`). `restart_domain`
+   restarts the app; `health_url` then requests the site from the runner, so the first visitor does not pay for
+   the cold start. It doubles as a smoke test: the answer must match `health_expect` (default 2xx/3xx); 5xx is
+   retried while the app starts, and any other mismatch (e.g. a 404 after a broken deployment) fails at once.
 
 ```yaml
       - uses: hebda-dev/mydevil-deploy@<full-commit-sha>
@@ -25,15 +26,15 @@ the new release is prepared next to the live one and swapped in only when it is 
           ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           target: domains/example.com/public_nodejs
-          atomic: true
+          strategy: atomic
           exclude: |
             .github/
             node_modules/
           preserve: |
             .env
-          post_deploy_command: /usr/local/bin/npm24 ci --omit=dev   # runs in public_nodejs.next; npm of the site's Node.js
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev   # runs in public_nodejs.next; npm of the site's Node.js
           restart_domain: example.com
-          warmup_url: https://example.com/
+          health_url: https://example.com/
 ```
 
 **Before you switch it on:**
@@ -47,7 +48,7 @@ the new release is prepared next to the live one and swapped in only when it is 
   into them while a deployment runs end up in `.prev` instead of the new release.
 - **Exclude patterns are limited** in atomic mode to letters, digits and `. _ @ + - * ? / [ ]`, because they are
   reused in a command on the server.
-- **No absolute paths to `.next`.** `post_deploy_command` runs in `<target>.next`; anything that bakes the
+- **No absolute paths to `.next`.** `prepare_command` runs in `<target>.next`; anything that bakes the
   current absolute path into generated files (e.g. framework config caches) would point to a directory that
   no longer exists after the swap. Generate such caches at runtime or with relative paths.
 - **Disk usage:** at most two copies of the site exist at any time. The release from two deployments ago is
@@ -63,7 +64,7 @@ the new release is prepared next to the live one and swapped in only when it is 
   keeps serving a renamed document root without a restart; for Node.js apps always set `restart_domain`.
 - **The target must be the web root itself** (e.g. `domains/example.com/public_html`) or lie outside any web root.
   A target nested inside `public_*` is rejected, because `.next` and `.prev` would be publicly accessible.
-- **Commands already run inside the new release.** If you switch an existing workflow to `atomic: true`, remove
-  any `cd` to the live directory from `post_deploy_command` and `migrate_command`. Otherwise they would modify the
+- **Commands already run inside the new release.** If you switch an existing workflow to `strategy: atomic`, remove
+  any `cd` to the live directory from `prepare_command` and `migrate_command`. Otherwise they would modify the
   running site instead of the new release; the action refuses commands that mention the live directory.
 - `atomic` implies an exact copy (like `delete: true`) and uses the same safety check for shallow paths.

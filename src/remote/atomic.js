@@ -68,8 +68,8 @@ function validateAtomicExcludes(patterns) {
 /**
  * Copies everything matching the exclude patterns from the live release into the new one, so that
  * excluded paths behave as in the default mode: owned by the server and never dropped by a deploy
- * (e.g. uploads/). Runs right after the upload, before preserve and post_deploy_command.
- * Files are copied, not hard-linked: build tools in post_deploy_command must never be able to modify
+ * (e.g. uploads/). Runs right after the upload, before preserve and prepare_command.
+ * Files are copied, not hard-linked: build tools in prepare_command must never be able to modify
  * the running release through a shared inode.
  */
 /**
