@@ -2,11 +2,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getBooleanInput, getInput, getMultilineInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
+import { appendSummary, getBooleanInput, getInput, getMultilineInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
 import { resolveSource } from './validate.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
+import { summaryMarkdown } from './report.js';
 import { RENAMED } from './settings.js';
 import { MddError } from './errors.js';
 
@@ -110,6 +111,12 @@ async function main() {
       event: stepLogger(info, { groups: true }),
       lock: (args) => {
         lockRelease = args;
+      },
+      // Outputs and the job summary, also after a failed step (the summary then shows where it stopped).
+      report: (summary) => {
+        setOutput('url', summary.url);
+        if (summary.changed_files !== null) setOutput('changed_files', summary.changed_files);
+        appendSummary(summaryMarkdown(summary));
       },
     },
     meta: {

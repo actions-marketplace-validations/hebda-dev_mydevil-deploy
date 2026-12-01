@@ -145,8 +145,12 @@ jobs:
       - name: Verify atomic deployment
         env:
           BACKUP_FILE: ${{ steps.atomic.outputs.db_backup_file }}
+          SITE_URL: ${{ steps.atomic.outputs.url }}
+          CHANGED_FILES: ${{ steps.atomic.outputs.changed_files }}
         run: |
           set -euo pipefail
+          test "$SITE_URL" = https://it.example.test/
+          test "$CHANGED_FILES" -gt 0
           site="$HOME/domains/it.example.test/public_html"
           grep -qx release-2 "$site/index.html"
           grep -qx SECRET=server "$site/.env"

@@ -113,6 +113,10 @@ inputs:
     default: '200-399'
 
 outputs:
+  url:
+    description: 'Address of the website: https://<domain>/ with domain, otherwise the origin of health_url; empty without both. Use it as environment.url.'
+  changed_files:
+    description: 'Number of files the upload sent or deleted (in a dry run: would send or delete); files with unchanged content are not counted.'
   db_backup_file:
     description: 'Path (relative to the home directory) of the database backup made before migrations.'
 

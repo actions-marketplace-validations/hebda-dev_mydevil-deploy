@@ -33,7 +33,28 @@
 Kroki, którymi sterują te parametry, i ich kolejność opisuje strona [Kroki wdrożenia](steps.md). Błąd w dowolnym
 kroku przerywa deploy.
 
-Output: `db_backup_file` — ścieżka kopii bazy wykonanej przed migracjami (względem katalogu domowego).
+## Wyjścia
+
+| Wyjście | Wartość |
+|---|---|
+| `url` | adres strony: `https://<domain>/` przy `domain`, w przeciwnym razie początek adresu `health_url` (schemat, host, port); puste bez obu |
+| `changed_files` | liczba plików wysłanych albo usuniętych przez upload (w dry-runie: które zostałyby wysłane lub usunięte); nie liczą się pliki o niezmienionej treści ani, w trybie atomowym, pliki, które miało tylko poprzednie wydanie |
+| `db_backup_file` | ścieżka kopii bazy wykonanej przed migracjami (względem katalogu domowego); ustawiana zaraz po zrobieniu kopii, więc także wtedy, gdy migracja się nie uda |
+
+`url` nadaje się na adres środowiska, do którego idzie deploy:
+
+```yaml
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+```
+
+(z `id: deploy` przy kroku, który używa akcji). Akcja pisze też **podsumowanie joba**: strategia, katalog
+docelowy, adres, liczba zmienionych plików, health check, kopia bazy oraz każdy krok z wynikiem i czasem.
+Podsumowanie powstaje także po nieudanym kroku i pokazuje, gdzie deploy się zatrzymał.
+
+## Anulowanie
+
 Anulowanie workflow zatrzymuje lokalny proces `rsync`/`ssh` i zamyka połączenie: zdalna część rsync kończy się
 razem z nim, ale długo działająca komenda zdalna (np. `npm ci`) może trwać, dopóki nie spróbuje czegoś wypisać;
 komenda, która nic nie wypisuje, działa do końca. Tymczasowy klucz i tak zostaje usunięty, a w trybie atomowym

@@ -11,12 +11,18 @@ import { resolveSource } from '../src/validate.js';
 import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
 import { readConfig, deploy, unlock } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
+import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
 import { runInit } from '../src/init.js';
 import { MddError } from '../src/errors.js';
 
 const PKG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
 const IN_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
+// --json: events as JSON lines on stdout; everything else (log lines, ssh and rsync output) goes to stderr.
+// Read from argv directly, so that even an error in the options themselves is reported as JSON.
+const JSON_MODE = process.argv.slice(2).includes('--json');
+const emitJson = jsonLines((text) => process.stdout.write(text));
+const say = JSON_MODE ? (/** @type {string} */ msg) => process.stderr.write(`${msg}\n`) : info;
 
 let tmpDir = null;
 let currentChild = null;
@@ -30,7 +36,8 @@ function cleanup() {
   }
 }
 
-function fail(msg) {
+function fail(msg, code = '') {
+  if (JSON_MODE) emitJson({ type: 'error', code, message: msg.replace(/^MDD-\d{3}: /, '') });
   if (IN_GITHUB_ACTIONS) setFailed(msg);
   else process.stderr.write(`mydevil-deploy: error: ${msg}\n`);
   process.exitCode = 1;
@@ -134,6 +141,7 @@ async function main() {
     runProcess(cmd, cmdArgs, {
       ...opts,
       stopCommands: IN_GITHUB_ACTIONS,
+      toStderr: JSON_MODE,
       interactive,
       agent: !envKey,
       onSpawn: (child) => {
@@ -143,7 +151,7 @@ async function main() {
       currentChild = null;
     });
 
-  if (isUnlock) return void (await unlock({ cfg, sshOpts, io: { run, info } }));
+  if (isUnlock) return void (await unlock({ cfg, sshOpts, io: { run, info: say } }));
 
   const result = await deploy({
     cfg,
@@ -152,18 +160,24 @@ async function main() {
     sshOpts,
     io: {
       run,
-      info,
+      info: say,
       setOutput,
-      event: stepLogger(info, { groups: IN_GITHUB_ACTIONS }),
+      event: JSON_MODE ? emitJson : stepLogger(info, { groups: IN_GITHUB_ACTIONS }),
+      // The outputs go to GITHUB_OUTPUT when it is set (inside GitHub Actions), as in the action.
+      report: (summary) => {
+        setOutput('url', summary.url);
+        if (summary.changed_files !== null) setOutput('changed_files', summary.changed_files);
+        if (JSON_MODE) emitJson(summary);
+      },
       lock: (lockArgs) => {
         lockRelease = lockArgs;
       },
     },
     meta: { owner: `cli ${os.hostname()}`, version: PKG.version },
   });
-  if (result.dbBackupFile) info(`Database backup file: ~/${result.dbBackupFile}`);
+  if (result.dbBackupFile) say(`Database backup file: ~/${result.dbBackupFile}`);
 }
 
 main()
-  .catch((err) => fail(err && err.message ? err.message : String(err)))
+  .catch((err) => fail(err && err.message ? err.message : String(err), typeof err?.code === 'string' && /^MDD-/.test(err.code) ? err.code : ''))
   .finally(cleanup);

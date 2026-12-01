@@ -51,6 +51,8 @@ Setup:
 Other:
   --config, -c <file>          JSON file with the settings above (snake_case keys, e.g. "dry_run");
                                command-line options override it
+  --json                       Print the steps, warnings, errors and a summary as JSON lines on stdout;
+                               logs and the output of ssh and rsync go to stderr (format not stable before 1.0)
   --help, -h                   Show this help
   --version, -v                Show the version
 

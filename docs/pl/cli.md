@@ -61,10 +61,32 @@ np. `prepare_command` → `--prepare-command`:
 | `--identity <plik>` (`-i`) | klucz prywatny do użycia (zob. [Uwierzytelnianie](#uwierzytelnianie)) |
 | `--known-hosts <plik>` | plik known_hosts do weryfikacji serwera |
 | `--config <plik>` (`-c`) | plik z ustawieniami (zob. [Plik konfiguracyjny](#plik-konfiguracyjny)) |
+| `--json` | zdarzenia jako linie JSON na stdout (patrz [Wyjście JSON](#wyjście-json---json)) |
 | `--help` (`-h`), `--version` (`-v`) | |
 
 Polecenie kończy się kodem 0 po sukcesie i 1 przy każdym błędzie. Komunikaty błędów trafiają na stderr. Jeśli
 powstała kopia bazy, na końcu wypisywana jest jej ścieżka (`Database backup file: ~/…`).
+
+## Wyjście JSON (`--json`)
+
+Dla skryptów i agentów `--json` wypisuje na **stdout** jeden obiekt JSON w każdej linii. Linie logu oraz
+wyjście `ssh` i `rsync` trafiają na **stderr**. Format może się jeszcze zmienić przed 1.0.
+
+| `type` | Pola |
+|---|---|
+| `step_start` | `step`, `index`, `total` |
+| `step_end` | `step`, `ms`, `ok` oraz `code`, gdy krok się nie udał |
+| `step_skip` | `step`, `reason`; w dry-runie krok, który by się wykonał, ma `reason: "dry run"` i `plan` |
+| `warning` | `message` oraz `code`, gdy dry-run zgłasza sprawdzenie, które zatrzymałoby deploy |
+| `summary` | `ok`, `dry_run`, `strategy`, `target`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (każdy z `step`, `status`: `done`, `failed`, `skipped`, `planned` albo `not_run`, oraz `ms`, `reason` lub `plan`) i `error` po błędzie |
+| `error` | `code`, `message`; ostatnia linia, gdy polecenie kończy się błędem, także przy złej opcji |
+
+```text
+{"type":"step_start","step":"preflight","index":1,"total":10}
+{"type":"step_end","step":"preflight","ms":312,"ok":true}
+…
+{"type":"summary","ok":true,"dry_run":false,"strategy":"atomic","target":"domains/example.com/public_html/",…}
+```
 
 ## Tworzenie konfiguracji przez `init`
 
@@ -185,7 +207,8 @@ deploy:
   - `MYDEVIL_SSH_KEY` jest maskowany w logu,
   - wyjście rsync i ssh jest objęte `::stop-commands::`, więc nazwa pliku nie uruchomi komendy workflow,
   - błędy stają się adnotacjami `::error::`,
-  - `db_backup_file` jest zapisywany do `GITHUB_OUTPUT`.
+  - [wyjścia](inputs.md#wyjścia) `url`, `changed_files` i `db_backup_file` trafiają do `GITHUB_OUTPUT`
+    (podsumowanie joba pisze tylko akcja).
 
   W workflow lepiej jednak użyć samej [akcji](getting-started.md). Nie wymaga ona pobierania przez `npx`
   w jobie, który ma dostęp do klucza.

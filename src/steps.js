@@ -3,6 +3,7 @@
 // is a list of these steps, each either run or skipped with a reason; nothing runs outside a step. Progress is
 // reported as events, which the action shows as log groups and the CLI as text (or, later, as JSON lines).
 import { MddError } from './errors.js';
+import { escapeData } from './workflow.js';
 
 /** The step names, in the order they run. */
 const STEP_NAMES = Object.freeze([
@@ -21,7 +22,8 @@ const STEP_NAMES = Object.freeze([
 /**
  * @typedef {{ type: 'step_start', step: string, index: number, total: number }
  *   | { type: 'step_end', step: string, ms: number, ok: boolean, code?: string }
- *   | { type: 'step_skip', step: string, reason: string, plan?: string }} StepEvent
+ *   | { type: 'step_skip', step: string, reason: string, plan?: string }
+ *   | { type: 'warning', message: string, code?: string }} StepEvent
  *
  * A dry run reports the steps it does not run as step_skip with reason "dry run" and `plan`: what the step
  * would do in a real deployment.
@@ -92,7 +94,8 @@ function previewStep(planned) {
 
 /**
  * Turns step events into log lines. With `groups` (on a GitHub runner) each step that runs becomes a
- * collapsible log group; otherwise a short header line.
+ * collapsible log group and a warning a workflow annotation (escaped); otherwise a short header line and
+ * "Warning: …".
  *
  * @param {(line: string) => void} write
  * @param {{ groups: boolean }} opts
@@ -106,6 +109,8 @@ function stepLogger(write, { groups }) {
       const secs = (e.ms / 1000).toFixed(1);
       if (groups) write('::endgroup::');
       write(e.ok ? `    ${e.step}: done in ${secs} s` : `    ${e.step}: failed after ${secs} s${e.code ? ` (${e.code})` : ''}`);
+    } else if (e.type === 'warning') {
+      write(groups ? `::warning::${escapeData(e.message)}` : `Warning: ${e.message}`);
     } else if (e.plan) {
       write(`    ${e.step}: ${e.reason}, would ${e.plan}`);
     } else {

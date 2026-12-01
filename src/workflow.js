@@ -87,6 +87,16 @@ function setOutput(name, value) {
 }
 
 /**
+ * Appends Markdown to the job summary ($GITHUB_STEP_SUMMARY); the caller escapes user data (src/report.js).
+ *
+ * @param {string} markdown
+ */
+function appendSummary(markdown) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) fs.appendFileSync(file, markdown);
+}
+
+/**
  * @param {string} name
  * @param {unknown} value
  */
@@ -112,6 +122,7 @@ export {
   info,
   setFailed,
   setOutput,
+  appendSummary,
   saveState,
   getState,
 };

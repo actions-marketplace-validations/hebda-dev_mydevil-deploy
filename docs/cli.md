@@ -60,10 +60,32 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 | `--identity <file>` (`-i`) | private key to use (see [Authentication](#authentication)) |
 | `--known-hosts <file>` | known_hosts file to verify the server with |
 | `--config <file>` (`-c`) | settings file (see [Config file](#config-file)) |
+| `--json` | events as JSON lines on stdout (see [JSON output](#json-output---json)) |
 | `--help` (`-h`), `--version` (`-v`) | |
 
 The command exits with 0 on success and 1 on any error. Error messages go to stderr. When a database backup
 was made, its path is printed at the end (`Database backup file: ~/…`).
+
+## JSON output (`--json`)
+
+For scripts and agents, `--json` prints one JSON object per line on **stdout**. Log lines and the output of
+`ssh` and `rsync` go to **stderr**. The format may still change before 1.0.
+
+| `type` | Fields |
+|---|---|
+| `step_start` | `step`, `index`, `total` |
+| `step_end` | `step`, `ms`, `ok`, and `code` when the step failed |
+| `step_skip` | `step`, `reason`; in a dry run a step that would run has `reason: "dry run"` and `plan` |
+| `warning` | `message`, and `code` when a dry run reports a check that would stop the deployment |
+| `summary` | `ok`, `dry_run`, `strategy`, `target`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (each with `step`, `status`: `done`, `failed`, `skipped`, `planned` or `not_run`, and `ms`, `reason` or `plan`), and `error` after a failure |
+| `error` | `code`, `message`; the last line when the command fails, also for an invalid option |
+
+```text
+{"type":"step_start","step":"preflight","index":1,"total":10}
+{"type":"step_end","step":"preflight","ms":312,"ok":true}
+…
+{"type":"summary","ok":true,"dry_run":false,"strategy":"atomic","target":"domains/example.com/public_html/",…}
+```
 
 ## Creating a config with `init`
 
@@ -185,7 +207,8 @@ deploy:
   - `MYDEVIL_SSH_KEY` is masked in the log,
   - rsync and ssh output is wrapped in `::stop-commands::`, so a file name cannot run a workflow command,
   - errors become `::error::` annotations,
-  - `db_backup_file` is written to `GITHUB_OUTPUT`.
+  - the [outputs](inputs.md#outputs) `url`, `changed_files` and `db_backup_file` are written to `GITHUB_OUTPUT`
+    (the job summary is written only by the action).
 
   In a workflow, prefer the [action](getting-started.md) itself. It needs no `npx` download in the job
   that holds the key.

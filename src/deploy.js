@@ -14,6 +14,7 @@ import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatu
 import { buildListArgs, checkUpload, compileAllowFiles, describe, parseFileList } from './upload-guard.js';
 import { randomToken } from './ssh.js';
 import { previewStep, runSteps, stepLogger } from './steps.js';
+import { isChangedFileLine, stepRecorder } from './report.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
 
@@ -115,27 +116,43 @@ function validateRestart(raw) {
  *   baseDir   — directory the source is shown relative to in the log
  *   sshOpts   — options for ssh/rsync (sshOptions or localSshOptions)
  *   io        — { run(cmd, args, opts?): Promise<string>, info(msg), setOutput(name, value), event?(stepEvent),
- *                 lock?(releaseArgs | null) }
- *               without `event`, steps are reported as plain lines through `info`; `lock` receives the ssh
- *               arguments that release the server lock while it is held (for cancellation), then null
+ *                 lock?(releaseArgs | null), report?(summary) }
+ *               without `event`, steps and warnings are reported as plain lines through `info`; `lock` receives
+ *               the ssh arguments that release the server lock while it is held (for cancellation), then null;
+ *               `report` receives the summary (src/report.js) at the end, also when a step failed
  *   meta      — { owner, version, commit }: who deploys, written into the lock and the release marker
  */
 async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   const { host, user, del, dryRun, atomic, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
   const remote = `${user}@${host}`;
-  const emit = io.event ?? stepLogger(io.info, { groups: false });
+  const log = io.event ?? stepLogger(io.info, { groups: false });
+  const recorder = stepRecorder();
+  const emit = (e) => {
+    recorder.record(e);
+    log(e);
+  };
+  const warn = (message, code) => emit({ type: 'warning', message, ...(code ? { code } : {}) });
+  let changedFiles = null;
+  let health = null;
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const sshCapture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
-  const rsync = (opts) =>
-    io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
+  // The itemized lines of the upload are counted for the summary (changed_files) while they are shown.
+  const rsync = (opts) => {
+    changedFiles = 0;
+    return io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }), {
+      onLine: (line) => {
+        if (isChangedFileLine(line)) changedFiles += 1;
+      },
+    });
+  };
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
   /** A step that runs (`run`, with `plan` saying what it does) or is skipped with the reason `skip`. */
   const step = (name, run, skip, plan) => (run ? { name, run, plan } : { name, skip });
   // A check that would stop a real deployment: an error, or in a dry run a warning that says so.
   const stop = (code, why) => {
     if (!dryRun) throw new MddError(code, why);
-    io.info(`Warning: the deployment would stop here (${code}): ${why}`);
+    warn(`The deployment would stop here (${code}): ${why}`, code);
   };
 
   // preflight: checks before anything changes on the server. Without dry run it also takes the lock.
@@ -162,7 +179,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       }
       io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
     }
-    await uploadGuard({ cfg, sourceDir, io, stop });
+    await uploadGuard({ cfg, sourceDir, io, stop, warn });
     if (dryRun) {
       const [state, ...owner] = (await sshCapture(lockStatusScript({ live: live() }))).trim().split('\n');
       if (state === 'LOCKED') {
@@ -277,7 +294,10 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       'migrate',
       migrateCmd &&
         (async () => {
-          backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? cfg.paths.next : null);
+          // The backup file is known as soon as it exists, so the summary shows it when the migration fails.
+          await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? cfg.paths.next : null, (file) => {
+            backupFile = file;
+          });
         }),
       'migrate_command not set',
       () => `${db ? `back up the ${db.engine} database ${db.db}, then ` : ''}run migrate_command${atomic ? ` in ${cfg.paths.next}/` : ''}`,
@@ -311,7 +331,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     restartStep,
     step(
       'health',
-      cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)),
+      cfg.healthUrl && (async () => {
+        health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect) };
+      }),
       'health_url not set (or off)',
       () => `request ${cfg.healthUrl} and expect ${expectText(cfg.healthExpect)}`,
     ),
@@ -321,12 +343,11 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     }),
   ];
 
-  if (dryRun) {
-    // Only reads on the server. The other steps report what they would do, from the same definitions.
-    // In atomic mode the preview compares against the live directory: that is what will change.
-    // Preserved paths are carried over, so they are excluded (and thus protected from --delete).
-    await runSteps(
-      [
+  const plan = dryRun
+    ? [
+        // Only reads on the server. The other steps report what they would do, from the same definitions.
+        // In atomic mode the preview compares against the live directory: that is what will change.
+        // Preserved paths are carried over, so they are excluded (and thus protected from --delete).
         preflight,
         step('upload', async () => {
           io.info(`Dry run: ${sourceLabel} -> ${host}:${cfg.target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
@@ -337,19 +358,39 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
         step('cleanup', async () => {
           io.info('Dry run — nothing was changed on the server.');
         }),
-      ],
-      emit,
-    );
-    return {};
-  }
+      ]
+    : steps;
 
+  let error = null;
   try {
-    await runSteps(steps, emit);
+    await runSteps(plan, emit);
+  } catch (err) {
+    error = err;
+    throw err;
   } finally {
     // A failed step must not leave the lock behind; releasing is best effort.
-    await releaseLock().catch((e) => io.info(`Could not release the lock: ${detailOf(e)}`));
+    await releaseLock().catch((e) => warn(`Could not release the lock: ${detailOf(e)}`));
+    io.report?.({
+      type: 'summary',
+      ok: !error,
+      dry_run: dryRun,
+      strategy: cfg.strategy,
+      target: cfg.target,
+      url: siteUrl(cfg),
+      changed_files: changedFiles,
+      db_backup_file: backupFile ?? '',
+      health,
+      steps: recorder.steps(),
+      ...(error ? { error: { code: typeof error.code === 'string' ? error.code : '', message: detailOf(error) } } : {}),
+    });
   }
-  return backupFile ? { dbBackupFile: backupFile } : {};
+  return { ...(backupFile ? { dbBackupFile: backupFile } : {}), changedFiles, url: siteUrl(cfg) };
+}
+
+/** The website's address for the url output: https://<domain>/, or the origin of health_url. */
+function siteUrl(cfg) {
+  if (cfg.domain) return `https://${cfg.domain}/`;
+  return cfg.healthUrl ? `${new URL(cfg.healthUrl).origin}/` : '';
 }
 
 /** The owner lines of a lock ("owner=…", "since=…"), without its token. */
@@ -368,7 +409,7 @@ function expectText(expect) {
  * and checks their names. Files that look like secrets in a directory the web server serves stop the
  * deployment (`stop`), unless allow_files lets them through; the rest is reported.
  */
-async function uploadGuard({ cfg, sourceDir, io, stop }) {
+async function uploadGuard({ cfg, sourceDir, io, stop, warn }) {
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-list-'));
   let out;
   try {
@@ -385,7 +426,7 @@ async function uploadGuard({ cfg, sourceDir, io, stop }) {
   io.info(`Upload guard: ${files.length} file${files.length === 1 ? '' : 's'} checked`);
   if (allowed.length) io.info(`Upload guard: let through by allow_files: ${list(allowed)}`);
   for (const f of warned) {
-    io.info(`Warning: upload guard: ${describe(f)} will be uploaded${f.public ? ' to a public directory' : ''}`);
+    warn(`Upload guard: ${describe(f)} will be uploaded${f.public ? ' to a public directory' : ''}`);
   }
   if (blocked.length) {
     stop('MDD-302',
@@ -413,9 +454,9 @@ async function unlock({ cfg, sshOpts, io }) {
 /**
  * Backs up the database (if configured) and runs the migration command. In atomic mode the command
  * runs inside the new release, before it goes live; if it fails, the swap never happens.
- * Returns the backup file path (relative to $HOME) or null.
+ * `onBackup` receives the backup file path (relative to $HOME) once the backup is made.
  */
-async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
+async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir, onBackup) {
   if (!migrateCmd) return null;
   let backup = null;
   if (db) {
@@ -428,6 +469,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
     }
     backup = { ...db, file };
     io.setOutput('db_backup_file', file);
+    onBackup(file);
   }
   io.info(`Running migrate_command${releaseDir ? ` in ${releaseDir}/` : ''}...`);
   try {
@@ -458,7 +500,7 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
       const body = expect.text ? await res.text() : (await res.body?.cancel(), '');
       io.info(`Health check response: HTTP ${res.status}`);
       const statusOk = res.status >= expect.min && res.status <= expect.max;
-      if (statusOk && (!expect.text || body.includes(expect.text))) return;
+      if (statusOk && (!expect.text || body.includes(expect.text))) return res.status;
       if (statusOk) {
         throw new MddError('MDD-403', `Health check failed: ${url} answered HTTP ${res.status} without the text "${expect.text}"`);
       }
