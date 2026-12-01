@@ -81,7 +81,7 @@ test('resolveSettings: default < file < environment < flag, each with its origin
     assert.throws(() => resolveSettings({ file: f, env: 'production' }), /MDD-129: Environment production was asked for, but .* has no environments/);
   });
   // No file: flags only.
-  assert.deepEqual(resolveSettings({ flags: { host: 'h' } }), { values: { host: 'h' }, origins: { host: 'flag' }, env: '', runtime: {} });
+  assert.deepEqual(resolveSettings({ flags: { host: 'h' } }), { values: { host: 'h' }, origins: { host: 'flag' }, env: '', runtime: {}, preset: null });
 });
 
 test('schema/v1.json is generated from the registry and covers every config key', () => {

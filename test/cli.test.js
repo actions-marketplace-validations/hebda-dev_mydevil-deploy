@@ -404,6 +404,11 @@ test('CLI config file v1: environments, config print --show-origin, config valid
     assert.match(rtOrigin, /^# runtime: node 24$/m);
     assert.match(rtOrigin, /^prepare_command +\/usr\/local\/bin\/npm24 ci +file$/m);
     assert.deepEqual(JSON.parse(cli(d, ['config', 'print', '-c', rt, '--json']).stdout).runtime, { node: '24' });
+    fs.writeFileSync(rt, JSON.stringify({ host: 's1.mydevil.net', username: 'login', target: 't', preset: 'node@1' }));
+    const pr = cli(d, ['config', 'print', '-c', rt, '--show-origin']).stdout;
+    assert.match(pr, /^# preset: node@1$/m);
+    assert.match(pr, /^prepare_command +\/usr\/local\/bin\/npm24 ci --omit=dev +preset node@1$/m);
+    assert.equal(JSON.parse(cli(d, ['config', 'print', '-c', rt]).stdout).preset, 'node@1');
     fs.writeFileSync(rt, JSON.stringify({ host: 's1.mydevil.net', username: 'login', target: 't', runtime: { node: '14' } }));
     assert.match(cli(d, ['config', 'validate', '-c', rt]).stderr, /MDD-130: node 14 is not available on MyDevil/);
 

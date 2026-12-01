@@ -10,7 +10,7 @@ import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
 import { summaryMarkdown } from './report.js';
 import { RENAMED, SETTINGS } from './settings.js';
-import { resolveSettings } from './config.js';
+import { resolveSettings, presetInfo } from './config.js';
 import { accessor } from './cli.js';
 import { MddError } from './errors.js';
 import { exportGitSource } from './git.js';
@@ -104,12 +104,13 @@ async function main() {
     // Audit trail (plan §8.8): which file, which version of it, which environment.
     const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
     const runtime = Object.entries(resolved.runtime).map(([k, v]) => `${k} ${v}`).join(', ');
-    info(`Config: ${path.relative(workspace, file)} (sha256 ${hash})${resolved.env ? `, environment ${resolved.env}` : ''}${runtime ? `, runtime ${runtime}` : ''}`);
+    const preset = presetInfo(resolved.preset)?.id;
+    info(`Config: ${path.relative(workspace, file)} (sha256 ${hash})${preset ? `, preset ${preset}` : ''}${resolved.env ? `, environment ${resolved.env}` : ''}${runtime ? `, runtime ${runtime}` : ''}`);
   }
   const settings = accessor(resolved.values, {
     missing: (name) => `Missing required input: ${name} (set it in the workflow or in the config file)`,
   });
-  const cfg = readConfig(settings);
+  const cfg = readConfig(settings, { preset: presetInfo(resolved.preset) });
   const knownHosts = normalizeKnownHosts(settings.str('known_hosts', { required: true }));
   // command: rollback makes a kept release live again (no upload); rollback_to picks it (empty: the default).
   const command = (getInput('command') || 'deploy').toLowerCase();

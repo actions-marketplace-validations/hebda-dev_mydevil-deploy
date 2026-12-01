@@ -1,0 +1,5 @@
+# Published preset versions and the SHA-256 of what each commits to (canonicalPreset in src/presets/index.js).
+# Never change a line: a changed preset is a new version (D16). Add a line for each new version.
+static@1 e73995e2aba721e86a1b0b3b1f5cd98da8f226db33a09b3028f31e3cf03fc1e6
+php@1 cab68fa2894097c780cc57d9d15dd96e49056976f5506ef46271821d824052ed
+node@1 c1277c290f050c3204c802e87c6efdba3609bc78fe80150cae403aeaad79ab7a

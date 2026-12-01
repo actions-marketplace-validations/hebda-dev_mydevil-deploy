@@ -1,20 +1,24 @@
 // @ts-check
 // The config file (mydevil-deploy.json, design: m3-config-presets-plan.md §2): the settings of the registry under
-// their action input names, plus `$schema`, `runtime` (src/runtime.js) and `environments`. Layers, lowest first: built-in defaults, the file's
-// top level, the chosen environment, then flags (CLI) or inputs (action). Every value remembers its origin, for
+// their action input names, plus `$schema`, `preset` (src/presets/), `runtime` (src/runtime.js) and `environments`. Layers, lowest first:
+// built-in defaults, the preset, the file's top level, the chosen environment, then flags (CLI) or inputs (action). Every value remembers its origin, for
 // `config print --show-origin`.
 import fs from 'node:fs';
 import { SETTINGS, CONFIG_KEYS, SECRET_KEYS, RENAMED, suggest } from './settings.js';
 import { MddError } from './errors.js';
 import { COMMAND_SETTINGS, expandPlaceholders, validateRuntime } from './runtime.js';
+import { findPreset, presetId } from './presets/index.js';
 
 /** Keys of the file that are not settings. */
-const STRUCTURAL_KEYS = Object.freeze(['$schema', 'runtime', 'environments']);
+const STRUCTURAL_KEYS = Object.freeze(['$schema', 'preset', 'runtime', 'environments']);
 const ENV_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /**
  * @typedef {{ value: unknown, origin: string }} Resolved
- * @typedef {{ values: Record<string, unknown>, origins: Record<string, string>, env: string, runtime: Record<string, string> }} ResolvedSettings
+ * @typedef {{
+ *   values: Record<string, unknown>, origins: Record<string, string>, env: string, runtime: Record<string, string>,
+ *   preset: Readonly<import('./presets/define.js').Preset> | null,
+ * }} ResolvedSettings
  */
 
 /**
@@ -55,6 +59,7 @@ function readConfigFile(file) {
   if (!isObject(data)) throw new MddError('MDD-115', `Config file ${file} must contain a JSON object`);
   checkKeys(data, file, true);
   if (data.$schema !== undefined && typeof data.$schema !== 'string') throw new MddError('MDD-115', `$schema in ${file} must be a string`);
+  findPreset(data.preset, file);
   validateRuntime(data.runtime, file);
   if (data.environments !== undefined) {
     if (!isObject(data.environments) || Object.keys(data.environments).length === 0) {
@@ -114,15 +119,18 @@ function resolveSettings({ file = '', env = '', flags = {} }) {
       origins[key] = origin;
     }
   };
+  const preset = findPreset(data.preset, file);
+  if (preset) apply(preset.settings, `preset ${presetId(preset)}`);
   apply(data, 'file');
   if (chosen) apply(/** @type {Record<string, Record<string, unknown>>} */ (data.environments)[chosen], `env:${chosen}`);
   apply(flags, 'flag');
   // Placeholders ({php}, {npm}…) become absolute paths of the runtime versions, whatever layer set the command.
-  const runtime = validateRuntime(data.runtime, file);
+  // The file's runtime overrides the preset's version by version.
+  const runtime = { ...preset?.runtime, ...validateRuntime(data.runtime, file) };
   for (const name of COMMAND_SETTINGS) {
     if (typeof values[name] === 'string') values[name] = expandPlaceholders(/** @type {string} */ (values[name]), runtime, name);
   }
-  return { values, origins, env: chosen, runtime };
+  return { values, origins, env: chosen, runtime, preset };
 }
 
 /**
@@ -144,9 +152,19 @@ function describeSettings(resolved) {
   return out;
 }
 
+/**
+ * What a deployment needs to know of the preset: its id and the website type it is made for (checked in preflight).
+ *
+ * @param {ResolvedSettings['preset']} preset
+ * @returns {{ id: string, siteType: string } | null}
+ */
+function presetInfo(preset) {
+  return preset ? { id: presetId(preset), siteType: preset.site_type } : null;
+}
+
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-export { STRUCTURAL_KEYS, readConfigFile, chooseEnvironment, resolveSettings, describeSettings };
+export { STRUCTURAL_KEYS, readConfigFile, chooseEnvironment, resolveSettings, describeSettings, presetInfo };

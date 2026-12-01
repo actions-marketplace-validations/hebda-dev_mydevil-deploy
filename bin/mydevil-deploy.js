@@ -14,7 +14,7 @@ import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
-import { describeSettings } from '../src/config.js';
+import { describeSettings, presetInfo } from '../src/config.js';
 import { runInit } from '../src/init.js';
 import { MddError } from '../src/errors.js';
 import { exportGitSource } from '../src/git.js';
@@ -122,7 +122,7 @@ async function main() {
   const settings = resolved.values;
   if (configCommand === 'print') return void printConfig(resolved, Boolean(args['show-origin']));
   // ~/.ssh/config (and with it a Host alias) only applies in local mode, not with MYDEVIL_SSH_KEY.
-  const cfg = readConfig(accessor(settings), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY });
+  const cfg = readConfig(accessor(settings), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY, preset: presetInfo(resolved.preset) });
   if (configCommand === 'validate') {
     const where = typeof args.config === 'string' ? args.config : 'the command line';
     if (JSON_MODE) return void emitJson({ type: 'config_valid', file: where, env: resolved.env });
@@ -248,12 +248,14 @@ function printConfig(resolved, showOrigin) {
   const all = describeSettings(resolved);
   const shown = (v) => (Array.isArray(v) ? v.join(', ') : String(v));
   const hasRuntime = Object.keys(resolved.runtime).length > 0;
-  if (JSON_MODE) return emitJson({ type: 'config', env: resolved.env, runtime: resolved.runtime, settings: showOrigin ? all : resolved.values });
+  const preset = presetInfo(resolved.preset)?.id ?? '';
+  if (JSON_MODE) return emitJson({ type: 'config', env: resolved.env, preset, runtime: resolved.runtime, settings: showOrigin ? all : resolved.values });
   if (!showOrigin) {
-    const out = hasRuntime ? { runtime: resolved.runtime, ...resolved.values } : resolved.values;
+    const out = { ...(preset ? { preset } : {}), ...(hasRuntime ? { runtime: resolved.runtime } : {}), ...resolved.values };
     return void process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
   }
   if (resolved.env) process.stdout.write(`# environment: ${resolved.env}\n`);
+  if (preset) process.stdout.write(`# preset: ${preset}\n`);
   if (hasRuntime) process.stdout.write(`# runtime: ${Object.entries(resolved.runtime).map(([k, v]) => `${k} ${v}`).join(', ')}\n`);
   const width = Math.max(...Object.keys(all).map((k) => k.length));
   for (const [name, { value, origin }] of Object.entries(all)) {

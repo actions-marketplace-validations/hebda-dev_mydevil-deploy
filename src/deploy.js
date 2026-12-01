@@ -23,9 +23,9 @@ const DEFAULT_EXCLUDES = ['.github/'];
  * (e.g. "prepare_command"): get.str(name, { required }), get.bool(name), get.list(name).
  * get.list returns null when the setting was not given at all (the default exclude list applies).
  * Does not touch the file system or the server; SSH credentials and the source directory are
- * resolved by the caller.
+ * resolved by the caller. `preset` ("node@1" and its website type) comes from the config file, for preflight.
  */
-function readConfig(get, { allowHostAlias = false } = {}) {
+function readConfig(get, { allowHostAlias = false, preset = null } = {}) {
   const host = validateSshHost(get.str('host', { required: true }), { allowAlias: allowHostAlias });
   const port = validatePort(get.str('port') || '22');
   const user = validateUsername(get.str('username', { required: true }));
@@ -88,7 +88,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
 
   const cfg = {
     host, port, user, target: '', del, dryRun, sourceGit, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep, rollbackOnFailure,
-    prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
+    prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect, preset,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
   if (targetRaw) setTarget(cfg, targetRaw);
@@ -207,6 +207,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
     if (cfg.domain) {
       const site = findSite(parseWwwList(await sshCapture('devil www list')), cfg.domain);
       siteType = site.type;
+      if (cfg.preset && site.type !== cfg.preset.siteType) {
+        stop('MDD-410', `${cfg.domain} is a "${site.type}" website, but preset ${cfg.preset.id} is made for "${cfg.preset.siteType}" websites`);
+      }
       if (!cfg.target) setTarget(cfg, defaultTarget(site));
       if (cfg.restart === 'true' && !RESTARTABLE.includes(site.type)) {
         throw new MddError('MDD-124', `restart: true, but ${cfg.domain} is a "${site.type}" website, which devil cannot restart`);

@@ -129,6 +129,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid placeholder.** Use {node}, {npm}, {npx}, {php}, {composer}, {python} or {pip}, with the matching runtime in the config file; write other braces with a space inside, e.g. { print }.
 
+### MDD-132
+
+**Invalid preset.** Name a preset with its version, e.g. "node@1"; the presets are listed in the documentation (Presets).
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201
@@ -202,6 +206,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 ### MDD-409
 
 **The rollback was not confirmed.** Answer y at the prompt, or pass --yes when no terminal is attached (scripts, CI).
+
+### MDD-410
+
+**The website type does not match the preset.** Choose the preset made for this website type, or change the type in the MyDevil panel (e.g. a Node.js website for node@1).
 
 ## Databases (5xx)
 
