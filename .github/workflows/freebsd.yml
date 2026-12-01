@@ -1,0 +1,37 @@
+# Runs the test suite on FreeBSD 14, the system MyDevil servers run: the scripts the tool sends to the
+# server, the substituted "ssh" of the end-to-end tests and rsync are exercised with FreeBSD's sh and
+# userland. No secrets; the VM gets only the checked-out repository.
+name: freebsd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'bin/**'
+      - 'test/**'
+      - '.github/workflows/freebsd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: '14.3'
+          copyback: false
+          prepare: pkg install -y node22 rsync
+          # Node.js 22 is the oldest supported line; npm is not installed, so the tests run through node.
+          run: |
+            node --version
+            rsync --version | head -1
+            node --test 'test/*.test.js'

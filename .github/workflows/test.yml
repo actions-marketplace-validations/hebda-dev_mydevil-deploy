@@ -18,6 +18,9 @@ jobs:
         # The action itself always runs on the runner's node24 runtime (action.yml).
         node: [22, 24, 26]
     name: test (Node.js ${{ matrix.node }})
+    env:
+      # test/remote-scripts.test.js: shellcheck and dash are on the runner, so a missing one is a failure here.
+      REQUIRE_SHELL_LINT: '1'
     steps:
       # Pin actions to a full commit SHA (not a tag) — tags can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +30,21 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+        if: matrix.node != 26
+      # Same tests with line, branch and function coverage of src/ and bin/; the thresholds may only go up.
+      - name: npm test with coverage
+        if: matrix.node == 26
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include='src/**' --test-coverage-include='bin/**'
+          --test-coverage-lines=95 --test-coverage-branches=85 --test-coverage-functions=95
+          'test/*.test.js'
+      # Open question from the v1.0 plan: does Ubuntu's rsync package ship rrsync (used by the agent tests)?
+      - name: rrsync on the runner
+        if: matrix.node == 26
+        run: |
+          dpkg -S "$(command -v rrsync)" 2>/dev/null || echo "rrsync is not installed by any package"
+          rsync --version | head -1
       # Renders every docs page through GitHub's Markdown API: fails on a link to a page that is not
       # part of the site, so broken docs never reach https://mydevil-deploy.hebda.dev.
       - name: Build the documentation site

@@ -4,7 +4,16 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as lib from '../src/lib.js';
+import * as workflow from '../src/workflow.js';
+import * as validate from '../src/validate.js';
+import * as ssh from '../src/ssh.js';
+import * as rsync from '../src/rsync.js';
+import * as remoteSh from '../src/remote/sh.js';
+import * as atomic from '../src/remote/atomic.js';
+import * as db from '../src/remote/db.js';
+
+// The building blocks of the action and the CLI, tested together (they lived in src/lib.js until M0).
+const lib = { ...workflow, ...validate, ...ssh, ...rsync, ...remoteSh, ...atomic, ...db };
 
 test('getInput / getBooleanInput / getMultilineInput', () => {
   const env = { INPUT_HOST: '  s1.mydevil.net ', INPUT_DELETE: 'true', INPUT_EXCLUDE: 'a\n\n# c\nb\r\n' };

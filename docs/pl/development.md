@@ -21,7 +21,7 @@ Testy mają trzy warstwy:
 
 | Warstwa | Gdzie | Co sprawdza |
 |---------|-------|-------------|
-| **Jednostkowe** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js`, `test/settings.test.js`, `test/errors.test.js` | walidacja, budowanie argumentów i skryptów zdalnych, parsowanie kluczy, skaner logów, przypięte SHA w przykładach z README i dokumentacji, linki i kotwice między stronami dokumentacji, generator strony dokumentacji, składnia `action.yml`, metadane i lista plików pakietu npm, dozwolone devDependencies, zgodność `action.yml`, `--help` i dokumentacji z rejestrem ustawień, kody błędów i ich opis |
+| **Jednostkowe** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js`, `test/settings.test.js`, `test/errors.test.js`, `test/remote-scripts.test.js` | walidacja, budowanie argumentów i skryptów zdalnych, parsowanie kluczy, skaner logów, przypięte SHA w przykładach z README i dokumentacji, linki i kotwice między stronami dokumentacji, generator strony dokumentacji, składnia `action.yml`, metadane i lista plików pakietu npm, dozwolone devDependencies, zgodność `action.yml`, `--help` i dokumentacji z rejestrem ustawień, kody błędów i ich opis, `dash -n` i `shellcheck` na każdym skrypcie wysyłanym na serwer |
 | **Lokalne end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | prawdziwy `rsync` z podstawionym lokalnym „ssh” (bez sieci): synchronizacja, `exclude`, `delete`, `dry_run`, komendy po deployu, restart, anulowanie, sprzątanie klucza, złośliwe parametry, tryb atomowy, warm-up, kopie baz i migracje; dla [CLI](cli.md): opcje i plik konfiguracyjny, lokalny i CI-owy tryb SSH, sprzątanie tymczasowego klucza, kreator `init` |
 | **Integracyjne** | `.github/workflows/integration.yml` (tylko CI) | sama akcja (`uses: ./`) na prawdziwym runnerze GitHuba z tymczasowym serwerem OpenSSH na `127.0.0.1` i jednorazowym kluczem, a potem kontrola bezpieczeństwa logów |
 
@@ -47,7 +47,9 @@ przekierowanie do pobrania logu jest wykonywane bez niego.
 
 Wymagania runnera: Linux/macOS z `ssh` i `rsync` (są na `ubuntu-latest`). Windows nie jest wspierany.
 
-CI uruchamia testy na Node.js 22, 24 i 26; sama akcja działa na runtime Node.js 24 runnera. Dependabot aktualizuje przypięte do SHA akcje
+CI uruchamia testy na Node.js 22, 24 i 26 oraz na FreeBSD 14 w maszynie wirtualnej (`.github/workflows/freebsd.yml`),
+czyli na systemie serwerów MyDevil; sama akcja działa na runtime Node.js 24 runnera. Job z Node.js 26 mierzy też
+pokrycie `src/` i `bin/` i kończy się błędem poniżej 95% linii, 85% gałęzi lub 95% funkcji. Dependabot aktualizuje przypięte do SHA akcje
 w workflow; pakietów npm do aktualizowania nie ma. Dependabot nie edytuje plików Markdown, więc
 `test/readme-pins.test.js` blokuje pull request Dependabota, dopóki przykłady w README i w `docs/` nie dostaną nowego SHA —
 zaktualizuj je w tym samym pull requeście.
