@@ -1,0 +1,46 @@
+Usage: mydevil-deploy --host <host> --username <login> --target <dir> [options]
+       mydevil-deploy --config <file> [options]
+       mydevil-deploy init [--output <file>] [--force]
+
+Deploys a local directory to MyDevil.net via rsync over SSH (unofficial).
+
+Connection:
+  --host <host>                MyDevil SSH server, e.g. s1.mydevil.net, or a Host alias
+                               from ~/.ssh/config (not with MYDEVIL_SSH_KEY)
+  --port <port>                SSH port (default 22)
+  --username, -u <login>       MyDevil account login
+  --identity, -i <file>        Private key to use (default: ssh-agent / ~/.ssh/config)
+  --known-hosts <file>         known_hosts file to verify the server with
+                               (default: ~/.ssh/known_hosts; verification is always strict)
+
+What and where:
+  --source <dir>               Local directory to upload, inside the current directory (default .)
+  --target <dir>               Target directory on the server, relative to $HOME or absolute
+  --exclude <pattern>          rsync --exclude pattern; repeatable. Replaces the default (.github/);
+                               .git is always excluded
+  --delete                     Delete files on the server that do not exist in the source
+  --atomic                     Upload to <target>.next and swap it in (previous kept in <target>.prev)
+  --preserve <path>            Atomic mode: server copy of this path wins (e.g. .env); repeatable
+  --dry-run, -n                Only show what would change
+
+After the upload (run on the server):
+  --post-deploy-command <cmd>  e.g. "/usr/local/bin/npm24 ci --omit=dev"
+  --migrate-command <cmd>      e.g. "/usr/local/bin/npx24 prisma migrate deploy"
+  --db-backup <engine>         none | mysql | postgresql — backup right before migrations
+  --db-host, --db-name, --db-user, --db-backup-dir, --db-backup-keep
+  --restart-domain <domain>    Run "devil www restart <domain>"
+  --warmup-url <url>           Request this URL afterwards (cold start + smoke test)
+
+Setup:
+  init                         Ask for each setting (with a short explanation) and write a config
+                               file; --output <file> (default mydevil-deploy.json), --force to overwrite
+
+Other:
+  --config, -c <file>          JSON file with the settings above (snake_case keys, e.g. "dry_run");
+                               command-line options override it
+  --help, -h                   Show this help
+  --version, -v                Show the version
+
+CI without ssh-agent: set MYDEVIL_SSH_KEY (private key) and MYDEVIL_KNOWN_HOSTS (known_hosts
+entries); the key is written to a temporary 0600 file and removed afterwards, and ~/.ssh/config
+is ignored — the same isolation as the GitHub Action.
