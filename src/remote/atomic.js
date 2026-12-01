@@ -120,9 +120,10 @@ function validatePreserve(paths) {
 
 /**
  * Prepares the directory of the new release. Releases without a marker are leftovers of deployments that
- * failed before activation and are removed. Then the oldest releases are removed until `keep - 1` remain, so
- * after the swap (which adds the release that was live) there are `keep`, and the server never holds more
- * than `keep + 1` copies of the site (decision M2-D3; ids sort by time).
+ * failed before activation and are removed. Then releases are removed until `keep - 1` remain: those marked
+ * failed first (decision M2-D8), then the oldest, so after the swap (which adds the release that was live)
+ * there are `keep`, and the server never holds more than `keep + 1` copies of the site (decision M2-D3; ids
+ * sort by time).
  *
  * @param {{ releases: string, next: string, keep: number }} opts
  * @returns {string}
@@ -135,7 +136,10 @@ function releasesPrepareScript({ releases, next, keep }) {
     `set -e; mkdir -p ${releases}; ` +
       `for d in ${releases}/*; do if test -d "$d"; then if test -f "$d/.mydevil-deploy/release.json"; then :; else rm -rf "$d"; fi; fi; done; ` +
       `x=$(( $(ls -1 ${releases} | wc -l) - ${keep - 1} )); ` +
-      `if test "$x" -gt 0; then ls -1 ${releases} | LC_ALL=C sort | head -n "$x" | while read -r d; do rm -rf "${releases}/$d"; done; fi; ` +
+      `if test "$x" -gt 0; then { ` +
+      `for d in ${releases}/*; do if test -f "$d/.mydevil-deploy/failed"; then echo "\${d##*/}"; fi; done | LC_ALL=C sort; ` +
+      `for d in ${releases}/*; do if test -f "$d/.mydevil-deploy/failed"; then :; elif test -e "$d"; then echo "\${d##*/}"; fi; done | LC_ALL=C sort; ` +
+      `} | head -n "$x" | while read -r d; do rm -rf "${releases}/$d"; done; fi; ` +
       `mkdir ${next}`,
   );
 }
@@ -263,6 +267,18 @@ function releasesSwapScript({ live, releases, next, id }) {
 }
 
 /**
+ * Marks a release as failed (decision M2-D8): an automatic rollback replaced it. `releases` shows it, the
+ * default `rollback` target skips it, and pruning removes it first.
+ *
+ * @param {{ dir: string }} opts
+ * @returns {string}
+ */
+function markFailedScript({ dir }) {
+  assertSafeRemotePath(dir);
+  return remoteSh(`set -e; mkdir -p ${dir}/.mydevil-deploy; : > ${dir}/.mydevil-deploy/failed`);
+}
+
+/**
  * Lists the releases for `releases` and `rollback`: "LIVE <marker json>" for the live release, then
  * "REL <name> <0|1> <marker json>" for each kept release with a marker (1: marked failed, decision M2-D8).
  *
@@ -378,6 +394,7 @@ export {
   sharedLinkScript,
   releasesSwapScript,
   releasesListScript,
+  markFailedScript,
   parseReleasesList,
   rollbackTarget,
 };

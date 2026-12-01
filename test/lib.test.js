@@ -523,3 +523,20 @@ test('rollbackTarget: --to, else the newest kept release older than the live one
   assert.throws(() => lib.rollbackTarget([rel('20261201-130000-cccc', { live: true })], ''), /MDD-408: No earlier release/);
   assert.equal(lib.rollbackTarget([rel('20261201-100000-aaaa')], '').id, '20261201-100000-aaaa', 'no live release: the newest kept');
 });
+
+test('markFailedScript and pruning: failed releases are removed before older ones', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'failed-'));
+  try {
+    const R = path.join(dir, 'www.releases');
+    for (const id of ['20261201-100000-aaaa', '20261201-110000-bbbb', '20261201-120000-cccc']) release(path.join(R, id), id);
+    const mark = runRemote(lib.markFailedScript({ dir: 'www.releases/20261201-120000-cccc' }), dir);
+    assert.equal(mark.status, 0, mark.stderr);
+    assert.ok(fs.existsSync(path.join(R, '20261201-120000-cccc', '.mydevil-deploy', 'failed')));
+    // keep 3: two may stay, so one goes: the failed one, although it is the newest.
+    const r = runRemote(lib.releasesPrepareScript({ releases: 'www.releases', next: 'www.releases/20261201-130000-dddd', keep: 3 }), dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readdirSync(R).sort(), ['20261201-100000-aaaa', '20261201-110000-bbbb', '20261201-130000-dddd']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

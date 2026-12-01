@@ -24,7 +24,8 @@ już jest na serwerze), a `activate` przywraca wcześniejsze wydanie.
 [`--json`](cli.md#wyjście-json---json) w CLI wypisuje te same zdarzenia jako linie JSON.
 
 Nieudany krok kończy wdrożenie: jego grupa zamyka się z [kodem błędu](errors.md), a kolejne kroki się nie
-wykonują. W trybie atomowym błąd przed `activate` nie dotyka działającej strony.
+wykonują. W trybie atomowym błąd przed `activate` nie dotyka działającej strony, a błąd po nim (`after_activate`,
+`restart`, `health`) przywraca poprzednie wydanie: zob. [Automatyczny rollback](rollback.md#automatyczny-rollback).
 
 Przy `dry_run` nic się na serwerze nie zmienia. `preflight` tylko czyta: stronę, wynik strażnika uploadu, to,
 czy blokada jest zajęta, i czy katalog docelowy wymaga `adopt`; sprawdzenie, które zatrzymałoby deploy, staje

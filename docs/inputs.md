@@ -12,6 +12,7 @@
 | `target`              | yes, or `domain` |                      | server directory, relative to `$HOME` or absolute; with `domain` defaults to the site's public directory |
 | `strategy`            | no       | `atomic`             | `atomic`: upload a new release to `<target>.releases/<id>`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
 | `keep_releases`       | no       | `2`                  | `strategy: atomic` only: earlier releases kept in `<target>.releases` (1–20); each is a full copy of the site |
+| `rollback_on_failure` | no       | `true`               | `strategy: atomic` only: `true` (default) or `false` — roll back when a step after the swap fails; see [Automatic rollback](rollback.md#automatic-rollback) |
 | `adopt`               | no       | `false`              | allow the first atomic deployment into a directory not created by this tool; a copy is kept in `<target>.pre-mydevil-deploy` |
 | `delete`              | no       | `false`              | `strategy: sync` only: delete files missing from the source (`--delete-after`) |
 | `exclude`             | no       | `.github/`           | rsync patterns, one per line; replaces the default. `.git` is **always** excluded; patterns starting with `!`, `+` or `-` (rsync rule syntax) are rejected |

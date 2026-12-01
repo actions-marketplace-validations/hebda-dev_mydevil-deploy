@@ -11,6 +11,23 @@ Po podmianie rollback wykonuje te same kroki co deploy: `after_activate_command`
 [migracje](migrations.md) powinny być zgodne wstecz (expand → deploy → contract). Jeśli migrację trzeba odwrócić,
 odtwórz kopię bazy zrobioną przez nieudany deploy (zob. wyjście `db_backup_file`).
 
+## Automatyczny rollback
+
+Przy `strategy: atomic`, gdy krok po podmianie się nie uda (`after_activate_command`, restart albo
+[health check](inputs.md)), deploy sam robi rollback:
+
+1. Nowe wydanie zostaje oznaczone jako nieudane i przeniesione do `<target>.releases`; poprzednie wraca na miejsce.
+2. Dla poprzedniego wydania wykonują się `after_activate_command`, restart i health check. Jeśli któryś z nich też
+   się nie uda, job to zgłosi, ale drugiego rollbacku nie będzie.
+3. Job kończy się błędem z kodem kroku, który zawiódł, a komunikat mówi, które wydanie działa.
+
+Nieudane wydanie zostaje w `<target>.releases` do sprawdzenia (`releases` oznacza je jako `failed`). Zwykły
+`rollback` nigdy do niego nie wraca, a następny deploy usuwa nieudane wydania przed starszymi. Pierwszy deploy nie
+ma dokąd wrócić: nowe wydanie zostaje na produkcji, a job kończy się błędem.
+
+`rollback_on_failure: false` to wyłącza: po nieudanym sprawdzeniu nowe wydanie zostaje na produkcji. Migracje i tu
+nie są cofane.
+
 ## Z własnego komputera (CLI)
 
 Polecenia przyjmują te same ustawienia co deploy, np. z pliku konfiguracyjnego:
@@ -30,7 +47,7 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
 npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
 ```
 
-Bez `--to` celem jest najnowsze zachowane wydanie starsze od działającego. Polecenie pokazuje, co zrobi, i pyta,
+Bez `--to` celem jest najnowsze zachowane wydanie starsze od działającego i nieoznaczone jako nieudane. Polecenie pokazuje, co zrobi, i pyta,
 zanim cokolwiek zmieni. `--to <id>` wskazuje konkretne wydanie (także nowsze, żeby wrócić „do przodu” po
 rollbacku), `--yes` pomija pytanie (potrzebne w skryptach, gdzie nie ma terminala), a `--dry-run` pokazuje tylko
 plan. `releases --json` i `rollback --json` wypisują linie JSON (zob. [Wyjście JSON](cli.md#wyjście-json---json)).

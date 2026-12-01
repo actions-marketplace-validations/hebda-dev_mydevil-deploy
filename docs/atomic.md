@@ -54,7 +54,9 @@ every deployment is a new release, prepared next to the live one and swapped in 
   point to a directory that no longer exists after the swap. Generate such files in `after_activate_command`,
   at runtime, or with relative paths.
 - **Rollback**: the previous release is ready in `<target>.releases`; making it live again is instant and needs
-  no upload — see [Rollback](rollback.md). Or redeploy an older tag (see the release example above).
+  no upload — see [Rollback](rollback.md). When a step after the swap fails (e.g. the health check), the
+  deployment does it by itself ([Automatic rollback](rollback.md#automatic-rollback)). Or redeploy an older tag
+  (see the release example above).
 - **Set `domain` for Node.js, Python and Ruby apps.** On a MyDevil server (checked in December 2026) PHP and
   static sites serve the new release right after the swap, but an app keeps running its old code until it is
   restarted; with `domain` that restart happens automatically.

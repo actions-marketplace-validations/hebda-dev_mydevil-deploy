@@ -11,6 +11,23 @@ After the swap the rollback runs the same steps as a deployment: `after_activate
 [migrations](migrations.md) should be backward compatible (expand → deploy → contract). If a migration has to be
 undone, restore the database backup that the failed deployment made (see the `db_backup_file` output).
 
+## Automatic rollback
+
+With `strategy: atomic`, when a step after the swap fails (`after_activate_command`, the restart or the
+[health check](inputs.md)), the deployment rolls back by itself:
+
+1. The new release is marked failed and moved to `<target>.releases`; the previous release is swapped back in.
+2. `after_activate_command`, the restart and the health check run for the previous release. If one of them fails
+   too, the job reports it, but there is no second rollback.
+3. The job fails with the code of the step that failed, and the message says which release is live.
+
+A failed release stays in `<target>.releases` for inspection (`releases` marks it `failed`). A plain `rollback`
+never goes back to it, and the next deployment removes failed releases before older ones. The first deployment
+has nothing to go back to: the new release stays live and the job fails.
+
+`rollback_on_failure: false` turns this off: the new release stays live after a failed check. Migrations are not
+reverted here either.
+
 ## From your machine (CLI)
 
 The commands take the same settings as a deployment, e.g. from the config file:
@@ -30,7 +47,7 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
 npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
 ```
 
-Without `--to`, the target is the newest kept release that is older than the live one. The command shows what it
+Without `--to`, the target is the newest kept release that is older than the live one and not marked failed. The command shows what it
 is about to do and asks before changing anything. Use `--to <id>` to pick a release (also a newer one, to go
 forward again after a rollback), `--yes` to skip the question (needed in scripts, where there is no terminal), and
 `--dry-run` to see the plan only. `releases --json` and `rollback --json` print JSON lines (see

@@ -23,7 +23,9 @@ The action's [job summary](inputs.md#outputs) lists every step with its result a
 [`--json`](cli.md#json-output---json) prints the same events as JSON lines.
 
 A failing step ends the deployment: its group closes with the [error code](errors.md), and no later step
-runs. In atomic mode a failure before `activate` leaves the live site untouched.
+runs. In atomic mode a failure before `activate` leaves the live site untouched, and a failure after it
+(`after_activate`, `restart`, `health`) makes the previous release live again: see
+[Automatic rollback](rollback.md#automatic-rollback).
 
 With `dry_run` nothing changes on the server. `preflight` only reads: the website, the upload guard, whether
 the lock is held and whether the target needs `adopt`; a check that would stop the deployment becomes a

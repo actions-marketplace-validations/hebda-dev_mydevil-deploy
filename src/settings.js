@@ -176,6 +176,22 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'rollback_on_failure',
+    type: 'string',
+    action: {
+      required: false,
+      // Empty, not 'true': the deployment reads empty as true, and the CLI then needs no negated flag.
+      default: '',
+      description:
+        'strategy atomic only: when after_activate_command, the restart or the health check fails after the swap, make the previous release live again (then run those steps for it, without another rollback). "true" (the default) or "false". The job fails either way.',
+    },
+    cli: { arg: '<true|false>', help: ['strategy atomic: roll back when a step after the swap fails', '(default true)'] },
+    summary: {
+      en: '`strategy: atomic` only: `true` (default) or `false` — roll back when a step after the swap fails; see [Automatic rollback](rollback.md#automatic-rollback)',
+      pl: 'tylko `strategy: atomic`: `true` (domyślnie) albo `false` — rollback, gdy krok po podmianie się nie uda; zob. [Automatyczny rollback](rollback.md#automatyczny-rollback)',
+    },
+  },
+  {
     name: 'adopt',
     type: 'boolean',
     action: {
