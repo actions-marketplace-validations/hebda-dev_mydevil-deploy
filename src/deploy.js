@@ -7,6 +7,7 @@ import { buildRsyncArgs } from './rsync.js';
 import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
+import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
 import { runSteps, stepLogger } from './steps.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
@@ -29,35 +30,27 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   if (atomic && del) {
     throw new MddError('MDD-123', 'delete works only with strategy: sync; with strategy: atomic the new release replaces the old one anyway');
   }
-  // Atomic mode always replaces the whole directory, so it gets the same depth guard as delete.
-  const target = validateTarget(get.str('target', { required: true }), { allowDelete: del || atomic });
+  const domainRaw = get.str('domain');
+  const domain = domainRaw ? validateDomain(domainRaw) : '';
+  const restart = validateRestart(get.str('restart'));
+  if (restart === 'true' && !domain) throw new MddError('MDD-124', 'restart: true needs domain (the website to restart)');
+  const targetRaw = get.str('target');
+  if (!targetRaw && !domain) throw new MddError('MDD-101', 'Missing required setting: target (or domain, to use the website\'s public directory)');
   const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
   const preserve = validatePreserve(get.list('preserve') ?? []);
   if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
   const prepareCmd = get.str('prepare_command');
   const afterCmd = get.str('after_activate_command');
-  const restartRaw = get.str('restart_domain');
-  const restartDomain = restartRaw ? validateDomain(restartRaw) : '';
+  // health_url: "off" disables the check; without a value, a domain is checked at https://<domain>/.
   const healthRaw = get.str('health_url');
-  const healthUrl = healthRaw ? validateHealthUrl(healthRaw) : '';
+  const healthUrl =
+    healthRaw.toLowerCase() === 'off' ? '' : healthRaw ? validateHealthUrl(healthRaw) : domain ? `https://${domain}/` : '';
   const healthExpect = validateHealthExpect(get.str('health_expect'));
 
   // Migrations: any tool, run on the server. Optional database backup right before them.
   const migrateCmd = get.str('migrate_command');
 
-  // Atomic mode: validated before anything touches the server.
-  const paths = atomic ? atomicPaths(target) : null;
-  if (paths) {
-    validateAtomicExcludes(excludes);
-    for (const [name, cmd] of [['prepare_command', prepareCmd], ['migrate_command', migrateCmd]]) {
-      if (cmd && refersToLiveDir(cmd, paths)) {
-        throw new MddError('MDD-113', 
-          `${name} refers to the live directory ${paths.live}. In atomic mode it already runs inside ` +
-            `${paths.next} (the new release); remove the cd/path to the live directory from the command.`,
-        );
-      }
-    }
-  }
+  if (atomic) validateAtomicExcludes(excludes);
   const dbEngine = validateDbEngine(get.str('db_backup'));
   let db = null;
   if (dbEngine) {
@@ -73,10 +66,39 @@ function readConfig(get, { allowHostAlias = false } = {}) {
     };
   }
 
-  return {
-    host, port, user, target, del, dryRun, strategy, atomic, paths, excludes, preserve,
-    prepareCmd, migrateCmd, afterCmd, db, restartDomain, healthUrl, healthExpect,
+  const cfg = {
+    host, port, user, target: '', del, dryRun, strategy, atomic, paths: null, excludes, preserve,
+    prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
+  // Without target, the target (and everything that depends on it) is set in preflight from the website.
+  if (targetRaw) setTarget(cfg, targetRaw);
+  return cfg;
+}
+
+/**
+ * Sets the target and checks everything that depends on it, before anything changes on the server.
+ * Atomic mode always replaces the whole directory, so it gets the same depth guard as delete.
+ */
+function setTarget(cfg, raw) {
+  cfg.target = validateTarget(raw, { allowDelete: cfg.del || cfg.atomic });
+  cfg.paths = cfg.atomic ? atomicPaths(cfg.target) : null;
+  if (cfg.paths) {
+    for (const [name, cmd] of [['prepare_command', cfg.prepareCmd], ['migrate_command', cfg.migrateCmd]]) {
+      if (cmd && refersToLiveDir(cmd, cfg.paths)) {
+        throw new MddError('MDD-113',
+          `${name} refers to the live directory ${cfg.paths.live}. In atomic mode it already runs inside ` +
+            `${cfg.paths.next} (the new release); remove the cd/path to the live directory from the command.`,
+        );
+      }
+    }
+  }
+}
+
+/** restart: auto (by site type), true or false. */
+function validateRestart(raw) {
+  const v = raw.trim().toLowerCase() || 'auto';
+  if (!['auto', 'true', 'false'].includes(v)) throw new MddError('MDD-124', `restart must be auto, true or false, not "${raw}"`);
+  return v;
 }
 
 /**
@@ -89,15 +111,47 @@ function readConfig(get, { allowHostAlias = false } = {}) {
  *               without `event`, steps are reported as plain lines through `info`
  */
 async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
-  const { host, user, target, del, dryRun, atomic, paths, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
+  const { host, user, del, dryRun, atomic, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
   const remote = `${user}@${host}`;
   const emit = io.event ?? stepLogger(io.info, { groups: false });
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
+  const sshCapture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
   const rsync = (opts) =>
     io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
   const step = (name, run, skip) => (run ? { name, run } : { name, skip });
+
+  // preflight: read-only checks before anything changes on the server.
+  let siteType = '';
+  const preflight = step(
+    'preflight',
+    cfg.domain &&
+      (async () => {
+        const site = findSite(parseWwwList(await sshCapture('devil www list')), cfg.domain);
+        siteType = site.type;
+        if (!cfg.target) setTarget(cfg, defaultTarget(site));
+        if (cfg.restart === 'true' && !RESTARTABLE.includes(site.type)) {
+          throw new MddError('MDD-124', `restart: true, but ${cfg.domain} is a "${site.type}" website, which devil cannot restart`);
+        }
+        io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
+      }),
+    'domain not set',
+  );
+  const restartStep = {
+    name: 'restart',
+    lazy: () => {
+      if (!cfg.domain) return { skip: 'domain not set' };
+      if (cfg.restart === 'false') return { skip: 'restart: false' };
+      if (!RESTARTABLE.includes(siteType)) return { skip: `${siteType} websites have no restart` };
+      return {
+        run: async () => {
+          io.info(`Restart: devil www restart ${cfg.domain}`);
+          await ssh(`devil www restart ${cfg.domain}`);
+        },
+      };
+    },
+  };
 
   if (dryRun) {
     // In atomic mode the preview compares against the live directory: that is what will change.
@@ -105,11 +159,11 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
     const skipped = 'dry run';
     await runSteps(
       [
-        step('preflight', null, 'no checks yet'),
+        preflight,
         step('upload', async () => {
-          io.info(`Dry run: ${sourceLabel} -> ${host}:${target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
+          io.info(`Dry run: ${sourceLabel} -> ${host}:${cfg.target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
           const previewExcludes = atomic ? [...excludes, ...preserve.map((p) => `/${p}`)] : excludes;
-          await rsync({ target, del: del || atomic, excludes: previewExcludes });
+          await rsync({ target: cfg.target, del: del || atomic, excludes: previewExcludes });
         }),
         ...['shared', 'prepare', 'migrate', 'activate', 'after_activate', 'restart', 'health'].map((n) => step(n, null, skipped)),
         step('cleanup', async () => {
@@ -124,8 +178,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
   let backupFile = null;
   await runSteps(
     [
-      step('preflight', null, 'no checks yet'),
+      preflight,
       step('upload', async () => {
+        const { target, paths } = cfg;
         if (atomic) {
           io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
           await ssh(atomicPrepareScript(paths));
@@ -141,8 +196,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
           (async () => {
             // Excluded paths belong to the server (as in the default mode): copy them into the new release.
             io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
-            await ssh(atomicCarryOverScript({ ...paths, excludes }));
-            const preserveScript = atomicPreserveScript({ ...paths, preserve });
+            await ssh(atomicCarryOverScript({ ...cfg.paths, excludes }));
+            const preserveScript = atomicPreserveScript({ ...cfg.paths, preserve });
             if (preserveScript) {
               io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
               await ssh(preserveScript);
@@ -156,8 +211,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
           (async () => {
             if (atomic) {
               // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
-              io.info(`Running prepare_command in ${paths.next}/ ...`);
-              await ssh(`cd ${paths.next} && ${prepareCmd}`);
+              io.info(`Running prepare_command in ${cfg.paths.next}/ ...`);
+              await ssh(`cd ${cfg.paths.next} && ${prepareCmd}`);
             } else {
               io.info('Running prepare_command on the server...');
               await ssh(prepareCmd);
@@ -169,7 +224,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         'migrate',
         migrateCmd &&
           (async () => {
-            backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? paths.next : null);
+            backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? cfg.paths.next : null);
           }),
         'migrate_command not set',
       ),
@@ -177,8 +232,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         'activate',
         atomic &&
           (async () => {
-            io.info(`Swapping releases (previous one kept in ${paths.prev}/)`);
-            await ssh(atomicSwapScript(paths));
+            io.info(`Swapping releases (previous one kept in ${cfg.paths.prev}/)`);
+            await ssh(atomicSwapScript(cfg.paths));
           }),
         'files are live after the upload (strategy: sync)',
       ),
@@ -187,8 +242,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         afterCmd &&
           (async () => {
             if (atomic) {
-              io.info(`Running after_activate_command in ${paths.live}/ ...`);
-              await ssh(`cd ${paths.live} && ${afterCmd}`);
+              io.info(`Running after_activate_command in ${cfg.paths.live}/ ...`);
+              await ssh(`cd ${cfg.paths.live} && ${afterCmd}`);
             } else {
               io.info('Running after_activate_command on the server...');
               await ssh(afterCmd);
@@ -196,16 +251,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
           }),
         'after_activate_command not set',
       ),
-      step(
-        'restart',
-        cfg.restartDomain &&
-          (async () => {
-            io.info(`Restart: devil www restart ${cfg.restartDomain}`);
-            await ssh(`devil www restart ${cfg.restartDomain}`);
-          }),
-        'restart_domain not set',
-      ),
-      step('health', cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)), 'health_url not set'),
+      restartStep,
+      step('health', cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)), 'health_url not set (or off)'),
       step('cleanup', async () => {
         io.info('Deployment finished successfully.');
       }),
@@ -255,6 +302,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
  */
 async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, delayMs = 3000 } = {}) {
   const wanted = expect.min === expect.max ? `HTTP ${expect.min}` : `HTTP ${expect.min}-${expect.max}`;
+  let lastError = '';
   for (let i = 1; i <= attempts; i++) {
     io.info(`Health check ${i}/${attempts}: GET ${url}`);
     try {
@@ -271,11 +319,16 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
       }
     } catch (e) {
       if (e instanceof MddError && e.code === 'MDD-403') throw e;
-      io.info(`Health check request failed: ${e.message}`);
+      lastError = `${e.message} ${e.cause?.code ?? ''}`;
+      io.info(`Health check request failed: ${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}`);
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, delayMs));
   }
-  throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts`);
+  // A new website has no certificate at first (seen on MyDevil, 2026-12-01): say how to check it anyway.
+  const certHint = /CERT|certificate/i.test(lastError)
+    ? ' The site has no valid HTTPS certificate yet: set health_url to an http:// URL, or "off", until it has one.'
+    : '';
+  throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts.${certHint}`);
 }
 
 export { readConfig, deploy, DEFAULT_EXCLUDES };

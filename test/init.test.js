@@ -33,7 +33,7 @@ test('init: atomic Node.js app, defaults accepted with Enter, only non-defaults 
     's1.mydevil.net', '', 'login', 'dist', // host, port, username, source
     'y', '', '.env', // atomic, exclude, preserve
     'domains/example.com/public_nodejs', 'npm ci --omit=dev', '', // target, prepare, migrate
-    '', '', 'https://example.com/', // after_activate, restart (default from target), health
+    '', '', 'https://example.com/', // after_activate, domain (default from target), health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(readCfg(dir), {
@@ -44,7 +44,7 @@ test('init: atomic Node.js app, defaults accepted with Enter, only non-defaults 
     preserve: ['.env'],
     target: 'domains/example.com/public_nodejs',
     prepare_command: 'npm ci --omit=dev',
-    restart_domain: 'example.com',
+    domain: 'example.com',
     health_url: 'https://example.com/',
   });
   assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  Uploads into <target>\.next/);
@@ -58,7 +58,7 @@ test('init: invalid answers are explained and asked again', () => {
     'n', 'y', // atomic, delete
     '!.git', 'node_modules/, .env', // exclude
     'domains', 'domains/example.com/public_html', // target: too shallow for delete, then fine
-    '', '', '', '', '', // prepare, migrate, after_activate, restart, health
+    '', '', '', '', '', // prepare, migrate, after_activate, domain (from target), health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /! Invalid host: not a host/);
@@ -73,6 +73,7 @@ test('init: invalid answers are explained and asked again', () => {
     delete: true,
     exclude: ['node_modules/', '.env'],
     target: 'domains/example.com/public_html',
+    domain: 'example.com',
   });
 });
 
@@ -85,7 +86,7 @@ test('init: atomic commands must not cd into the live directory; database backup
     'cd domains/example.com/public_nodejs && npm ci', 'npm ci', // prepare: rejected, then fine
     'npx prisma migrate deploy',
     'sqlite', 'mysql', 'mysql1.mydevil.net', 'm1234_app', '', '', '5', // db_backup … keep
-    '', '-', '', // after_activate, restart: none, health
+    '', '-', '', // after_activate, domain: none, health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /! In atomic mode prepare_command already runs inside domains\/example\.com\/public_nodejs\.next/);

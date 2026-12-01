@@ -148,6 +148,13 @@ const CODES = Object.freeze({
     title: { en: 'Invalid strategy', pl: 'Nieprawidłowa strategia' },
     fix: { en: 'Use strategy atomic or sync; delete works only with sync.', pl: 'Użyj strategy atomic albo sync; delete działa tylko z sync.' },
   },
+  'MDD-124': {
+    title: { en: 'Restart not possible', pl: 'Restart niemożliwy' },
+    fix: {
+      en: 'restart is auto, true or false; true needs domain, and devil restarts only Node.js, Python and Ruby websites.',
+      pl: 'restart to auto, true albo false; true wymaga domain, a devil restartuje tylko strony Node.js, Python i Ruby.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {
@@ -199,6 +206,20 @@ const CODES = Object.freeze({
     fix: {
       en: 'Make health_url point at a page that answers as health_expect says, and check the app\'s logs on the server.',
       pl: 'Ustaw health_url na stronę, która odpowiada tak, jak mówi health_expect, i sprawdź logi aplikacji na serwerze.',
+    },
+  },
+  'MDD-404': {
+    title: { en: 'Unexpected output of devil', pl: 'Nieoczekiwane wyjście devil' },
+    fix: {
+      en: 'MyDevil may have changed the devil tool. Set target and restart explicitly, and report it with the output (without your login or domains).',
+      pl: 'MyDevil mógł zmienić narzędzie devil. Ustaw target i restart jawnie i zgłoś to razem z wyjściem (bez loginu i domen).',
+    },
+  },
+  'MDD-405': {
+    title: { en: 'The website does not fit the settings', pl: 'Strona nie pasuje do ustawień' },
+    fix: {
+      en: 'Check domain against the MyDevil panel (devil www list): it must exist, and a site without a public directory (e.g. proxy) needs target.',
+      pl: 'Sprawdź domain w panelu MyDevil (devil www list): domena musi istnieć, a strona bez katalogu publicznego (np. proxy) wymaga target.',
     },
   },
   'MDD-501': {

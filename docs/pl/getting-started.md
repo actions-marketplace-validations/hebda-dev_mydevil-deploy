@@ -85,10 +85,12 @@ jobs:
             node_modules/
             .env
           prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
-          restart_domain: example.com
+          domain: example.com
 ```
 
-Dla strony statycznej/PHP: `target: domains/example.com/public_html`, bez `restart_domain`.
+Z `domain` narzędzie przed wysłaniem sprawdza stronę przez `devil www list`, restartuje aplikacje Node.js, Python i
+Ruby, a na koniec odpytuje `https://example.com/`. Dla strony statycznej/PHP: `target: domains/example.com/public_html`
+(albo bez `target`: `domain` sam go ustali); strony PHP nie są restartowane.
 
 ### Używaj npm z wersji Node.js Twojej strony
 

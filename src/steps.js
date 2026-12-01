@@ -27,7 +27,9 @@ const STEP_NAMES = Object.freeze([
 /**
  * One planned step: `run` when it does something in this deployment, otherwise `skip` with the reason.
  *
- * @typedef {{ name: string, run?: () => Promise<void>, skip?: string }} Step
+ * `lazy` decides at the step's turn, e.g. from what preflight found on the server.
+ *
+ * @typedef {{ name: string, run?: () => Promise<void>, skip?: string, lazy?: () => { run?: () => Promise<void>, skip?: string } }} Step
  */
 
 /**
@@ -44,7 +46,8 @@ async function runSteps(steps, emit, now = Date.now) {
   if (names.join() !== STEP_NAMES.join()) {
     throw new MddError('MDD-902', `Steps out of order: ${names.join(', ')}`); // a bug in the caller, never user input
   }
-  for (const [i, step] of steps.entries()) {
+  for (const [i, planned] of steps.entries()) {
+    const step = planned.lazy ? { name: planned.name, ...planned.lazy() } : planned;
     if (!step.run) {
       emit({ type: 'step_skip', step: step.name, reason: step.skip ?? 'nothing to do' });
       continue;

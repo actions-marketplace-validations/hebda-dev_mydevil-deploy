@@ -1,0 +1,5 @@
+Nazwa domeny                           Typ      Katalog / Adres docelowy
+
+example.com                              nodejs   /usr/home/login/domains/example.com
+login.usermd.net                         php      /usr/home/login/domains/login.usermd.net
+api.example.com                          proxy    http://127.0.0.1:30988

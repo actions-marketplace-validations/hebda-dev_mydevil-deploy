@@ -48,13 +48,13 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 |---|---|
 | `--host`, `--port`, `--username` (`-u`) | `host`, `port`, `username`. In local mode `--host` may also be a `Host` alias from `~/.ssh/config` |
 | `--source` | `source`, relative to the current directory. It must stay inside it, so `..` is rejected |
-| `--target` | `target` |
+| `--domain`, `--target` | `domain`, `target` |
 | `--exclude <pattern>` | `exclude`. Repeat the option for several patterns. Giving it replaces the default (`.github/`) |
 | `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` or `sync`), `delete`, `dry_run` |
 | `--preserve <path>` | `preserve`, repeatable |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | the [database backup](migrations.md) inputs |
-| `--after-activate-command`, `--restart-domain` | `after_activate_command`, `restart_domain` |
+| `--after-activate-command`, `--restart` | `after_activate_command`, `restart` |
 | `--health-url`, `--health-expect` | `health_url`, `health_expect` |
 | `--identity <file>` (`-i`) | private key to use (see [Authentication](#authentication)) |
 | `--known-hosts <file>` | known_hosts file to verify the server with |
@@ -111,7 +111,7 @@ Settings you repeat on every deploy can live in a JSON file, created by `init` o
   "strategy": "atomic",
   "exclude": [".github/", "node_modules/", ".env"],
   "prepare_command": "/usr/local/bin/npm24 ci --omit=dev",
-  "restart_domain": "example.com",
+  "domain": "example.com",
   "health_url": "https://example.com/"
 }
 ```

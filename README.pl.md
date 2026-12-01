@@ -89,10 +89,12 @@ jobs:
             node_modules/
             .env
           prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
-          restart_domain: example.com
+          domain: example.com
 ```
 
-Dla strony statycznej/PHP: `target: domains/example.com/public_html`, bez `restart_domain`.
+Z `domain` narzędzie przed wysłaniem sprawdza stronę przez `devil www list`, restartuje aplikacje Node.js, Python i
+Ruby, a na koniec odpytuje `https://example.com/`. Dla strony statycznej/PHP: `target: domains/example.com/public_html`
+(albo bez `target`: `domain` sam go ustali); strony PHP nie są restartowane.
 `npm24` oznacza npm tej wersji Node.js, którą wybrałeś dla strony w panelu MyDevil
 ([dlaczego](docs/pl/getting-started.md#używaj-npm-z-wersji-nodejs-twojej-strony)).
 

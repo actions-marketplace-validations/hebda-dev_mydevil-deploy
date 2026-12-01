@@ -46,8 +46,9 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
  * Runs a program without a shell. Its output is wrapped in ::stop-commands::,
  * so e.g. a malicious file name cannot trigger a runner workflow command.
  */
-function run(cmd, args) {
+function run(cmd, args, opts = {}) {
   return runProcess(cmd, args, {
+    ...opts,
     stopCommands: true,
     onSpawn: (child) => {
       currentChild = child;

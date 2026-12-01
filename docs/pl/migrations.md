@@ -43,7 +43,7 @@ Z `db_backup` akcja zrzuca bazę **tuż przed** `migrate_command`; jeśli zrzut 
           db_host: mysql1.mydevil.net
           db_name: m1111_app
           db_user: m1111
-          restart_domain: example.com
+          domain: example.com
           health_url: https://example.com/
 ```
 

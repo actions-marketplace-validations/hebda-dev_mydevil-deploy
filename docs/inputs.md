@@ -8,7 +8,8 @@
 | `ssh_private_key`     | yes      |                      | private key (no passphrase), from `secrets` |
 | `known_hosts`         | yes      |                      | server known_hosts entry/entries |
 | `source`              | no       | `.`                  | directory in the workspace; its **contents** are uploaded |
-| `target`              | yes      |                      | server directory, relative to `$HOME` or absolute |
+| `domain`              | no       |                      | website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url` |
+| `target`              | yes, or `domain` |                      | server directory, relative to `$HOME` or absolute; with `domain` defaults to the site's public directory |
 | `strategy`            | no       | `sync`               | `atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |
 | `delete`              | no       | `false`              | `strategy: sync` only: delete files missing from the source (`--delete-after`) |
 | `exclude`             | no       | `.github/`           | rsync patterns, one per line; replaces the default. `.git` is **always** excluded; patterns starting with `!`, `+` or `-` (rsync rule syntax) are rejected |
@@ -23,8 +24,8 @@
 | `db_backup_dir`       | no       | `mydevil-deploy-backups` | relative to the home directory, never inside `public_*` |
 | `db_backup_keep`      | no       | `10`                 | newest backups to keep per database |
 | `after_activate_command` | no       |                      | command run on the server after the new files are live (atomic: in the live directory, after the swap) |
-| `restart_domain`      | no       |                      | `devil www restart <domain>` |
-| `health_url`          | no       |                      | URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once) |
+| `restart`             | no       | `auto`               | `auto`: `devil www restart <domain>` for Node.js, Python and Ruby websites, skipped for others; `true` or `false` |
+| `health_url`          | no       |                      | URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once); with `domain` defaults to `https://<domain>/`, `off` disables it |
 | `health_expect`       | no       | `200-399`            | status code or range (e.g. `200`, `200-399`), or a text the page must contain |
 
 The steps these inputs drive, and their order, are described in [Deployment steps](steps.md). A failure in any

@@ -26,9 +26,14 @@ inputs:
     description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.'
     required: false
     default: '.'
+  domain:
+    description: 'The website as in the MyDevil panel, e.g. example.com. It is looked up with "devil www list" before anything changes on the server, and sets the defaults of target (the site''s public directory), restart and health_url (https://<domain>/).'
+    required: false
+    default: ''
   target:
-    description: 'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute.'
-    required: true
+    description: 'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute. Optional with domain: it then defaults to the site''s public directory.'
+    required: false
+    default: ''
   strategy:
     description: 'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target.'
     required: false
@@ -86,12 +91,12 @@ inputs:
     description: 'Optional command run on the server after the new files are live (e.g. "php artisan queue:restart"). With strategy atomic it runs inside the live directory, after the swap. Never interpolate untrusted GitHub context data or secrets here — keep secrets in a .env file on the server!'
     required: false
     default: ''
-  restart_domain:
-    description: 'Optional: domain to restart with "devil www restart <domain>".'
+  restart:
+    description: 'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain.'
     required: false
-    default: ''
+    default: 'auto'
   health_url:
-    description: 'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once.'
+    description: 'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once. With domain it defaults to https://<domain>/; "off" disables it.'
     required: false
     default: ''
   health_expect:

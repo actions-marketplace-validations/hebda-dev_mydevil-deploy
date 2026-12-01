@@ -48,10 +48,18 @@ cd '${dirs.remote}' && HOME='${dirs.remote}' exec sh -c "$*"
 `,
     { mode: 0o755 },
   );
-  // Fake "devil" CLI on the server.
-  fs.writeFileSync(path.join(dirs.bin, 'devil'), `#!/bin/sh\necho "devil $*" > '${dirs.remote}/devil.log'\n`, {
-    mode: 0o755,
-  });
+  // Fake "devil" CLI on the server: "www list" prints $HOME/devil-www-list.txt (see siteList), the rest is logged.
+  fs.writeFileSync(
+    path.join(dirs.bin, 'devil'),
+    `#!/bin/sh
+if [ "$1 $2" = "www list" ]; then
+  if [ -f "$HOME/devil-www-list.txt" ]; then cat "$HOME/devil-www-list.txt"; else printf 'Nazwa domeny  Typ  Katalog / Adres docelowy\\n\\n'; fi
+  exit 0
+fi
+echo "devil $*" > '${dirs.remote}/devil.log'
+`,
+    { mode: 0o755 },
+  );
   // Fake dump tools: record their arguments and write a dump to the requested file.
   for (const [tool, fileFlag] of [['mysqldump', '--result-file='], ['pg_dump', '--file=']]) {
     fs.writeFileSync(
@@ -105,6 +113,12 @@ function stepLines(stdout) {
   );
 }
 
+/** Websites the fake devil lists: [domain, type] pairs, in the layout of the real "devil www list". */
+function siteList(d, sites) {
+  const rows = sites.map(([domain, type]) => `${domain.padEnd(39)}${type.padEnd(9)}/usr/home/jan/domains/${domain}`);
+  fs.writeFileSync(path.join(d.remote, 'devil-www-list.txt'), ['Nazwa domeny                           Typ      Katalog / Adres docelowy', '', ...rows, ''].join('\n'));
+}
+
 function runAction(d, inputs) {
   return spawnSync(process.execPath, [MAIN], { env: actionEnv(d, inputs), encoding: 'utf8' });
 }
@@ -127,10 +141,11 @@ test('e2e: rsync + prepare_command + restart, key removed', { skip: !hasRsync },
     fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl', 'public_html'), { recursive: true });
     fs.writeFileSync(path.join(d.remote, 'domains', 'x.pl', 'public_html', 'old.txt'), 'old');
 
+    siteList(d, [['x.pl', 'nodejs']]);
     const r = runAction(d, {
       INPUT_DELETE: 'true',
       INPUT_PREPARE_COMMAND: 'echo ok > after.txt',
-      INPUT_RESTART_DOMAIN: 'x.pl',
+      INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
 
@@ -152,7 +167,7 @@ test('e2e: rsync + prepare_command + restart, key removed', { skip: !hasRsync },
     assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
     // Steps in the fixed order: the ones that ran as log groups, the others skipped with a reason.
     assert.deepEqual(stepLines(r.stdout), [
-      'skip preflight', 'run upload', 'skip shared', 'run prepare', 'skip migrate', 'skip activate',
+      'run preflight', 'run upload', 'skip shared', 'run prepare', 'skip migrate', 'skip activate',
       'skip after_activate', 'run restart', 'skip health', 'run cleanup',
     ]);
   } finally {
@@ -283,15 +298,16 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     fs.mkdirSync(path.join(d.ws, 'dist', 'uploads'));
     fs.writeFileSync(path.join(d.ws, 'dist', 'uploads', '.gitkeep'), '');
 
+    siteList(d, [['x.pl', 'nodejs']]);
     const r = runAction(d, {
       INPUT_STRATEGY: 'atomic',
       INPUT_PRESERVE: '.env\nuploads/\nmissing-dir',
       INPUT_PREPARE_COMMAND: 'pwd > built.txt && test ! -e old.txt',
-      INPUT_RESTART_DOMAIN: 'x.pl',
+      INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(stepLines(r.stdout), [
-      'skip preflight', 'run upload', 'run shared', 'run prepare', 'skip migrate', 'run activate',
+      'run preflight', 'run upload', 'run shared', 'run prepare', 'skip migrate', 'run activate',
       'skip after_activate', 'run restart', 'skip health', 'run cleanup',
     ]);
 
@@ -342,13 +358,14 @@ test('e2e atomic: failing prepare_command leaves the live site untouched', { ski
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
-    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'exit 3', INPUT_RESTART_DOMAIN: 'x.pl' });
+    siteList(d, [['x.pl', 'nodejs']]);
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'exit 3', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
     assert.equal(r.status, 1);
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
     assert.ok(!fs.existsSync(path.join(s.live, 'index.html')));
     assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')), 'must not restart after a failure');
     // The failed step closes its log group and names the error code; no later step starts.
-    assert.deepEqual(stepLines(r.stdout), ['skip preflight', 'run upload', 'run shared', 'run prepare']);
+    assert.deepEqual(stepLines(r.stdout), ['run preflight', 'run upload', 'run shared', 'run prepare']);
     assert.match(r.stdout, /::endgroup::\n    prepare: failed after [\d.]+ s \(MDD-401\)\n::error::MDD-401: ssh exited with 3/);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -494,7 +511,8 @@ test('e2e migrate (atomic): failed migration keeps the old release live', { skip
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
     fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\n', { mode: 0o600 });
-    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_STRATEGY: 'atomic', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_RESTART_DOMAIN: 'x.pl' });
+    siteList(d, [['x.pl', 'nodejs']]);
+    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_STRATEGY: 'atomic', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /Migration failed.*NOT activated.*gunzip -c mydevil-deploy-backups\/m1111_app-.*\| mysql/);
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
@@ -793,6 +811,7 @@ test('e2e: renamed inputs are rejected with the new name', () => {
       ['INPUT_POST_DEPLOY_COMMAND', 'post_deploy_command is now prepare_command'],
       ['INPUT_ATOMIC', 'atomic is now strategy: atomic'],
       ['INPUT_WARMUP_URL', 'warmup_url is now health_url'],
+      ['INPUT_RESTART_DOMAIN', 'restart_domain is now domain'],
     ]) {
       const r = runAction(d, { [input]: 'true' });
       assert.equal(r.status, 1);
@@ -831,6 +850,60 @@ test('e2e atomic: after_activate_command runs in the live directory after the sw
     assert.deepEqual(stepLines(r.stdout).filter((l) => l.startsWith('run')), [
       'run upload', 'run shared', 'run activate', 'run after_activate', 'run cleanup',
     ]);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e domain: target from the website, restart only for app websites, checked before uploading', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.mkdirSync(siteDirs(d).live, { recursive: true });
+    siteList(d, [['app.x.pl', 'nodejs'], ['x.pl', 'php'], ['api.x.pl', 'proxy']]);
+    const noTarget = { INPUT_TARGET: '', INPUT_HEALTH_URL: 'off' };
+
+    // A PHP website: target is its public_html, and devil cannot restart it.
+    const php = runAction(d, { ...noTarget, INPUT_DOMAIN: 'x.pl' });
+    assert.equal(php.status, 0, php.stdout + php.stderr);
+    assert.match(php.stdout, /Website x\.pl: type php, target domains\/x\.pl\/public_html\//);
+    assert.equal(fs.readFileSync(path.join(siteDirs(d).live, 'index.html'), 'utf8'), 'hello');
+    assert.match(php.stdout, /restart: skipped \(php websites have no restart\)/);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'devil.log')));
+
+    // restart: true where devil cannot restart, a missing website, a proxy without target: refused in preflight.
+    for (const [inputs, msg] of [
+      [{ INPUT_DOMAIN: 'x.pl', INPUT_RESTART: 'true' }, /MDD-124: restart: true, but x\.pl is a "php" website/],
+      [{ INPUT_DOMAIN: 'missing.x.pl' }, /MDD-405: No website missing\.x\.pl on this account/],
+      [{ INPUT_DOMAIN: 'api.x.pl' }, /MDD-405: api\.x\.pl is a "proxy" website.*set target/],
+    ]) {
+      fs.rmSync(path.join(siteDirs(d).live, 'index.html'));
+      const r = runAction(d, { ...noTarget, ...inputs });
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stdout, msg);
+      assert.ok(!fs.existsSync(path.join(siteDirs(d).live, 'index.html')), 'nothing may be uploaded after a failed preflight');
+      fs.writeFileSync(path.join(siteDirs(d).live, 'index.html'), 'hello');
+    }
+
+    // An app website is restarted unless restart: false.
+    const off = runAction(d, { INPUT_DOMAIN: 'app.x.pl', INPUT_RESTART: 'false', INPUT_HEALTH_URL: 'off' });
+    assert.equal(off.status, 0, off.stdout + off.stderr);
+    assert.match(off.stdout, /restart: skipped \(restart: false\)/);
+    const on = runAction(d, { INPUT_DOMAIN: 'app.x.pl', INPUT_HEALTH_URL: 'off' });
+    assert.equal(on.status, 0, on.stdout + on.stderr);
+    assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart app.x.pl');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e domain: unexpected devil output stops the deployment (MDD-404)', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.writeFileSync(path.join(d.remote, 'devil-www-list.txt'), 'Something else entirely\n');
+    const r = runAction(d, { INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off' });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /MDD-404: Unexpected output of "devil www list"/);
+    assert.deepEqual(stepLines(r.stdout), ['run preflight']);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

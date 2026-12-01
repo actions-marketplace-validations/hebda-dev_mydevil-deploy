@@ -13,8 +13,8 @@ the new release is prepared next to the live one and swapped in only when it is 
 4. Two renames swap the directories: `<target>` → `<target>.prev`, `<target>.next` → `<target>`.
    The site is unavailable only between the two renames (milliseconds). If the second rename fails,
    the previous release is moved back.
-5. `after_activate_command` runs in the live directory (e.g. `php artisan queue:restart`). `restart_domain`
-   restarts the app; `health_url` then requests the site from the runner, so the first visitor does not pay for
+5. `after_activate_command` runs in the live directory (e.g. `php artisan queue:restart`). With `domain`
+   set, Node.js, Python and Ruby apps are restarted; `health_url` then requests the site from the runner, so the first visitor does not pay for
    the cold start. It doubles as a smoke test: the answer must match `health_expect` (default 2xx/3xx); 5xx is
    retried while the app starts, and any other mismatch (e.g. a 404 after a broken deployment) fails at once.
 
@@ -33,7 +33,7 @@ the new release is prepared next to the live one and swapped in only when it is 
           preserve: |
             .env
           prepare_command: /usr/local/bin/npm24 ci --omit=dev   # runs in public_nodejs.next; npm of the site's Node.js
-          restart_domain: example.com
+          domain: example.com
           health_url: https://example.com/
 ```
 
@@ -60,8 +60,9 @@ the new release is prepared next to the live one and swapped in only when it is 
   ```
 
   Or redeploy an older tag (see the release example above).
-- **Test it once on a non-production domain.** MyDevil's documentation does not say whether the web server
-  keeps serving a renamed document root without a restart; for Node.js apps always set `restart_domain`.
+- **Set `domain` for Node.js, Python and Ruby apps.** On a MyDevil server (checked in December 2026) PHP and
+  static sites serve the new release right after the swap, but an app keeps running its old code until it is
+  restarted; with `domain` that restart happens automatically.
 - **The target must be the web root itself** (e.g. `domains/example.com/public_html`) or lie outside any web root.
   A target nested inside `public_*` is rejected, because `.next` and `.prev` would be publicly accessible.
 - **Commands already run inside the new release.** If you switch an existing workflow to `strategy: atomic`, remove

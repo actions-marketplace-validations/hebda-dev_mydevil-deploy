@@ -15,6 +15,8 @@ Connection:
 
 What and where:
   --source <dir>               Local directory to upload, inside the current directory (default .)
+  --domain <domain>            Website as in the MyDevil panel; sets the defaults of
+                               target, restart and health_url
   --target <dir>               Target directory on the server, relative to $HOME or absolute
   --strategy <atomic|sync>     atomic: upload to <target>.next and swap it in (previous kept in
                                <target>.prev); sync: upload into the target (default sync)
@@ -31,7 +33,8 @@ After the upload (run on the server):
   --db-host, --db-name, --db-user, --db-backup-dir, --db-backup-keep
   --after-activate-command <cmd>
                                e.g. "php artisan queue:restart" (after the files are live)
-  --restart-domain <domain>    Run "devil www restart <domain>"
+  --restart <auto|true|false>  devil www restart <domain>: auto (Node.js, Python, Ruby sites),
+                               true or false (default auto)
   --health-url <url>           Request this URL afterwards (cold start + health check)
   --health-expect <code|text>  Status code or range (default 200-399), or text the page must contain
 

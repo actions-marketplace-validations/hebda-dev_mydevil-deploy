@@ -49,6 +49,12 @@ EOF
 cat > "$SERVER_BIN/devil" <<'EOF'
 #!/bin/sh
 echo "devil $*" >> "$HOME/it-devil.log"
+# The layout of the real "devil www list" (Polish header, empty line, one row per website).
+if [ "$1 $2" = "www list" ]; then
+  printf '%-39s%-9s%s\n' 'Nazwa domeny' 'Typ' 'Katalog / Adres docelowy'
+  printf '\n'
+  printf '%-39s%-9s%s\n' 'it.example.test' 'nodejs' "$HOME/domains/it.example.test"
+fi
 EOF
 cat > "$SERVER_BIN/mysqldump" <<'EOF'
 #!/bin/sh

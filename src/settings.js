@@ -112,18 +112,33 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'domain',
+    type: 'string',
+    action: {
+      required: false,
+      default: '',
+      description:
+        'The website as in the MyDevil panel, e.g. example.com. It is looked up with "devil www list" before anything changes on the server, and sets the defaults of target (the site\'s public directory), restart and health_url (https://<domain>/).',
+    },
+    cli: { arg: '<domain>', help: ['Website as in the MyDevil panel; sets the defaults of', 'target, restart and health_url'] },
+    summary: {
+      en: 'website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url`',
+      pl: 'strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url`',
+    },
+  },
+  {
     name: 'target',
     type: 'string',
     action: {
-      required: true,
+      required: false,
       default: '',
       description:
-        'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute.',
+        'Target directory on the server, relative to $HOME (e.g. domains/example.com/public_nodejs) or absolute. Optional with domain: it then defaults to the site\'s public directory.',
     },
     cli: { arg: '<dir>', help: ['Target directory on the server, relative to $HOME or absolute'] },
     summary: {
-      en: 'server directory, relative to `$HOME` or absolute',
-      pl: 'katalog na serwerze, względny do `$HOME` lub absolutny',
+      en: 'server directory, relative to `$HOME` or absolute; with `domain` defaults to the site\'s public directory',
+      pl: 'katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony',
     },
   },
   {
@@ -337,18 +352,18 @@ const SETTINGS = Object.freeze([
     },
   },
   {
-    name: 'restart_domain',
+    name: 'restart',
     type: 'string',
     action: {
       required: false,
-      default: '',
+      default: 'auto',
       description:
-        'Optional: domain to restart with "devil www restart <domain>".',
+        'Restart the app with "devil www restart <domain>": "auto" does it for Node.js, Python and Ruby websites and skips it for others (devil cannot restart them); "true" requires such a website; "false" never restarts. Needs domain.',
     },
-    cli: { arg: '<domain>', help: ['Run "devil www restart <domain>"'] },
+    cli: { arg: '<auto|true|false>', help: ['devil www restart <domain>: auto (Node.js, Python, Ruby sites),', 'true or false (default auto)'] },
     summary: {
-      en: '`devil www restart <domain>`',
-      pl: '`devil www restart <domena>`',
+      en: '`auto`: `devil www restart <domain>` for Node.js, Python and Ruby websites, skipped for others; `true` or `false`',
+      pl: '`auto`: `devil www restart <domena>` dla stron Node.js, Python i Ruby, dla innych pominięty; `true` albo `false`',
     },
   },
   {
@@ -358,12 +373,12 @@ const SETTINGS = Object.freeze([
       required: false,
       default: '',
       description:
-        'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once.',
+        'Optional URL requested from the runner after deployment (and restart): a health check that also triggers the cold start. Redirects are followed and the response must match health_expect. 5xx and network errors are retried (the app may still be starting); any other mismatch fails at once. With domain it defaults to https://<domain>/; "off" disables it.',
     },
     cli: { arg: '<url>', help: ['Request this URL afterwards (cold start + health check)'] },
     summary: {
-      en: 'URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once)',
-      pl: 'URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd)',
+      en: 'URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once); with `domain` defaults to `https://<domain>/`, `off` disables it',
+      pl: 'URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd); z `domain` domyślnie `https://<domain>/`, `off` wyłącza',
     },
   },
   {
@@ -406,6 +421,7 @@ const RENAMED = Object.freeze({
   post_deploy_command: 'prepare_command',
   atomic: 'strategy: atomic',
   warmup_url: 'health_url',
+  restart_domain: 'domain',
 });
 
 /** Settings a --config file may contain. */

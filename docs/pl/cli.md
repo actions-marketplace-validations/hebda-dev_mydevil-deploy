@@ -49,13 +49,13 @@ np. `prepare_command` → `--prepare-command`:
 |---|---|
 | `--host`, `--port`, `--username` (`-u`) | `host`, `port`, `username`. W trybie lokalnym `--host` może być też aliasem `Host` z `~/.ssh/config` |
 | `--source` | `source`, względem bieżącego katalogu. Musi leżeć wewnątrz niego, więc `..` jest odrzucane |
-| `--target` | `target` |
+| `--domain`, `--target` | `domain`, `target` |
 | `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
 | `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` albo `sync`), `delete`, `dry_run` |
 | `--preserve <ścieżka>` | `preserve`, można powtarzać |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | parametry [kopii bazy](migrations.md) |
-| `--after-activate-command`, `--restart-domain` | `after_activate_command`, `restart_domain` |
+| `--after-activate-command`, `--restart` | `after_activate_command`, `restart` |
 | `--health-url`, `--health-expect` | `health_url`, `health_expect` |
 | `--identity <plik>` (`-i`) | klucz prywatny do użycia (zob. [Uwierzytelnianie](#uwierzytelnianie)) |
 | `--known-hosts <plik>` | plik known_hosts do weryfikacji serwera |
@@ -112,7 +112,7 @@ Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzo
   "strategy": "atomic",
   "exclude": [".github/", "node_modules/", ".env"],
   "prepare_command": "/usr/local/bin/npm24 ci --omit=dev",
-  "restart_domain": "example.com",
+  "domain": "example.com",
   "health_url": "https://example.com/"
 }
 ```

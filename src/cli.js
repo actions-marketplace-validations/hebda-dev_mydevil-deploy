@@ -50,6 +50,7 @@ ${helpEntry('--known-hosts <file>', ['known_hosts file to verify the server with
 
 What and where:
 ${helpFor('source')}
+${helpFor('domain')}
 ${helpFor('target')}
 ${helpFor('strategy')}
 ${helpFor('exclude')}
@@ -63,7 +64,7 @@ ${helpFor('migrate_command')}
 ${helpFor('db_backup')}
 ${helpCombined(['db_host', 'db_name', 'db_user', 'db_backup_dir', 'db_backup_keep'])}
 ${helpFor('after_activate_command')}
-${helpFor('restart_domain')}
+${helpFor('restart')}
 ${helpFor('health_url')}
 ${helpFor('health_expect')}
 
