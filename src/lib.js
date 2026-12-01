@@ -1,13 +1,33 @@
+// @ts-check
 // Intentionally no external dependencies — Node.js built-in modules only.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @typedef {{ required?: boolean, env?: NodeJS.ProcessEnv }} InputOptions */
+/**
+ * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
+ *   onSpawn?: (child: import('node:child_process').ChildProcess) => void }} RunOptions
+ */
+/**
+ * @typedef {{ sourceDir: string, target: string, user: string, host: string, sshOpts: string[],
+ *   excludes: string[], del?: boolean, dryRun?: boolean, copyDest?: string }} RsyncArgs
+ */
+/**
+ * @typedef {{ engine: string, host: string, user: string, db: string, dir: string, keep: number,
+ *   timestamp: string }} DbBackupOptions
+ */
+
 // ---------------------------------------------------------------------------
 // Minimal GitHub Actions runner API (replacement for @actions/core)
 // ---------------------------------------------------------------------------
 
+/**
+ * @param {string} name
+ * @param {InputOptions} [opts]
+ * @returns {string}
+ */
 function getInput(name, { required = false, env = process.env } = {}) {
   const key = `INPUT_${name.replace(/ /g, '_').toUpperCase()}`;
   const value = (env[key] || '').trim();
@@ -17,6 +37,11 @@ function getInput(name, { required = false, env = process.env } = {}) {
   return value;
 }
 
+/**
+ * @param {string} name
+ * @param {InputOptions} [opts]
+ * @returns {boolean}
+ */
 function getBooleanInput(name, opts) {
   const value = getInput(name, opts).toLowerCase();
   if (value === '' || value === 'false') return false;
@@ -24,6 +49,11 @@ function getBooleanInput(name, opts) {
   throw new Error(`Input ${name} must be "true" or "false"`);
 }
 
+/**
+ * @param {string} name
+ * @param {InputOptions} [opts]
+ * @returns {string[]}
+ */
 function getMultilineInput(name, opts) {
   return getInput(name, opts)
     .split(/\r?\n/)
@@ -32,35 +62,60 @@ function getMultilineInput(name, opts) {
 }
 
 // Escape data in workflow commands — prevents command injection.
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 function escapeData(s) {
   return String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
 
+/**
+ * @param {unknown} value
+ */
 function setSecret(value) {
   for (const line of String(value).split(/\r?\n/)) {
     if (line.trim() !== '') process.stdout.write(`::add-mask::${escapeData(line)}\n`);
   }
 }
 
+/**
+ * @param {string} msg
+ */
 function info(msg) {
   process.stdout.write(`${msg}\n`);
 }
 
+/**
+ * @param {string} msg
+ */
 function setFailed(msg) {
   process.exitCode = 1;
   process.stdout.write(`::error::${escapeData(msg)}\n`);
 }
 
+/**
+ * @param {string} name
+ * @param {unknown} value
+ */
 function setOutput(name, value) {
   const file = process.env.GITHUB_OUTPUT;
   if (file) fs.appendFileSync(file, `${name}=${String(value).replace(/[\r\n]/g, '')}\n`);
 }
 
+/**
+ * @param {string} name
+ * @param {unknown} value
+ */
 function saveState(name, value) {
   const file = process.env.GITHUB_STATE;
   if (file) fs.appendFileSync(file, `${name}=${String(value).replace(/[\r\n]/g, '')}\n`);
 }
 
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function getState(name) {
   return process.env[`STATE_${name}`] || '';
 }
@@ -73,6 +128,10 @@ const HOSTNAME_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z
 const USERNAME_RE = /^[a-z_][a-z0-9_.-]{0,31}$/i;
 const PATH_SEGMENT_RE = /^[A-Za-z0-9._@+-]+$/;
 
+/**
+ * @param {string} host
+ * @returns {string}
+ */
 function validateHost(host) {
   if (!HOSTNAME_RE.test(host)) throw new Error(`Invalid host: ${host}`);
   return host.toLowerCase();
@@ -85,21 +144,34 @@ const HOST_ALIAS_RE = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/i;
  * The SSH server. With allowAlias (CLI in local mode, where ~/.ssh/config applies) a single-label
  * Host alias is accepted too; the action ignores ~/.ssh/config, so there it would only be a typo.
  */
+/**
+ * @param {string} host
+ * @param {{ allowAlias?: boolean }} [opts]
+ * @returns {string}
+ */
 function validateSshHost(host, { allowAlias = false } = {}) {
   if (allowAlias && HOST_ALIAS_RE.test(host)) return host.toLowerCase();
   try {
     return validateHost(host);
   } catch (e) {
-    if (allowAlias) throw new Error(`${e.message} (expected a host name or a Host alias from ~/.ssh/config)`);
+    if (allowAlias) throw new Error(`${/** @type {Error} */ (e).message} (expected a host name or a Host alias from ~/.ssh/config)`);
     throw e;
   }
 }
 
+/**
+ * @param {string} domain
+ * @returns {string}
+ */
 function validateDomain(domain) {
   if (!HOSTNAME_RE.test(domain)) throw new Error(`Invalid domain: ${domain}`);
   return domain.toLowerCase();
 }
 
+/**
+ * @param {string} port
+ * @returns {number}
+ */
 function validatePort(port) {
   if (!/^\d{1,5}$/.test(port)) throw new Error(`Invalid port: ${port}`);
   const n = Number(port);
@@ -107,6 +179,10 @@ function validatePort(port) {
   return n;
 }
 
+/**
+ * @param {string} user
+ * @returns {string}
+ */
 function validateUsername(user) {
   if (!USERNAME_RE.test(user)) throw new Error('Invalid username');
   return user;
@@ -115,6 +191,11 @@ function validateUsername(user) {
 /**
  * Remote target path. Only safe characters are allowed: no "..", no spaces,
  * no "~", no shell metacharacters. Returns the path with a trailing "/".
+ */
+/**
+ * @param {string} target
+ * @param {{ allowDelete?: boolean }} [opts]
+ * @returns {string}
  */
 function validateTarget(target, { allowDelete = false } = {}) {
   if (typeof target !== 'string' || target === '') throw new Error('Input target must not be empty');
@@ -142,6 +223,12 @@ function validateTarget(target, { allowDelete = false } = {}) {
 /**
  * The source directory must exist and be located inside the workspace (after resolving symlinks).
  */
+/**
+ * @param {string} source
+ * @param {string | undefined} workspace
+ * @param {string} [workspaceLabel]
+ * @returns {string}
+ */
 function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
   if (!workspace) throw new Error(`${workspaceLabel} is not set`);
   const wsReal = fs.realpathSync(workspace);
@@ -166,6 +253,10 @@ const ALWAYS_EXCLUDED = ['.git'];
 /**
  * Validates user patterns and prepends the always-excluded ones (deduplicated).
  */
+/**
+ * @param {string[]} patterns
+ * @returns {string[]}
+ */
 function validateExcludes(patterns) {
   for (const p of patterns) {
     if (/[\0\r\n]/.test(p)) throw new Error('Disallowed characters in exclude pattern');
@@ -183,6 +274,10 @@ function validateExcludes(patterns) {
  * Returns the cipher name of an OpenSSH-format private key ("none" when not encrypted).
  * Format: "openssh-key-v1\0" + uint32 length + ciphername + ...
  */
+/**
+ * @param {string} base64Body
+ * @returns {string}
+ */
 function opensshCipherName(base64Body) {
   const buf = Buffer.from(base64Body.replace(/\s+/g, ''), 'base64');
   const magic = Buffer.from('openssh-key-v1\0', 'latin1');
@@ -197,6 +292,10 @@ function opensshCipherName(base64Body) {
   return buf.subarray(start, start + len).toString('latin1');
 }
 
+/**
+ * @param {unknown} key
+ * @returns {string}
+ */
 function normalizePrivateKey(key) {
   const k = String(key).replace(/\r\n/g, '\n').trim();
   const m = /^-----BEGIN ([A-Z ]*)PRIVATE KEY-----\n([\s\S]+)\n-----END \1PRIVATE KEY-----$/.exec(k);
@@ -213,6 +312,10 @@ function normalizePrivateKey(key) {
   return `${k}\n`;
 }
 
+/**
+ * @param {unknown} text
+ * @returns {string}
+ */
 function normalizeKnownHosts(text) {
   const lines = String(text)
     .replace(/\r\n/g, '\n')
@@ -230,6 +333,10 @@ function normalizeKnownHosts(text) {
 // Argument building — always argv arrays, never a shell
 // ---------------------------------------------------------------------------
 
+/**
+ * @param {{ keyFile: string, knownHostsFile: string, port: number | string }} opts
+ * @returns {string[]}
+ */
 function sshOptions({ keyFile, knownHostsFile, port }) {
   return [
     '-F', '/dev/null', // ignore the runner's ~/.ssh/config and /etc/ssh/ssh_config
@@ -259,6 +366,10 @@ function sshOptions({ keyFile, knownHostsFile, port }) {
  * Host key verification stays strict and passwords stay disabled; forwarding is always off.
  * identityFile / knownHostsFile pin a specific key or known_hosts file.
  */
+/**
+ * @param {{ port: number | string, identityFile?: string, knownHostsFile?: string }} opts
+ * @returns {string[]}
+ */
 function localSshOptions({ port, identityFile = '', knownHostsFile = '' }) {
   const opts = ['-p', String(port)];
   if (identityFile) opts.push('-i', identityFile, '-o', 'IdentitiesOnly=yes');
@@ -282,6 +393,11 @@ function localSshOptions({ port, identityFile = '', knownHostsFile = '' }) {
  * Writes the private key and known_hosts to a fresh 0700 directory inside `base`
  * (files: id_deploy, known_hosts, both 0600). Returns the directory.
  */
+/**
+ * @param {string} base
+ * @param {{ privateKey: string, knownHosts: string }} files
+ * @returns {string}
+ */
 function writeKeyFiles(base, { privateKey, knownHosts }) {
   const dir = fs.mkdtempSync(path.join(base, 'mydevil-deploy-'));
   fs.chmodSync(dir, 0o700);
@@ -292,7 +408,12 @@ function writeKeyFiles(base, { privateKey, knownHosts }) {
 
 // Minimal environment for child processes — secrets from INPUT_* / MYDEVIL_* are not passed on.
 // SSH_AUTH_SOCK is passed only when asked for (the CLI on a developer machine uses the agent).
+/**
+ * @param {{ agent?: boolean }} [opts]
+ * @returns {NodeJS.ProcessEnv}
+ */
 function childEnv({ agent = false } = {}) {
+  /** @type {NodeJS.ProcessEnv} */
   const env = { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
   if (process.env.HOME) env.HOME = process.env.HOME;
   if (agent && process.env.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = process.env.SSH_AUTH_SOCK;
@@ -304,6 +425,12 @@ function childEnv({ agent = false } = {}) {
  * wrapped in ::stop-commands::, so e.g. a malicious file name cannot trigger a runner workflow
  * command. With interactive, stdin is inherited too (ssh can ask for a key passphrase).
  */
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {RunOptions} [opts]
+ * @returns {Promise<void>}
+ */
 function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn } = {}) {
   return new Promise((resolve, reject) => {
     const token = stopCommands ? randomToken() : null;
@@ -314,6 +441,7 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
+    /** @param {Error} [err] */
     const done = (err) => {
       // Leading newline: if the child's output did not end with one, the resume command would
       // otherwise land mid-line and the runner would never resume processing workflow commands.
@@ -330,11 +458,19 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
 }
 
 // rsync -e takes a string (split by rsync, not by a shell); paths are quoted.
+/**
+ * @param {string} s
+ * @returns {string}
+ */
 function quoteForRsyncShell(s) {
   if (/['\0\r\n]/.test(s)) throw new Error(`Disallowed characters in path: ${s}`);
   return /^[A-Za-z0-9_./=,:@+-]+$/.test(s) ? s : `'${s}'`;
 }
 
+/**
+ * @param {RsyncArgs} opts
+ * @returns {string[]}
+ */
 function buildRsyncArgs({ sourceDir, target, user, host, sshOpts, excludes, del, dryRun, copyDest }) {
   const args = [
     '--recursive',
@@ -371,6 +507,10 @@ function buildRsyncArgs({ sourceDir, target, user, host, sshOpts, excludes, del,
 // re-checks them, so a future change can never smuggle shell syntax into a remote command.
 const SAFE_REMOTE_PATH_RE = /^\/?[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 
+/**
+ * @param {string} p
+ * @returns {string}
+ */
 function assertSafeRemotePath(p) {
   if (!SAFE_REMOTE_PATH_RE.test(p) || p.split('/').some((s) => s === '..' || s.startsWith('-'))) {
     throw new Error(`Unsafe remote path: ${p}`);
@@ -382,16 +522,25 @@ function assertSafeRemotePath(p) {
  * Wraps a POSIX sh script for the remote login shell. The script is passed in single quotes, so
  * it works the same whether the account's shell is sh, bash or (t)csh.
  */
+/**
+ * @param {string} script
+ * @returns {string}
+ */
 function remoteSh(script) {
   if (/['!\0\r\n]/.test(script)) throw new Error('Unsafe characters in remote script');
   return `sh -c '${script}'`;
 }
 
-/** Paths used by atomic mode, derived from a validated target ("a/b/" -> a/b, a/b.next, a/b.prev). */
+/**
+ * Paths used by atomic mode, derived from a validated target ("a/b/" -> a/b, a/b.next, a/b.prev).
+ *
+ * @param {string} target
+ * @returns {{ live: string, next: string, prev: string, name: string }}
+ */
 function atomicPaths(target) {
   const live = assertSafeRemotePath(target.replace(/\/+$/, ''));
   const segments = live.split('/').filter((s) => s !== '');
-  const name = segments.pop();
+  const name = /** @type {string} */ (segments.pop());
   // <target>.next and <target>.prev are created next to the target. Inside a web root they would be
   // served publicly: old code could be executed and preserved files (.env) downloaded.
   if (segments.some((s) => s.startsWith('public_'))) {
@@ -408,8 +557,13 @@ function atomicPaths(target) {
  * True if a command refers to the live directory itself (not .next/.prev). In atomic mode commands run
  * inside <target>.next, so such a command would modify the running release instead of the new one.
  */
+/**
+ * @param {string} command
+ * @param {{ live: string, name: string }} paths
+ * @returns {boolean}
+ */
 function refersToLiveDir(command, { live, name }) {
-  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const end = '(?![A-Za-z0-9._@+-])';
   // The full path (also matches ~/..., $HOME/..., /usr/home/login/...) or "../<name>", which from
   // inside <target>.next leads straight back to the live directory.
@@ -423,6 +577,10 @@ function refersToLiveDir(command, { live, name }) {
 // rsync patterns actually need (no quotes, $, backslashes, spaces or other shell syntax).
 const ATOMIC_PATTERN_RE = /^[A-Za-z0-9._@+*?/[\]-]+$/;
 
+/**
+ * @param {string[]} patterns
+ * @returns {string[]}
+ */
 function validateAtomicExcludes(patterns) {
   for (const p of patterns) {
     if (!ATOMIC_PATTERN_RE.test(p)) {
@@ -440,6 +598,10 @@ function validateAtomicExcludes(patterns) {
  * (e.g. uploads/). Runs right after the upload, before preserve and post_deploy_command.
  * Files are copied, not hard-linked: build tools in post_deploy_command must never be able to modify
  * the running release through a shared inode.
+ */
+/**
+ * @param {{ live: string, next: string, excludes: string[] }} opts
+ * @returns {string}
  */
 function atomicCarryOverScript({ live, next, excludes }) {
   [live, next].forEach(assertSafeRemotePath);
@@ -460,6 +622,10 @@ function atomicCarryOverScript({ live, next, excludes }) {
  * Relative paths (files or directories) carried over from the live release into the new one,
  * e.g. ".env" or "uploads". Same character rules as the target path.
  */
+/**
+ * @param {string[]} paths
+ * @returns {string[]}
+ */
 function validatePreserve(paths) {
   return paths.map((raw) => {
     const p = raw.replace(/\/+$/, '');
@@ -473,6 +639,10 @@ function validatePreserve(paths) {
   });
 }
 
+/**
+ * @param {{ next: string, prev: string }} paths
+ * @returns {string}
+ */
 function atomicPrepareScript({ next, prev }) {
   assertSafeRemotePath(next);
   assertSafeRemotePath(prev);
@@ -482,6 +652,10 @@ function atomicPrepareScript({ next, prev }) {
   return remoteSh(`set -e; rm -rf ${next} ${prev}; mkdir ${next}`);
 }
 
+/**
+ * @param {{ live: string, next: string, preserve: string[] }} opts
+ * @returns {string | null}
+ */
 function atomicPreserveScript({ live, next, preserve }) {
   if (preserve.length === 0) return null;
   const parts = ['set -e'];
@@ -495,6 +669,10 @@ function atomicPreserveScript({ live, next, preserve }) {
   return remoteSh(parts.join('; '));
 }
 
+/**
+ * @param {{ live: string, next: string, prev: string }} paths
+ * @returns {string}
+ */
 function atomicSwapScript({ live, next, prev }) {
   [live, next, prev].forEach(assertSafeRemotePath);
   // Two renames: the site is unavailable only between them (milliseconds). If the second rename
@@ -505,7 +683,12 @@ function atomicSwapScript({ live, next, prev }) {
   );
 }
 
-/** Warm-up URL requested from the runner after deployment (e.g. to trigger the app's cold start). */
+/**
+ * Warm-up URL requested from the runner after deployment (e.g. to trigger the app's cold start).
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
 function validateWarmupUrl(raw) {
   let u;
   try {
@@ -525,6 +708,10 @@ function validateWarmupUrl(raw) {
 const DB_ENGINES = ['mysql', 'postgresql'];
 const DB_IDENTIFIER_RE = /^[A-Za-z0-9_]{1,64}$/;
 
+/**
+ * @param {string} value
+ * @returns {string | null}
+ */
 function validateDbEngine(value) {
   const v = value.toLowerCase();
   if (v === '' || v === 'none') return null;
@@ -532,12 +719,22 @@ function validateDbEngine(value) {
   return v;
 }
 
+/**
+ * @param {string} value
+ * @param {string} label
+ * @returns {string}
+ */
 function validateDbIdentifier(value, label) {
   if (!DB_IDENTIFIER_RE.test(value)) throw new Error(`Invalid ${label}: only letters, digits and _ are allowed`);
   return value;
 }
 
-/** Backup directory, relative to $HOME. Never inside a web root (public_html, public_nodejs, ...). */
+/**
+ * Backup directory, relative to $HOME. Never inside a web root (public_html, public_nodejs, ...).
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
 function validateBackupDir(raw) {
   const p = raw.replace(/\/+$/, '');
   if (p === '' || p.startsWith('/')) throw new Error('db_backup_dir must be a path relative to the home directory');
@@ -550,6 +747,10 @@ function validateBackupDir(raw) {
   return p;
 }
 
+/**
+ * @param {string} raw
+ * @returns {number}
+ */
 function validateBackupKeep(raw) {
   if (!/^\d{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1000) {
     throw new Error('db_backup_keep must be a number between 1 and 1000');
@@ -557,7 +758,12 @@ function validateBackupKeep(raw) {
   return Number(raw);
 }
 
-/** UTC timestamp with milliseconds, safe for file names: 20261129-153000123Z */
+/**
+ * UTC timestamp with milliseconds, safe for file names: 20261129-153000123Z
+ *
+ * @param {Date} [date]
+ * @returns {string}
+ */
 function backupTimestamp(date = new Date()) {
   return date.toISOString().replace(/[-:]/g, '').replace('T', '-').replace('.', '');
 }
@@ -566,6 +772,10 @@ function backupTimestamp(date = new Date()) {
  * Remote script that dumps the database into db_backup_dir and keeps only the newest `keep` dumps.
  * Credentials are never passed on the command line: mysqldump reads ~/.my.cnf, pg_dump reads ~/.pgpass.
  * Returns { script, file } where file is the backup path relative to $HOME.
+ */
+/**
+ * @param {DbBackupOptions} opts
+ * @returns {{ script: string, file: string }}
  */
 function dbBackupScript({ engine, host, user, db, dir, keep, timestamp }) {
   assertSafeRemotePath(dir);
@@ -610,6 +820,10 @@ function dbBackupScript({ engine, host, user, db, dir, keep, timestamp }) {
  * world-readable ~/.my.cnf (exposing the password to other accounts on a shared server), and libpq
  * silently ignores an insecure ~/.pgpass. `find -perm -MODE` works the same on GNU and BSD.
  */
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function privateFileCheck(name) {
   if (!/^\.[a-z]+(?:\.[a-z]+)?$/.test(name)) throw new Error(`Unexpected file name: ${name}`);
   return (
@@ -618,12 +832,19 @@ function privateFileCheck(name) {
   );
 }
 
+/**
+ * @param {{ engine: string, host: string, user: string, db: string, file: string }} opts
+ * @returns {string}
+ */
 function dbRestoreHint({ engine, host, user, db, file }) {
   return engine === 'mysql'
     ? `gunzip -c ${file} | mysql --host=${host} --user=${user} ${db}`
     : `pg_restore --host=${host} --username=${user} --no-password --clean --if-exists --dbname=${db} ${file}`;
 }
 
+/**
+ * @returns {string}
+ */
 function randomToken() {
   return crypto.randomBytes(16).toString('hex');
 }

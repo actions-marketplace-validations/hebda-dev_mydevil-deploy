@@ -7,6 +7,7 @@ It handles users' SSH private keys, so security beats convenience in every trade
 
 ```bash
 npm test                                    # unit + local end-to-end (real rsync, fake local "ssh", no network)
+npm ci && npm run typecheck                 # type checks of files with // @ts-check (needs the devDependencies)
 node --test test/lib.test.js                # a single test file
 node scripts/build-docs.js --out /tmp/site  # docs site build; needs GITHUB_TOKEN (GitHub Markdown API)
 ```
@@ -15,8 +16,10 @@ Integration tests (`.github/workflows/integration.yml`) run only in CI. Don't tr
 
 ## Hard rules
 
-- **Zero npm dependencies.** Node.js built-ins only, no `package-lock.json`. CI fails otherwise.
-  `src/lib.js` replaces `@actions/core`.
+- **Zero runtime npm dependencies.** Node.js built-ins only; `src/lib.js` replaces `@actions/core`.
+  The only devDependencies are `typescript` and `@types/node` (types of the oldest supported Node.js line),
+  pinned exactly, with `package-lock.json` and `ignore-scripts=true`. `test/deps.test.js` fails otherwise.
+- **Types in JSDoc.** New and changed modules start with `// @ts-check`; no `.ts` files.
 - **No build step.** `action.yml` runs `src/main.js` (with `src/post.js` as the post step) directly on `node24`.
   Code must run on Node 22.12+ (`engines`, the CLI) and on the action's `node24`. CI tests on Node 22, 24 and 26.
 - **ESM** (`"type": "module"`).

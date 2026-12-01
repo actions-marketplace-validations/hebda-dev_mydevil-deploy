@@ -3,7 +3,8 @@
 Co robi akcja:
 
 - **Brak zależności zewnętrznych** — nawet `@actions/core` jest zastąpione ~40 liniami kodu.
-  CI sprawdza, że `package.json` nie ma `dependencies`/`devDependencies` i że nie ma lockfile'a.
+  CI sprawdza, że `package.json` nie ma `dependencies`. Jedyne devDependencies to narzędzie do sprawdzania typów
+  (`typescript`, `@types/node`), używane tylko w jobie CI bez sekretów i nigdy nie trafiające do użytkowników.
 - **Ścisła weryfikacja hosta**: `StrictHostKeyChecking=yes`, tylko podany `known_hosts`
   (`GlobalKnownHostsFile=/dev/null`), `UpdateHostKeys=no`.
 - **Izolacja SSH**: `-F /dev/null` (ignoruje konfigurację runnera), `IdentitiesOnly=yes`,

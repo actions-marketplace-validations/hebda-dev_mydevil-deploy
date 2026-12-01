@@ -42,7 +42,8 @@ jobs:
         run: |
           npm --version
           node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); if (a<11 || (a===11 && (b<5 || (b===5 && c<1)))) { console.error("npm 11.5.1 or newer is required"); process.exit(1) }' "$(npm --version)"
-      # No npm install: the package has no dependencies, so no code from the registry runs in this job.
+      # No npm install: the package has no runtime dependencies and the devDependencies (type checker) are
+      # not needed to test or publish, so no code from the registry runs in this job.
       - run: npm test
       - name: Package contents
         run: npm pack --dry-run

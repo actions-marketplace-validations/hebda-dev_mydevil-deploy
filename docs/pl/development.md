@@ -4,11 +4,22 @@
 npm test     # = node --test 'test/*.test.js'
 ```
 
+`npm test` nie wymaga `npm install`. Sprawdzanie typów potrzebuje dwóch devDependencies (`typescript` i
+`@types/node`; nic więcej nie jest dozwolone):
+
+```bash
+npm ci && npm run typecheck
+```
+
+Sprawdzany jest każdy plik zaczynający się od `// @ts-check`. Typy są zapisane w JSDoc, więc nie ma kroku
+builda, a uruchamiany kod to dokładnie kod z `src/`. `.npmrc` wyłącza skrypty instalacyjne, lockfile przypina
+każdą paczkę hashem, a `test/deps.test.js` nie przepuści niczego więcej.
+
 Testy mają trzy warstwy:
 
 | Warstwa | Gdzie | Co sprawdza |
 |---------|-------|-------------|
-| **Jednostkowe** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js` | walidacja, budowanie argumentów i skryptów zdalnych, parsowanie kluczy, skaner logów, przypięte SHA w przykładach z README i dokumentacji, linki i kotwice między stronami dokumentacji, generator strony dokumentacji, składnia `action.yml`, metadane i lista plików pakietu npm |
+| **Jednostkowe** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js` | walidacja, budowanie argumentów i skryptów zdalnych, parsowanie kluczy, skaner logów, przypięte SHA w przykładach z README i dokumentacji, linki i kotwice między stronami dokumentacji, generator strony dokumentacji, składnia `action.yml`, metadane i lista plików pakietu npm, dozwolone devDependencies |
 | **Lokalne end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | prawdziwy `rsync` z podstawionym lokalnym „ssh” (bez sieci): synchronizacja, `exclude`, `delete`, `dry_run`, komendy po deployu, restart, anulowanie, sprzątanie klucza, złośliwe parametry, tryb atomowy, warm-up, kopie baz i migracje; dla [CLI](cli.md): opcje i plik konfiguracyjny, lokalny i CI-owy tryb SSH, sprzątanie tymczasowego klucza, kreator `init` |
 | **Integracyjne** | `.github/workflows/integration.yml` (tylko CI) | sama akcja (`uses: ./`) na prawdziwym runnerze GitHuba z tymczasowym serwerem OpenSSH na `127.0.0.1` i jednorazowym kluczem, a potem kontrola bezpieczeństwa logów |
 

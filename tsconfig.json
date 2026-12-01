@@ -1,0 +1,16 @@
+{
+  "//": "Type checks only (npm run typecheck); nothing is compiled. Only files with // @ts-check are checked.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2024",
+    "lib": ["es2024"],
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.js", "bin/**/*.js"]
+}
