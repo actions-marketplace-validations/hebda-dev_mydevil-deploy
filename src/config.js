@@ -1,0 +1,144 @@
+// @ts-check
+// The config file (mydevil-deploy.json, design: m3-config-presets-plan.md §2): the settings of the registry under
+// their action input names, plus `$schema` and `environments`. Layers, lowest first: built-in defaults, the file's
+// top level, the chosen environment, then flags (CLI) or inputs (action). Every value remembers its origin, for
+// `config print --show-origin`.
+import fs from 'node:fs';
+import { SETTINGS, CONFIG_KEYS, SECRET_KEYS, RENAMED, suggest } from './settings.js';
+import { MddError } from './errors.js';
+
+/** Keys of the file that are not settings. */
+const STRUCTURAL_KEYS = Object.freeze(['$schema', 'environments']);
+const ENV_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/**
+ * @typedef {{ value: unknown, origin: string }} Resolved
+ * @typedef {{ values: Record<string, unknown>, origins: Record<string, string>, env: string }} ResolvedSettings
+ */
+
+/**
+ * Checks the keys of one level of the file (the top level, or one environment).
+ *
+ * @param {Record<string, unknown>} data
+ * @param {string} where for messages: the file, or "<file>, environment staging"
+ * @param {boolean} top
+ */
+function checkKeys(data, where, top) {
+  for (const key of Object.keys(data)) {
+    if (top && STRUCTURAL_KEYS.includes(key)) continue;
+    if (SECRET_KEYS.has(key)) {
+      throw new MddError('MDD-116', `${key} must not be stored in a config file (${where}) — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
+    }
+    if (key in RENAMED) throw new MddError('MDD-122', `${key} in ${where} is now ${RENAMED[key]}`);
+    if (!CONFIG_KEYS.has(key)) {
+      const near = suggest(key, top ? [...CONFIG_KEYS, ...STRUCTURAL_KEYS] : CONFIG_KEYS);
+      throw new MddError('MDD-115', `Unknown setting in ${where}: ${key}${near ? ` (did you mean ${near}?)` : ''}`);
+    }
+  }
+}
+
+/**
+ * Reads and checks a config file: a JSON object of settings, `$schema` and `environments`.
+ *
+ * @param {string} file
+ * @returns {Record<string, unknown>}
+ */
+function readConfigFile(file) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new MddError('MDD-115', `Cannot read config file ${file}: ${/** @type {Error} */ (e).message}`);
+  }
+  if (!isObject(data)) throw new MddError('MDD-115', `Config file ${file} must contain a JSON object`);
+  checkKeys(data, file, true);
+  if (data.$schema !== undefined && typeof data.$schema !== 'string') throw new MddError('MDD-115', `$schema in ${file} must be a string`);
+  if (data.environments !== undefined) {
+    if (!isObject(data.environments) || Object.keys(data.environments).length === 0) {
+      throw new MddError('MDD-129', `environments in ${file} must be an object with at least one environment`);
+    }
+    for (const [name, env] of Object.entries(data.environments)) {
+      if (!ENV_NAME_RE.test(name)) {
+        throw new MddError('MDD-129', `Invalid environment name in ${file}: "${name}" (lowercase letters, digits, - and _)`);
+      }
+      if (!isObject(env)) throw new MddError('MDD-129', `Environment ${name} in ${file} must be an object of settings`);
+      checkKeys(env, `${file}, environment ${name}`, false);
+    }
+  }
+  return data;
+}
+
+/**
+ * The environment to use (decision M3-D4): the one asked for; with none asked for, the only one; otherwise an
+ * error, because a default environment could deploy to the wrong site.
+ *
+ * @param {Record<string, unknown>} data
+ * @param {string} wanted
+ * @param {string} file
+ * @returns {string}
+ */
+function chooseEnvironment(data, wanted, file) {
+  const envs = isObject(data.environments) ? Object.keys(data.environments) : [];
+  if (wanted) {
+    if (envs.length === 0) throw new MddError('MDD-129', `Environment ${wanted} was asked for, but ${file || 'the configuration'} has no environments`);
+    if (!envs.includes(wanted)) throw new MddError('MDD-129', `No environment ${wanted} in ${file}; it has: ${envs.join(', ')}`);
+    return wanted;
+  }
+  if (envs.length === 1) return envs[0];
+  if (envs.length > 1) throw new MddError('MDD-129', `${file} has several environments (${envs.join(', ')}): choose one with --env`);
+  return '';
+}
+
+/**
+ * Merges the layers. `flags` are the values given on the command line (or as action inputs), by setting name;
+ * undefined means not given.
+ *
+ * @param {{ file?: string, env?: string, flags?: Record<string, unknown> }} opts
+ * @returns {ResolvedSettings}
+ */
+function resolveSettings({ file = '', env = '', flags = {} }) {
+  const data = file ? readConfigFile(file) : {};
+  const chosen = chooseEnvironment(data, env, file);
+  /** @type {Record<string, unknown>} */
+  const values = {};
+  /** @type {Record<string, string>} */
+  const origins = {};
+  /** @param {Record<string, unknown>} layer @param {string} origin */
+  const apply = (layer, origin) => {
+    for (const [key, value] of Object.entries(layer)) {
+      if (STRUCTURAL_KEYS.includes(key) || value === undefined) continue;
+      values[key] = value;
+      origins[key] = origin;
+    }
+  };
+  apply(data, 'file');
+  if (chosen) apply(/** @type {Record<string, Record<string, unknown>>} */ (data.environments)[chosen], `env:${chosen}`);
+  apply(flags, 'flag');
+  return { values, origins, env: chosen };
+}
+
+/**
+ * Every setting a config file may hold, with its effective value and origin ("default" when nothing set it), for
+ * `config print`.
+ *
+ * @param {ResolvedSettings} resolved
+ * @returns {Record<string, Resolved>}
+ */
+function describeSettings(resolved) {
+  /** @type {Record<string, Resolved>} */
+  const out = {};
+  for (const s of SETTINGS) {
+    if (!CONFIG_KEYS.has(s.name)) continue;
+    out[s.name] = s.name in resolved.values
+      ? { value: resolved.values[s.name], origin: resolved.origins[s.name] }
+      : { value: s.action.default.replace(/\n$/, ''), origin: 'default' };
+  }
+  return out;
+}
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+function isObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+export { STRUCTURAL_KEYS, readConfigFile, chooseEnvironment, resolveSettings, describeSettings };

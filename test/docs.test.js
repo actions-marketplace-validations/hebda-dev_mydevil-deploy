@@ -170,7 +170,7 @@ test('build renders every page through the API and writes a complete static site
     assert.equal(seen.length, 4);
     assert.ok(seen.every((s) => s.url === '/markdown' && s.auth === 'Bearer test-token' && s.mode === 'gfm' && s.context === 'o/r'));
 
-    for (const f of ['index.html', 'guide.html', 'pl/index.html', 'pl/guide.html', 'style.css', '404.html', 'version.txt']) {
+    for (const f of ['index.html', 'guide.html', 'pl/index.html', 'pl/guide.html', 'style.css', '404.html', 'version.txt', 'schema/v1.json']) {
       assert.ok(fs.existsSync(path.join(out, f)), `${f} missing`);
     }
     const guide = fs.readFileSync(path.join(out, 'guide.html'), 'utf8');

@@ -183,6 +183,13 @@ const CODES = Object.freeze({
       pl: 'command to deploy albo rollback; rollback wymaga strategy: atomic, a rollback_to (--to) to id wydania, np. 20261201-101500-ab12.',
     },
   },
+  'MDD-129': {
+    title: { en: 'Invalid environment', pl: 'Nieprawidłowe środowisko' },
+    fix: {
+      en: 'Choose an environment of the config file with --env (env in the action); names use lowercase letters, digits, - and _.',
+      pl: 'Wybierz środowisko z pliku konfiguracyjnego przez --env (env w akcji); nazwy z małych liter, cyfr, - i _.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {

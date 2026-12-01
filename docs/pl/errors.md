@@ -117,6 +117,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowe ustawienia rollbacku.** command to deploy albo rollback; rollback wymaga strategy: atomic, a rollback_to (--to) to id wydania, np. 20261201-101500-ab12.
 
+### MDD-129
+
+**Nieprawidłowe środowisko.** Wybierz środowisko z pliku konfiguracyjnego przez --env (env w akcji); nazwy z małych liter, cyfr, - i _.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201

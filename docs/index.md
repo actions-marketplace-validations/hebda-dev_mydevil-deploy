@@ -54,6 +54,7 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
 | [Database migrations](migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
 | [Inputs](inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](cli.md) | `npx` deploys from your machine or another CI, with the same validation |
+| [Config file](config.md) | one JSON file with environments, a schema for editors, and where each value comes from |
 | [Security model](security.md) | what the action guarantees and how to harden the deploy key |
 | [Documentation site](docs-site.md) | how this site is built and deployed with the action itself |
 | [Development](development.md) | tests, integration tests and the log-leak check |

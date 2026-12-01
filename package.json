@@ -25,6 +25,7 @@
   "files": [
     "bin/",
     "src/",
+    "schema/",
     "README.md",
     "LICENSE"
   ],

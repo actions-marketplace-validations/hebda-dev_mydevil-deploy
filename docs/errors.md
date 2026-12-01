@@ -117,6 +117,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid rollback settings.** command is deploy or rollback; a rollback needs strategy: atomic, and rollback_to (--to) is a release id such as 20261201-101500-ab12.
 
+### MDD-129
+
+**Invalid environment.** Choose an environment of the config file with --env (env in the action); names use lowercase letters, digits, - and _.
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201

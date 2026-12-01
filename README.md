@@ -116,6 +116,7 @@ The full documentation is in [`docs/`](docs/index.md) and online at **<https://m
 | [Database migrations](docs/migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
 | [Inputs](docs/inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](docs/cli.md) | `npx` deploys from your machine or another CI, with the same validation |
+| [Config file](docs/config.md) | one JSON file with environments, a schema for editors, and where each value comes from |
 | [Security model](docs/security.md) | what the action guarantees and how to harden the deploy key |
 | [Documentation site](docs/docs-site.md) | how this site is built and deployed with the action itself |
 | [Development](docs/development.md) | tests, integration tests and the log-leak check |

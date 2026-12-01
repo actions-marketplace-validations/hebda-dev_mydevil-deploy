@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_EXCLUDES } from './deploy.js';
-import { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS, RENAMED } from './settings.js';
+import { SETTINGS, setting, flag, RENAMED } from './settings.js';
+import { resolveSettings } from './config.js';
 import { MddError } from './errors.js';
 
 // Deployment settings come from the registry (src/settings.js); the options below are the CLI's own.
@@ -39,6 +40,7 @@ const HELP = `Usage: mydevil-deploy --host <host> --username <login> --target <d
        mydevil-deploy --config <file> [options]
        mydevil-deploy init [--output <file>] [--force]
        mydevil-deploy unlock --force --host <host> --username <login> --target <dir>
+       mydevil-deploy config print [--show-origin] | config validate [options]
        mydevil-deploy releases [options]
        mydevil-deploy rollback [--to <id>] [--yes] [options]
 
@@ -82,6 +84,10 @@ Setup:
 ${helpEntry('init', ['Ask for each setting (with a short explanation) and write a config', 'file; --output <file> (default mydevil-deploy.json), --force to overwrite'])}
 ${helpEntry('unlock --force', ['Remove the server lock left by a deployment that was killed', '(takes the same connection settings and target or domain)'])}
 
+Config file (see https://mydevil-deploy.hebda.dev/config.html):
+${helpEntry('config print', ['Print the settings a deployment would use; --show-origin adds where', 'each value comes from (flag, env:<name>, file, default)'])}
+${helpEntry('config validate', ['Check the config file and the settings without connecting'])}
+
 Releases (strategy atomic; take the same settings as a deployment):
 ${helpEntry('releases', ['List the live release and the earlier ones kept on the server'])}
 ${helpEntry('rollback', ['Make an earlier release live again (by default the newest one older', 'than the live release), then run after_activate_command, the restart and', 'the health check; asks for confirmation. Migrations are not reverted'])}
@@ -90,6 +96,7 @@ ${helpEntry('  --yes, -y', ['Do not ask (needed without a terminal)'])}
 
 Other:
 ${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it'])}
+${helpEntry('--env <name>', ['Environment of the config file to use (needed when it has several)'])}
 ${helpEntry('--json', ['Print the steps, warnings, errors and a summary as JSON lines on stdout;', 'logs and the output of ssh and rsync go to stderr (format not stable before 1.0)'])}
 ${helpEntry('--help, -h', ['Show this help'])}
 ${helpEntry('--version, -v', ['Show the version'])}
@@ -114,6 +121,8 @@ function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
     json: { type: 'boolean' },
+    env: { type: 'string' },
+    'show-origin': { type: 'boolean' },
     'allow-dirty': { type: 'boolean' },
     ...(unlock ? { force: { type: 'boolean' } } : {}),
     ...(rollback ? { to: { type: 'string' }, yes: { type: 'boolean', short: 'y' } } : {}),
@@ -136,42 +145,32 @@ function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
 }
 
 /**
- * @param {string} file
- * @returns {Record<string, unknown>}
+ * Settings from the config file and its environment, overridden by the command line. Keys are action input names.
+ *
+ * @param {Record<string, unknown>} args
+ * @returns {import('./config.js').ResolvedSettings}
  */
-function readConfigFile(file) {
-  let data;
-  try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    throw new MddError('MDD-115', `Cannot read config file ${file}: ${/** @type {Error} */ (e).message}`);
+function resolveArgs(args) {
+  /** @type {Record<string, unknown>} */
+  const flags = {};
+  for (const s of SETTINGS) {
+    if (s.cli && args[flag(s.name)] !== undefined) flags[s.name] = args[flag(s.name)];
   }
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-    throw new MddError('MDD-115', `Config file ${file} must contain a JSON object`);
-  }
-  for (const key of Object.keys(data)) {
-    if (SECRET_KEYS.has(key)) {
-      throw new MddError('MDD-116', `${key} must not be stored in a config file — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
-    }
-    if (key in RENAMED) throw new MddError('MDD-122', `${key} in ${file} is now ${RENAMED[key]}`);
-    if (!CONFIG_KEYS.has(key)) throw new MddError('MDD-115', `Unknown setting in ${file}: ${key}`);
-  }
-  return data;
+  return resolveSettings({
+    file: typeof args.config === 'string' ? args.config : '',
+    env: typeof args.env === 'string' ? args.env : '',
+    flags,
+  });
 }
 
 /**
- * Settings from the config file, overridden by the command line. Keys are action input names.
+ * The merged settings (see resolveArgs), without their origins.
  *
  * @param {Record<string, unknown>} args
  * @returns {Record<string, unknown>}
  */
 function mergeSettings(args) {
-  /** @type {Record<string, unknown>} */
-  const settings = typeof args.config === 'string' ? readConfigFile(args.config) : {};
-  for (const n of CONFIG_KEYS) {
-    if (args[flag(n)] !== undefined) settings[n] = args[flag(n)];
-  }
-  return settings;
+  return resolveArgs(args).values;
 }
 
 /**
@@ -222,4 +221,4 @@ function localFile(file, what) {
   return abs;
 }
 
-export { HELP, parseCommandLine, readConfigFile, mergeSettings, accessor, localFile };
+export { resolveArgs, HELP, parseCommandLine, mergeSettings, accessor, localFile };

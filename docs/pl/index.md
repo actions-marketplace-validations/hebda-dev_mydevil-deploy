@@ -55,6 +55,7 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
 | [Migracje bazy danych](migrations.md) | migracje z automatyczną kopią MySQL/PostgreSQL |
 | [Parametry](inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |
+| [Plik konfiguracyjny](config.md) | jeden plik JSON ze środowiskami, schematem dla edytorów i źródłem każdej wartości |
 | [Model bezpieczeństwa](security.md) | co gwarantuje akcja i jak utwardzić klucz do deployu |
 | [Strona dokumentacji](docs-site.md) | jak ta strona jest budowana i wdrażana samą akcją |
 | [Rozwój](development.md) | testy, testy integracyjne i sprawdzanie wycieków w logach |
