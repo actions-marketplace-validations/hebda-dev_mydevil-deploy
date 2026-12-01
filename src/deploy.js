@@ -2,7 +2,10 @@
 // Nothing in here knows where the settings came from or how output is reported: every validation
 // rule lives in readConfig(), every step in deploy(), so the two front ends cannot drift apart.
 import path from 'node:path';
-import * as lib from './lib.js';
+import { validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateWarmupUrl } from './validate.js';
+import { buildRsyncArgs } from './rsync.js';
+import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
 
@@ -14,32 +17,32 @@ const DEFAULT_EXCLUDES = ['.github/'];
  * resolved by the caller.
  */
 function readConfig(get, { allowHostAlias = false } = {}) {
-  const host = lib.validateSshHost(get.str('host', { required: true }), { allowAlias: allowHostAlias });
-  const port = lib.validatePort(get.str('port') || '22');
-  const user = lib.validateUsername(get.str('username', { required: true }));
+  const host = validateSshHost(get.str('host', { required: true }), { allowAlias: allowHostAlias });
+  const port = validatePort(get.str('port') || '22');
+  const user = validateUsername(get.str('username', { required: true }));
   const del = get.bool('delete');
   const dryRun = get.bool('dry_run');
   const atomic = get.bool('atomic');
   // Atomic mode always replaces the whole directory, so it gets the same depth guard as delete.
-  const target = lib.validateTarget(get.str('target', { required: true }), { allowDelete: del || atomic });
-  const excludes = lib.validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
-  const preserve = lib.validatePreserve(get.list('preserve') ?? []);
+  const target = validateTarget(get.str('target', { required: true }), { allowDelete: del || atomic });
+  const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
+  const preserve = validatePreserve(get.list('preserve') ?? []);
   if (preserve.length > 0 && !atomic) throw new Error('preserve can only be used with atomic: true');
   const postCmd = get.str('post_deploy_command');
   const restartRaw = get.str('restart_domain');
-  const restartDomain = restartRaw ? lib.validateDomain(restartRaw) : '';
+  const restartDomain = restartRaw ? validateDomain(restartRaw) : '';
   const warmupRaw = get.str('warmup_url');
-  const warmupUrl = warmupRaw ? lib.validateWarmupUrl(warmupRaw) : '';
+  const warmupUrl = warmupRaw ? validateWarmupUrl(warmupRaw) : '';
 
   // Migrations: any tool, run on the server. Optional database backup right before them.
   const migrateCmd = get.str('migrate_command');
 
   // Atomic mode: validated before anything touches the server.
-  const paths = atomic ? lib.atomicPaths(target) : null;
+  const paths = atomic ? atomicPaths(target) : null;
   if (paths) {
-    lib.validateAtomicExcludes(excludes);
+    validateAtomicExcludes(excludes);
     for (const [name, cmd] of [['post_deploy_command', postCmd], ['migrate_command', migrateCmd]]) {
-      if (cmd && lib.refersToLiveDir(cmd, paths)) {
+      if (cmd && refersToLiveDir(cmd, paths)) {
         throw new Error(
           `${name} refers to the live directory ${paths.live}. In atomic mode it already runs inside ` +
             `${paths.next} (the new release); remove the cd/path to the live directory from the command.`,
@@ -47,18 +50,18 @@ function readConfig(get, { allowHostAlias = false } = {}) {
       }
     }
   }
-  const dbEngine = lib.validateDbEngine(get.str('db_backup'));
+  const dbEngine = validateDbEngine(get.str('db_backup'));
   let db = null;
   if (dbEngine) {
     if (!migrateCmd) throw new Error('db_backup requires migrate_command');
-    const name = lib.validateDbIdentifier(get.str('db_name', { required: true }), 'db_name');
+    const name = validateDbIdentifier(get.str('db_name', { required: true }), 'db_name');
     db = {
       engine: dbEngine,
-      host: lib.validateHost(get.str('db_host', { required: true })),
+      host: validateHost(get.str('db_host', { required: true })),
       db: name,
-      user: lib.validateDbIdentifier(get.str('db_user') || name, 'db_user'),
-      dir: lib.validateBackupDir(get.str('db_backup_dir') || 'mydevil-deploy-backups'),
-      keep: lib.validateBackupKeep(get.str('db_backup_keep') || '10'),
+      user: validateDbIdentifier(get.str('db_user') || name, 'db_user'),
+      dir: validateBackupDir(get.str('db_backup_dir') || 'mydevil-deploy-backups'),
+      keep: validateBackupKeep(get.str('db_backup_keep') || '10'),
     };
   }
 
@@ -71,9 +74,9 @@ function readConfig(get, { allowHostAlias = false } = {}) {
 /**
  * Runs the deployment.
  *   cfg       — result of readConfig()
- *   sourceDir — resolved local directory (lib.resolveSource), with a trailing separator
+ *   sourceDir — resolved local directory (resolveSource), with a trailing separator
  *   baseDir   — directory the source is shown relative to in the log
- *   sshOpts   — options for ssh/rsync (lib.sshOptions or lib.localSshOptions)
+ *   sshOpts   — options for ssh/rsync (sshOptions or localSshOptions)
  *   io        — { run(cmd, args): Promise, info(msg), setOutput(name, value) }
  */
 async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
@@ -82,7 +85,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const rsync = (opts) =>
-    io.run('rsync', lib.buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
+    io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
 
   if (dryRun) {
@@ -98,14 +101,14 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
   let backupFile = null;
   if (atomic) {
     io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
-    await ssh(lib.atomicPrepareScript(paths));
+    await ssh(atomicPrepareScript(paths));
     await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
 
     // Excluded paths belong to the server (as in the default mode): copy them into the new release.
     io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
-    await ssh(lib.atomicCarryOverScript({ ...paths, excludes }));
+    await ssh(atomicCarryOverScript({ ...paths, excludes }));
 
-    const preserveScript = lib.atomicPreserveScript({ ...paths, preserve });
+    const preserveScript = atomicPreserveScript({ ...paths, preserve });
     if (preserveScript) {
       io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
       await ssh(preserveScript);
@@ -117,7 +120,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
     }
     backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, paths.next);
     io.info(`Swapping releases (previous one kept in ${paths.prev}/)`);
-    await ssh(lib.atomicSwapScript(paths));
+    await ssh(atomicSwapScript(paths));
   } else {
     io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
     await rsync({ target, del });
@@ -148,7 +151,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
   if (!migrateCmd) return null;
   let backup = null;
   if (db) {
-    const { script, file } = lib.dbBackupScript({ ...db, timestamp: lib.backupTimestamp() });
+    const { script, file } = dbBackupScript({ ...db, timestamp: backupTimestamp() });
     io.info(`Database backup (${db.engine}: ${db.db}) -> ~/${file}`);
     await ssh(script);
     backup = { ...db, file };
@@ -160,7 +163,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
   } catch (err) {
     const where = releaseDir ? ' The new release was NOT activated; the previous one is still live.' : '';
     const restore = backup
-      ? ` If the migration left the database half-applied, restore the backup on the server with: cd && ${lib.dbRestoreHint(backup)}`
+      ? ` If the migration left the database half-applied, restore the backup on the server with: cd && ${dbRestoreHint(backup)}`
       : '';
     throw new Error(`Migration failed: ${err.message}.${where}${restore}`);
   }

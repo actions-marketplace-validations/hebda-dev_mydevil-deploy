@@ -33,7 +33,17 @@ test('package.json: "files" contains every module the CLI imports', () => {
     }
   };
   visit(bin);
-  assert.ok(seen.has('src/lib.js') && seen.has('src/deploy.js'), 'import scan found the shared modules');
+  assert.ok(seen.has('src/deploy.js') && seen.has('src/remote/atomic.js'), 'import scan found the shared modules');
+});
+
+test('package.json: the package ships the code, README and LICENSE only', () => {
+  // Nothing else is published: no tests, docs, workflows, tsconfig or lockfile.
+  assert.deepEqual(pkg.files, ['bin/', 'src/', 'README.md', 'LICENSE']);
+  const walk = (dir) =>
+    fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(path.posix.join(dir, e.name)) : [path.posix.join(dir, e.name)],
+    );
+  for (const f of [...walk('src'), ...walk('bin')]) assert.match(f, /\.js$/, `unexpected file in the package: ${f}`);
 });
 
 test('docs: npx examples use the version in package.json', () => {

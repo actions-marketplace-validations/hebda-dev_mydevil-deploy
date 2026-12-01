@@ -1,9 +1,9 @@
 // "post" step: fallback removal of the key in case main.js was interrupted.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as lib from './lib.js';
+import { getState } from './workflow.js';
 
-const dir = lib.getState('tmp_dir');
+const dir = getState('tmp_dir');
 const base = process.env.RUNNER_TEMP;
 
 if (dir && base) {

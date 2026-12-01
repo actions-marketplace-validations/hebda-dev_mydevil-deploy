@@ -1,0 +1,43 @@
+# Architektura
+
+Jak podzielony jest kod i gdzie przebiegają granice zaufania. Przeczytaj to przed zmianą czegokolwiek, co
+dotyka danych od użytkownika, kluczy, procesów potomnych albo skryptów uruchamianych na serwerze.
+
+## Punkty wejścia
+
+| Plik | Uruchamiany jako | Co robi |
+|---|---|---|
+| `src/main.js` | akcja GitHuba (`action.yml`, `node24`) | czyta parametry, zapisuje klucz w prywatnym katalogu tymczasowym, wdraża |
+| `src/post.js` | krok `post` akcji | usuwa katalog z kluczem, także po błędzie i po anulowaniu |
+| `bin/mydevil-deploy.js` | CLI (`npx mydevil-deploy`) | sygnały, `init`, obsługa klucza (ssh-agent albo `MYDEVIL_SSH_KEY`), wdrożenie |
+| `src/cli.js` | używany przez CLI | opcje wiersza poleceń, `--help`, plik `--config`, odczyt połączonych ustawień |
+| `src/init.js` | `mydevil-deploy init` | interaktywny kreator zapisujący plik konfiguracyjny |
+
+Akcja i CLI wywołują te same funkcje `readConfig` i `deploy` z `src/deploy.js`, więc walidacja i kroki
+wdrożenia są wszędzie takie same.
+
+## Moduły i granice zaufania
+
+| Moduł | Granica | Zasada |
+|---|---|---|
+| `src/validate.js` | dane od użytkownika (parametry akcji, opcje CLI, plik konfiguracyjny) | ścisłe listy dozwolonych wartości; wartość, która nie pasuje, jest odrzucana, nigdy „czyszczona” |
+| `src/workflow.js` | wyjście do runnera GitHuba | wszystko, co mogłoby zostać odczytane jako polecenie workflow, jest escapowane; sekrety są maskowane linia po linii |
+| `src/ssh.js` | klucze prywatne i procesy potomne | klucze tylko w plikach `0600` w katalogu `0700`; programy uruchamiane bez powłoki, z minimalnym środowiskiem |
+| `src/rsync.js` | argumenty uploadu | wyłącznie tablice argumentów; `.git` jest zawsze wykluczony |
+| `src/remote/sh.js` | skrypty uruchamiane na serwerze | każda ścieżka jest ponownie sprawdzana ścisłym wzorcem; skrypty są opakowane w `sh -c '…'` i odrzucają apostrofy |
+| `src/remote/atomic.js` | tryb atomowy na serwerze | `.next`/`.prev` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy |
+| `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |
+| `src/deploy.js` | kolejność kroków | czyta ustawienia przez walidatory i wykonuje kroki |
+
+`src/lib.js` na czas przenosin tylko re-eksportuje te moduły dla testów; nowy kod importuje moduły
+bezpośrednio.
+
+## Zasady przy zmianach
+
+- Kod uruchamiany przez użytkowników korzysta wyłącznie z wbudowanych modułów Node.js (zob.
+  [Rozwój](development.md)).
+- Nowe i zmieniane moduły zaczynają się od `// @ts-check`; typy są zapisane w JSDoc, nie ma kroku builda.
+- Wartość od użytkownika trafia do powłoki tylko w skrypcie zdalnym i tylko wtedy, gdy przyjął ją walidator z
+  `src/validate.js` oraz sprawdzenie ścieżki w `src/remote/sh.js`.
+- Nowe zachowanie wymaga testu, najlepiej w lokalnym harnessie end-to-end (`test/e2e.test.js`,
+  `test/cli.test.js`), który używa prawdziwego `rsync` z podstawionym `ssh`.
