@@ -7,7 +7,7 @@ the log shows both: on GitHub each step that runs is a collapsible group, the CL
 |---|---|---|---|
 | 1 | `preflight` | with `domain`: reads `devil www list`, checks the website exists, takes `target` from it if not set, and decides on the restart; runs the [upload guard](security.md#upload-guard); takes the [lock](atomic.md#first-deployment-the-lock-and-the-release-marker); in atomic mode checks a first deployment (`adopt`) | never |
 | 2 | `upload` | rsync to the target; in [atomic mode](atomic.md) first removes the oldest releases beyond `keep_releases`, then uploads a new release to `<target>.releases/<id>` | never |
-| 3 | `shared` | atomic mode: copies excluded paths and `preserve` paths from the live release into the new one | `strategy: sync` |
+| 3 | `shared` | atomic mode: copies excluded paths and `preserve` paths from the live release into the new one, and links the [`shared`](atomic.md#shared-paths) paths to `<target>.shared` | `strategy: sync` |
 | 4 | `prepare` | runs `prepare_command` (atomic mode: inside the new release, before it goes live) | `prepare_command` is not set |
 | 5 | `migrate` | [database backup](migrations.md) if `db_backup` is set, then `migrate_command` | `migrate_command` is not set |
 | 6 | `activate` | atomic mode: swaps the new release in with two renames | `strategy: sync` (files are live after the upload) |

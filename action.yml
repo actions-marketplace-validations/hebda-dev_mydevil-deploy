@@ -59,6 +59,10 @@ inputs:
     description: 'Files the upload guard lets through, one pattern per line, relative to source (* within a name, ** across directories; a pattern without / matches the name anywhere). The guard stops a deployment that would upload files looking like secrets (.env, *.pem, *.key, id_rsa, *.sql, *.sqlite, *.bak, ...) to a public directory.'
     required: false
     default: ''
+  shared:
+    description: 'strategy atomic only: paths relative to target that every release shares, one per line (e.g. storage/, public/uploads/, .env; a trailing / marks a directory). They live in "<target>.shared" and each release links to them, so they are never copied or lost on a deployment; the first deployment seeds them from the live release, else from the upload. A PHP website needs php_openbasedir to list "<target>.shared" (see the docs).'
+    required: false
+    default: ''
   preserve:
     description: 'Atomic mode only: paths relative to target whose server copy replaces the uploaded one (e.g. .env), one per line. Excluded paths are carried over automatically.'
     required: false

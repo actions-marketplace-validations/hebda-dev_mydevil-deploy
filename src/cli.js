@@ -59,6 +59,7 @@ ${helpFor('adopt')}
 ${helpFor('exclude')}
 ${helpFor('allow_files')}
 ${helpFor('delete')}
+${helpFor('shared')}
 ${helpFor('preserve')}
 ${helpFor('dry_run')}
 

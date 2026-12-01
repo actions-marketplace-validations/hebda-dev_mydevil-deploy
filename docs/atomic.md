@@ -93,6 +93,40 @@ domains/example.com/
 - **Directories from earlier versions of this tool** (`<target>.next`, `<target>.prev`) are no longer used. A
   deployment reports them with the command that removes them, but never removes them itself.
 
+## Shared paths
+
+Data that must survive every deployment and should not be copied each time (user uploads, Laravel's
+`storage/`, SQLite databases, a `.env` that lives only on the server) belongs in `shared`:
+
+```yaml
+          shared: |
+            storage/
+            public/uploads/
+            .env
+```
+
+- The data lives in `<target>.shared/` (next to the web root, never in it). Every release gets a symlink in its
+  place, so a deployment copies nothing and loses nothing, and every release (including the previous one after
+  a rollback) sees the same data.
+- **The first deployment** fills `<target>.shared/<path>` from the live release; if the live release does not have
+  it, from the upload (e.g. the `storage/` skeleton committed to the repository). The live release keeps working
+  on its own copy until the swap. Once `<target>.shared/<path>` exists, it always wins over the upload.
+- A trailing `/` marks a directory, which is created empty if it exists nowhere yet. A file that exists nowhere
+  (e.g. a log) is linked anyway, and the application creates it through the link.
+- The links are absolute and point to the physical path of your home directory (`/usr/home/<login>/…`), because
+  a release moves between `<target>.releases/<id>` and the target, and a relative link would break.
+- Shared paths are never carried over as excluded paths, and a path cannot be both in `shared` and in `preserve`.
+- **PHP websites** read files only inside the directories that the `php_openbasedir` option lists, by default the
+  web root alone. The deployment that creates `<target>.shared` prints the command that adds it, for example:
+
+  ```bash
+  devil www options example.com php_openbasedir /usr/home/<login>/domains/example.com/public_html:/usr/home/<login>/domains/example.com/public_html.shared
+  ```
+
+  Run it once on the server. PHP picks the change up after about 5 minutes; until then the site cannot read the
+  shared files, so make that first deployment when a short outage is acceptable, or run the command before it.
+  Node.js, Python and Ruby apps and static files need nothing: the web server and the apps follow the links.
+
 ## First deployment, the lock and the release marker
 
 `strategy: atomic` is the default. Every release gets a marker, `.mydevil-deploy/release.json` (id, time, tool

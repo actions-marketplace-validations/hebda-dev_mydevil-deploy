@@ -16,6 +16,7 @@
 | `delete`              | nie      | `false`              | tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`) |
 | `exclude`             | nie      | `.github/`           | wzorce rsync, po jednym w linii; zastępują domyślne. `.git` jest wykluczany **zawsze**; wzorce zaczynające się od `!`, `+` lub `-` (składnia reguł rsync) są odrzucane |
 | `allow_files`         | nie      |                      | pliki, które [strażnik uploadu](security.md#strażnik-uploadu) przepuszcza, po jednym wzorcu w linii (`*`, `**`), względem `source` |
+| `shared`              | nie      |                      | tylko `strategy: atomic`: ścieżki, do których każde wydanie ma symlink w `<target>.shared` (np. `storage/`, `.env`), po jednej w linii — patrz [Ścieżki wspólne](atomic.md#ścieżki-wspólne) |
 | `preserve`            | nie      |                      | tryb atomowy: ścieżki, których wersja z serwera zastępuje wersję z uploadu (np. `.env`), po jednej w linii; wykluczone ścieżki są przenoszone automatycznie |
 | `dry_run`             | nie      | `false`              | tylko podgląd zmian |
 | `prepare_command`     | nie      |                      | komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w nowym wydaniu w `<target>.releases`, przed podmianą) |

@@ -54,6 +54,7 @@ np. `prepare_command` → `--prepare-command`:
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, domyślnie, albo `sync`), `adopt`, `delete`, `dry_run` |
 | `--keep-releases <n>` | `keep_releases` |
 | `--allow-files <wzorzec>` | `allow_files`, można powtarzać |
+| `--shared <ścieżka>` | `shared`, można powtarzać |
 | `--preserve <ścieżka>` | `preserve`, można powtarzać |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | parametry [kopii bazy](migrations.md) |

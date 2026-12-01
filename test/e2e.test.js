@@ -1181,3 +1181,62 @@ test('e2e outputs and job summary: url, changed_files, steps with times; written
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('e2e shared: seeded once, linked in every release, never copied; PHP gets the php_openbasedir command', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    const S = path.join(s.domain, 'public_html.shared');
+    fs.mkdirSync(path.join(s.live, 'storage', 'app'), { recursive: true });
+    fs.writeFileSync(path.join(s.live, 'storage', 'app', 'photo.jpg'), 'live');
+    markManaged(s.live);
+    fs.mkdirSync(path.join(d.ws, 'dist', 'storage', 'framework'), { recursive: true });
+    fs.writeFileSync(path.join(d.ws, 'dist', 'storage', 'framework', '.gitkeep'), '');
+    siteList(d, [['x.pl', 'php']]);
+    const inputs = {
+      INPUT_STRATEGY: 'atomic', INPUT_TARGET: '', INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: 'off',
+      INPUT_SHARED: 'storage/\npublic/uploads/',
+      // The application writes through the link while the release is being prepared.
+      INPUT_PREPARE_COMMAND: 'test -L storage && echo built > storage/app/from-prepare.txt',
+    };
+
+    const r = runAction(d, inputs);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const physical = fs.realpathSync(S);
+    assert.equal(fs.readlinkSync(path.join(s.live, 'storage')), path.join(physical, 'storage'));
+    assert.equal(fs.readFileSync(path.join(s.live, 'storage', 'app', 'photo.jpg'), 'utf8'), 'live');
+    assert.equal(fs.readFileSync(path.join(S, 'storage', 'app', 'from-prepare.txt'), 'utf8'), 'built\n');
+    assert.ok(!fs.existsSync(path.join(S, 'storage', 'framework')), 'the live copy wins over the upload');
+    assert.deepEqual(fs.readdirSync(path.join(S, 'public', 'uploads')), []);
+    // The release that was live keeps its own real copy.
+    assert.ok(fs.lstatSync(path.join(prevDir(s), 'storage')).isDirectory());
+    const hint = `devil www options x.pl php_openbasedir ${physical.replace(/\.shared$/, '')}:${physical}`;
+    assert.ok(r.stdout.includes(hint), r.stdout);
+
+    // Second deployment: data written meanwhile is kept; no copy, no hint any more.
+    fs.writeFileSync(path.join(S, 'storage', 'app', 'later.jpg'), 'later');
+    const r2 = runAction(d, inputs);
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'storage', 'app', 'later.jpg'), 'utf8'), 'later');
+    assert.ok(fs.lstatSync(path.join(prevDir(s), 'storage')).isSymbolicLink(), 'the previous release links too');
+    assert.doesNotMatch(r2.stdout, /php_openbasedir/);
+
+    // A dry run does not list the shared paths as deleted.
+    const dry = runAction(d, { ...inputs, INPUT_DRY_RUN: 'true' });
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.doesNotMatch(dry.stdout, /deleting\s+storage/);
+    assert.match(dry.stdout, /shared: dry run, would copy .*and link storage, public\/uploads to domains\/x\.pl\/public_html\.shared\//);
+
+    for (const [extra, msg] of [
+      [{ INPUT_STRATEGY: 'sync' }, /MDD-127: shared can only be used with strategy: atomic/],
+      [{ INPUT_SHARED: 'storage\nstorage/app' }, /MDD-127: shared paths must not overlap/],
+      [{ INPUT_PRESERVE: 'storage' }, /MDD-127: "storage" is both in shared and in preserve/],
+    ]) {
+      const bad = runAction(d, { ...inputs, ...extra });
+      assert.equal(bad.status, 1);
+      assert.match(bad.stdout, msg);
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

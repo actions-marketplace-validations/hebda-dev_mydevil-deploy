@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
-import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
@@ -50,6 +50,10 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const keep = validateKeepReleases(keepRaw);
   const allow = compileAllowFiles(get.list('allow_files') ?? []);
   if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
+  // As given (a trailing "/" marks a directory) for the server script, and without it for everything else.
+  const sharedRaw = get.list('shared') ?? [];
+  const shared = validateShared(sharedRaw, preserve);
+  if (shared.length > 0 && !atomic) throw new MddError('MDD-127', 'shared can only be used with strategy: atomic');
   const prepareCmd = get.str('prepare_command');
   const afterCmd = get.str('after_activate_command');
   // health_url: "off" disables the check; without a value, a domain is checked at https://<domain>/.
@@ -78,7 +82,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, allow, keep,
+    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
@@ -265,6 +269,23 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     },
   };
 
+  // What the shared link script found: files that exist nowhere yet, and a new shared directory, which a PHP
+  // website cannot read until php_openbasedir lists it (decision M2-D11; it takes minutes, so never here).
+  const sharedReport = (out) => {
+    const dir = /^SHARED (\S+)$/m.exec(out)?.[1] ?? '';
+    for (const [, p] of out.matchAll(/^MISSING (\S+)$/gm)) {
+      warn(`shared: ${p} exists nowhere yet; the release links to ${dir}/${p}, which the application can create`);
+    }
+    const php = siteType ? siteType === 'php' : cfg.paths.name === 'public_html';
+    if (/^CREATED$/m.test(out) && php && dir) {
+      const liveAbs = dir.replace(/\.shared$/, '');
+      warn(
+        `${dir} is new: PHP can read it only once php_openbasedir lists it. Run once on the server, then wait ` +
+          `about 5 minutes: devil www options ${cfg.domain || '<domain>'} php_openbasedir ${liveAbs}:${dir}`,
+      );
+    }
+  };
+
   let backupFile = null;
   const steps = [
     preflight,
@@ -285,8 +306,14 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       atomic &&
         (async () => {
           // Excluded paths belong to the server (as in the default mode): copy them into the new release.
+          // Shared paths are not copied: the release links to them below.
           io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
-          await ssh(atomicCarryOverScript({ ...cfg.paths, excludes }));
+          await ssh(atomicCarryOverScript({ ...cfg.paths, excludes, skip: cfg.shared }));
+          const linkScript = sharedLinkScript({ ...cfg.paths, shared: cfg.sharedRaw });
+          if (linkScript) {
+            io.info(`Linking shared paths to ${cfg.paths.live}.shared/: ${cfg.shared.join(', ')}`);
+            sharedReport(await sshCapture(linkScript));
+          }
           const preserveScript = atomicPreserveScript({ ...cfg.paths, preserve });
           if (preserveScript) {
             io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
@@ -294,7 +321,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
           }
         }),
       'only with strategy: atomic',
-      () => `copy ${[...excludes, ...preserve].join(', ')} from ${cfg.paths.live}/ into ${cfg.paths.next}/`,
+      () =>
+        `copy ${[...excludes, ...preserve].join(', ')} from ${cfg.paths.live}/ into ${cfg.paths.next}/` +
+        (cfg.shared.length ? `, and link ${cfg.shared.join(', ')} to ${cfg.paths.live}.shared/` : ''),
     ),
     step(
       'prepare',
@@ -374,7 +403,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
         preflight,
         step('upload', async () => {
           io.info(`Dry run: ${sourceLabel} -> ${host}:${cfg.target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
-          const previewExcludes = atomic ? [...excludes, ...preserve.map((p) => `/${p}`)] : excludes;
+          const previewExcludes = atomic ? [...excludes, ...[...preserve, ...cfg.shared].map((p) => `/${p}`)] : excludes;
           await rsync({ target: cfg.target, del: del || atomic, excludes: previewExcludes });
         }),
         ...steps.slice(2, -1).map(previewStep),

@@ -408,3 +408,72 @@ test('validateStrategy: atomic or sync, atomic by default', () => {
   assert.equal(lib.validateStrategy('ATOMIC'), 'atomic');
   assert.throws(() => lib.validateStrategy('blue-green'), /MDD-123/);
 });
+
+test('validateShared: relative paths, no overlap, not also in preserve', () => {
+  assert.deepEqual(lib.validateShared(['storage/', '.env', 'public/uploads/']), ['storage', '.env', 'public/uploads']);
+  for (const [paths, preserve, msg] of [
+    [['../x'], [], /Invalid shared path/],
+    [['/etc'], [], /Invalid shared path/],
+    [['a b'], [], /Invalid shared path/],
+    [['storage', 'storage/app'], [], /must not overlap/],
+    [['public/uploads/', 'public'], [], /must not overlap/],
+    [['x', 'x/'], [], /must not overlap/],
+    [['.env'], ['.env'], /both in shared and in preserve/],
+  ]) {
+    assert.throws(() => lib.validateShared(paths, preserve), msg, JSON.stringify(paths));
+  }
+  // Shared paths go first in the carry-over filters, so they are never copied.
+  const script = lib.atomicCarryOverScript({ live: 'a/www', next: 'a/www.releases/x', excludes: ['storage/'], skip: ['storage'] });
+  assert.match(script, /"--exclude=\/storage" "--include=\*\/" "--include=storage\/"/);
+  assert.equal(lib.sharedLinkScript({ live: 'a/www', next: 'a/www.releases/x', shared: [] }), null);
+});
+
+test('sharedLinkScript: seeds from the live release, else the upload; links to the physical path', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-'));
+  try {
+    const real = path.join(dir, 'real');
+    fs.mkdirSync(path.join(real, 'site', 'www', 'storage', 'app'), { recursive: true });
+    fs.symlinkSync(real, path.join(dir, 'alias')); // like /home -> /usr/home on MyDevil
+    const home = path.join(dir, 'alias');
+    const live = path.join(real, 'site', 'www');
+    const next = path.join(real, 'site', 'www.releases', 'r1');
+    fs.writeFileSync(path.join(live, 'storage', 'app', 'photo.jpg'), 'live');
+    fs.writeFileSync(path.join(live, '.env'), 'SECRET=live');
+    fs.mkdirSync(path.join(next, 'storage'), { recursive: true });
+    fs.writeFileSync(path.join(next, 'storage', 'skeleton'), 'upload');
+    fs.mkdirSync(path.join(next, 'cache'));
+    fs.writeFileSync(path.join(next, 'cache', 'seed'), 'upload');
+    const paths = { live: 'site/www', next: 'site/www.releases/r1', shared: ['storage/', '.env', 'cache/', 'public/uploads/', 'logs/app.log'] };
+
+    const r = runRemote(lib.sharedLinkScript(paths), home);
+    assert.equal(r.status, 0, r.stderr);
+    const S = path.join(real, 'site', 'www.shared');
+    assert.equal(r.stdout, `CREATED\nSHARED ${S}\nMISSING logs/app.log\n`);
+    // Seeds: live wins over the upload; the upload when the live release has nothing; empty dir otherwise.
+    assert.equal(fs.readFileSync(path.join(S, 'storage', 'app', 'photo.jpg'), 'utf8'), 'live');
+    assert.ok(!fs.existsSync(path.join(S, 'storage', 'skeleton')));
+    assert.equal(fs.readFileSync(path.join(S, '.env'), 'utf8'), 'SECRET=live');
+    assert.equal(fs.readFileSync(path.join(S, 'cache', 'seed'), 'utf8'), 'upload');
+    assert.deepEqual(fs.readdirSync(path.join(S, 'public', 'uploads')), []);
+    // The live release is untouched; the new one links with absolute physical paths.
+    assert.ok(fs.lstatSync(path.join(live, 'storage')).isDirectory());
+    for (const p of paths.shared.map((x) => x.replace(/\/$/, ''))) {
+      assert.equal(fs.readlinkSync(path.join(next, p)), path.join(S, p), p);
+    }
+
+    // The next release: the shared copy wins over the upload, and a link in the live release is never a seed.
+    const next2 = path.join(real, 'site', 'www.releases', 'r2');
+    fs.mkdirSync(path.join(next2, 'storage'), { recursive: true });
+    fs.writeFileSync(path.join(next2, 'storage', 'skeleton'), 'upload2');
+    fs.rmSync(live, { recursive: true });
+    fs.renameSync(next, live);
+    fs.writeFileSync(path.join(S, 'storage', 'app', 'new.jpg'), 'written by the app');
+    const r2 = runRemote(lib.sharedLinkScript({ ...paths, next: 'site/www.releases/r2' }), home);
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.equal(r2.stdout, `SHARED ${S}\nMISSING logs/app.log\n`);
+    assert.equal(fs.readFileSync(path.join(next2, 'storage', 'app', 'new.jpg'), 'utf8'), 'written by the app');
+    assert.ok(!fs.existsSync(path.join(S, 'storage', 'skeleton')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

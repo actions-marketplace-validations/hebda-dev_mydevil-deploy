@@ -131,7 +131,8 @@ jobs:
           strategy: atomic
           preserve: |
             .env
-            uploads
+          shared: |
+            uploads/
           migrate_command: pwd > migrated-in.txt
           db_backup: mysql
           db_host: mysql.it.example.test
@@ -156,6 +157,9 @@ jobs:
           grep -qx release-2 "$site/index.html"
           grep -qx SECRET=server "$site/.env"
           grep -qx jpg "$site/uploads/photo.jpg"
+          # shared: the data moved to <target>.shared once, and the live release links to its physical path.
+          test -L "$site/uploads"
+          test "$(readlink "$site/uploads")" = "$(cd "$site.shared" && pwd -P)/uploads"
           grep -q "\"id\":\"$RELEASE_ID\"" "$site/.mydevil-deploy/release.json"
           grep -q "public_html\.releases/$RELEASE_ID\$" "$site/migrated-in.txt"
           # The release that was live before (default mode) is kept under its id, and nothing else is left.

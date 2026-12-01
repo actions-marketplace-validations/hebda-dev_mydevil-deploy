@@ -109,6 +109,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid keep_releases.** Use a whole number from 1 to 20, and only with strategy: atomic.
 
+### MDD-127
+
+**Invalid shared path.** Use paths relative to the target, only with strategy: atomic, none inside another and none also in preserve.
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201
