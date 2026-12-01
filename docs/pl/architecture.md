@@ -25,7 +25,7 @@ wdrożenia są wszędzie takie same.
 | `src/ssh.js` | klucze prywatne i procesy potomne | klucze tylko w plikach `0600` w katalogu `0700`; programy uruchamiane bez powłoki, z minimalnym środowiskiem |
 | `src/rsync.js` | argumenty uploadu | wyłącznie tablice argumentów; `.git` jest zawsze wykluczony |
 | `src/remote/sh.js` | skrypty uruchamiane na serwerze | każda ścieżka jest ponownie sprawdzana ścisłym wzorcem; skrypty są opakowane w `sh -c '…'` i odrzucają apostrofy |
-| `src/remote/atomic.js` | tryb atomowy na serwerze | `.next`/`.prev` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy |
+| `src/remote/atomic.js` | tryb atomowy na serwerze | `<target>.releases/<id>` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy; najwyżej `keep_releases + 1` kopii |
 | `src/remote/guard.js` | blokada, znacznik wydania, adopcja na serwerze | blokada przez `mkdir` (atomowe), zwalniana tylko tokenem właściciela; wartości w skryptach ze ścisłego alfabetu |
 | `src/remote/devil.js` | wyjście `devil` na serwerze | czytane po kolumnach; nieznany układ to błąd, nigdy zgadywanie |
 | `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |

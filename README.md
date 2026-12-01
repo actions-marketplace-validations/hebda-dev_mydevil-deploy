@@ -21,8 +21,8 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
   `dry_run` (which shows the whole plan) are supported, `.git` is never uploaded, and an
   [upload guard](docs/security.md#upload-guard) stops files such as `.env`, `*.pem` or `*.sql` from landing in a
   public directory.
-- **[Atomic deployments](docs/atomic.md):** the new release is prepared in
-  `<target>.next` and swapped in with two renames. The previous release stays in `<target>.prev` for an
+- **[Atomic deployments](docs/atomic.md):** every deployment is a new release, prepared in
+  `<target>.releases/<id>` and swapped in with two renames. Earlier releases stay there (`keep_releases`) for an
   instant rollback, and excluded paths such as `uploads/` stay on the server, just like in the default mode.
 - **[Database migrations with automatic backup](docs/migrations.md):** works with any migration tool
   (Prisma, Knex, Laravel, Django, Alembic, …). MySQL and PostgreSQL are dumped right before migrations,
@@ -111,7 +111,7 @@ The full documentation is in [`docs/`](docs/index.md) and online at **<https://m
 |---|---|
 | [Quick start](docs/getting-started.md) | deploy key, host key, secrets and your first workflow |
 | [Deploy on GitHub release](docs/releases.md) | build and deploy in separate jobs, release tags, rollback |
-| [Atomic deployments](docs/atomic.md) | near zero-downtime releases with `<target>.next` / `.prev` |
+| [Atomic deployments](docs/atomic.md) | near zero-downtime releases in `<target>.releases` |
 | [Database migrations](docs/migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
 | [Inputs](docs/inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](docs/cli.md) | `npx` deploys from your machine or another CI, with the same validation |

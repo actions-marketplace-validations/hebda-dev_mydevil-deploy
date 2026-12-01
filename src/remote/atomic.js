@@ -1,34 +1,36 @@
 // @ts-check
-// Atomic mode: upload to "<target>.next", then swap directories on the server.
+// Atomic mode: every deployment is a release in "<target>.releases/<id>", swapped in with two renames; the
+// previous live release moves into "<target>.releases/<its id>" (design: m2-releases-plan.md, M2-D1).
 import { assertSafeRemotePath, remoteSh } from './sh.js';
 import { PATH_SEGMENT_RE } from '../validate.js';
 import { MddError } from '../errors.js';
 
 /**
- * Paths used by atomic mode, derived from a validated target ("a/b/" -> a/b, a/b.next, a/b.prev).
+ * Paths used by atomic mode, derived from a validated target ("a/b/" -> live a/b, releases a/b.releases).
+ * The new release's directory (`next`) is added by the deployment, which knows the release id.
  *
  * @param {string} target
- * @returns {{ live: string, next: string, prev: string, name: string }}
+ * @returns {{ live: string, releases: string, name: string }}
  */
 function atomicPaths(target) {
   const live = assertSafeRemotePath(target.replace(/\/+$/, ''));
   const segments = live.split('/').filter((s) => s !== '');
   const name = /** @type {string} */ (segments.pop());
-  // <target>.next and <target>.prev are created next to the target. Inside a web root they would be
-  // served publicly: old code could be executed and preserved files (.env) downloaded.
+  // <target>.releases is created next to the target. Inside a web root it would be served publicly: old code
+  // could be executed and preserved files (.env) downloaded.
   if (segments.some((s) => s.startsWith('public_'))) {
     throw new MddError('MDD-112', 
       `atomic: true cannot be used for "${target}" because it is inside a web root (public_*): ` +
-        'the .next/.prev directories would be publicly accessible. Use the web root itself as target, ' +
+        'the .releases directory would be publicly accessible. Use the web root itself as target, ' +
         'e.g. domains/example.com/public_html',
     );
   }
-  return { live, next: `${live}.next`, prev: `${live}.prev`, name };
+  return { live, releases: `${live}.releases`, name };
 }
 
 /**
- * True if a command refers to the live directory itself (not .next/.prev). In atomic mode commands run
- * inside <target>.next, so such a command would modify the running release instead of the new one.
+ * True if a command refers to the live directory itself. In atomic mode commands run inside the new release
+ * (<target>.releases/<id>), so such a command would modify the running release instead of the new one.
  */
 /**
  * @param {string} command
@@ -38,8 +40,8 @@ function atomicPaths(target) {
 function refersToLiveDir(command, { live, name }) {
   const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const end = '(?![A-Za-z0-9._@+-])';
-  // The full path (also matches ~/..., $HOME/..., /usr/home/login/...) or "../<name>", which from
-  // inside <target>.next leads straight back to the live directory.
+  // The full path (also matches ~/..., $HOME/..., /usr/home/login/...) or "../<name>" (also "../../<name>",
+  // which from inside <target>.releases/<id> leads straight back to the live directory).
   return (
     new RegExp(`${esc(live.replace(/^\/+/, ''))}${end}`).test(command) ||
     new RegExp(`\\.\\./${esc(name)}${end}`).test(command)
@@ -113,16 +115,37 @@ function validatePreserve(paths) {
 }
 
 /**
- * @param {{ next: string, prev: string }} paths
+ * Prepares the directory of the new release. Releases without a marker are leftovers of deployments that
+ * failed before activation and are removed. Then the oldest releases are removed until `keep - 1` remain, so
+ * after the swap (which adds the release that was live) there are `keep`, and the server never holds more
+ * than `keep + 1` copies of the site (decision M2-D3; ids sort by time).
+ *
+ * @param {{ releases: string, next: string, keep: number }} opts
  * @returns {string}
  */
-function atomicPrepareScript({ next, prev }) {
+function releasesPrepareScript({ releases, next, keep }) {
+  assertSafeRemotePath(releases);
   assertSafeRemotePath(next);
-  assertSafeRemotePath(prev);
-  // A leftover .next from a failed deployment is discarded; the parent directory must exist.
-  // The release from two deployments ago (.prev) is removed up front, so at most two copies of the
-  // site exist at any time (live + next), not three.
-  return remoteSh(`set -e; rm -rf ${next} ${prev}; mkdir ${next}`);
+  if (!Number.isInteger(keep) || keep < 1 || keep > 20) throw new MddError('MDD-902', `Invalid keep_releases: ${keep}`);
+  return remoteSh(
+    `set -e; mkdir -p ${releases}; ` +
+      `for d in ${releases}/*; do if test -d "$d"; then if test -f "$d/.mydevil-deploy/release.json"; then :; else rm -rf "$d"; fi; fi; done; ` +
+      `x=$(( $(ls -1 ${releases} | wc -l) - ${keep - 1} )); ` +
+      `if test "$x" -gt 0; then ls -1 ${releases} | LC_ALL=C sort | head -n "$x" | while read -r d; do rm -rf "${releases}/$d"; done; fi; ` +
+      `mkdir ${next}`,
+  );
+}
+
+/**
+ * Reports directories of the layout before releases (<target>.next, <target>.prev), which nothing uses any
+ * more: one "LEGACY <path>" line each (decision M2-D10).
+ *
+ * @param {{ live: string }} opts
+ * @returns {string}
+ */
+function legacyCheckScript({ live }) {
+  assertSafeRemotePath(live);
+  return remoteSh(`for d in ${live}.next ${live}.prev; do if test -e "$d"; then echo "LEGACY $d"; fi; done; true`);
 }
 
 /**
@@ -143,18 +166,29 @@ function atomicPreserveScript({ live, next, preserve }) {
 }
 
 /**
- * @param {{ live: string, next: string, prev: string }} paths
+ * Activates the new release with two renames: the live release moves into <target>.releases/<its id> (read
+ * from its marker; "unmarked-<new id>" without one, which the next deployment removes), then the new release
+ * takes its place. The site is unavailable only between the renames (milliseconds). If the second rename
+ * fails, the previous release is moved back. Prints the id the previous release was stored under.
+ *
+ * @param {{ live: string, releases: string, next: string, id: string }} opts
  * @returns {string}
  */
-function atomicSwapScript({ live, next, prev }) {
-  [live, next, prev].forEach(assertSafeRemotePath);
-  // Two renames: the site is unavailable only between them (milliseconds). If the second rename
-  // fails, the previous release is moved back so the site is not left without a document root.
+function releasesSwapScript({ live, releases, next, id }) {
+  [live, releases, next].forEach(assertSafeRemotePath);
+  if (!RELEASE_ID_RE.test(id)) throw new MddError('MDD-902', `Invalid release id: ${id}`);
   return remoteSh(
-    `set -e; if test -e ${live}; then rm -rf ${prev}; mv ${live} ${prev}; fi; ` +
-      `mv ${next} ${live} || { if test -e ${prev}; then mv ${prev} ${live}; fi; exit 1; }`,
+    `set -e; old=; if test -e ${live}; then ` +
+      `old=$(sed -n "s/.*\\"id\\":\\"\\([0-9A-Za-z-]*\\)\\".*/\\1/p" ${live}/.mydevil-deploy/release.json 2>/dev/null || true); ` +
+      `if test -z "$old" || test -e "${releases}/$old"; then old=unmarked-${id}; fi; ` +
+      `mv ${live} "${releases}/$old"; fi; ` +
+      `mv ${next} ${live} || { if test -n "$old"; then mv "${releases}/$old" ${live}; fi; exit 1; }; ` +
+      `echo "PREVIOUS $old"`,
   );
 }
+
+/** A release id: UTC time and four random characters, e.g. 20261201-101500-ab12. */
+const RELEASE_ID_RE = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
 
 export {
   atomicPaths,
@@ -163,7 +197,9 @@ export {
   validateAtomicExcludes,
   atomicCarryOverScript,
   validatePreserve,
-  atomicPrepareScript,
+  RELEASE_ID_RE,
+  releasesPrepareScript,
+  legacyCheckScript,
   atomicPreserveScript,
-  atomicSwapScript,
+  releasesSwapScript,
 };

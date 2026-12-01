@@ -101,7 +101,7 @@ backup are lost in the restored tables.
 - **Default mode:** migrations run after the files were synced, so the new code is briefly live against
   the old schema. Prefer `strategy: atomic` when you use migrations.
 - **Write backward-compatible migrations** (expand → deploy → contract): add columns and tables first,
-  remove old ones in a later release. During the swap — and after a code rollback to `.prev` — the
+  remove old ones in a later release. During the swap — and after a code rollback to an earlier release — the
   previous version of the code runs against the new schema. Rolling back code does not roll back the database.
 - **Never run two deployments at once:** keep the `concurrency` group from the workflow examples.
 - **Do not cancel a run during migrations.** Cancelling closes the connection, but the remote command may keep running.

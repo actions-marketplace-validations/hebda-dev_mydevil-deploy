@@ -148,12 +148,27 @@ const SETTINGS = Object.freeze([
       required: false,
       default: 'atomic',
       description:
-        'How files go live: "atomic" uploads to "<target>.next" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, keeping the previous release in "<target>.prev"; paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.',
+        'How files go live: "atomic" uploads a new release to "<target>.releases/<id>" (unchanged files are copied on the server), runs prepare_command and migrate_command there, then swaps it with the live directory, which moves into "<target>.releases" (keep_releases of them are kept); paths matching exclude are copied over from the live release, other files that exist only on the server are dropped, exclude patterns may then only contain letters, digits and . _ @ + - * ? / [ ], and the target must not be nested inside a web root (public_*). "sync" uploads straight into the target. The first atomic deployment into a directory that this tool did not create stops, unless adopt is set.',
     },
-    cli: { arg: '<atomic|sync>', help: ['atomic: upload to <target>.next and swap it in (previous kept in', '<target>.prev); sync: upload into the target (default atomic)'] },
+    cli: { arg: '<atomic|sync>', help: ['atomic: upload a release to <target>.releases/<id> and swap it in (earlier', 'ones kept there); sync: upload into the target (default atomic)'] },
     summary: {
-      en: '`atomic`: upload to `<target>.next`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target',
-      pl: '`atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego',
+      en: '`atomic`: upload a new release to `<target>.releases/<id>`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target',
+      pl: '`atomic`: wysyłka nowego wydania do `<target>.releases/<id>`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego',
+    },
+  },
+  {
+    name: 'keep_releases',
+    type: 'string',
+    action: {
+      required: false,
+      default: '2',
+      description:
+        'strategy atomic only: how many earlier releases stay in "<target>.releases" for a rollback (1-20). Each one is a full copy of the site; the oldest are removed before the upload.',
+    },
+    cli: { arg: '<n>', help: ['strategy atomic: earlier releases kept for a rollback (default 2)'] },
+    summary: {
+      en: '`strategy: atomic` only: earlier releases kept in `<target>.releases` (1–20); each is a full copy of the site',
+      pl: 'tylko `strategy: atomic`: liczba poprzednich wydań w `<target>.releases` (1–20); każde to pełna kopia strony',
     },
   },
   {
@@ -257,8 +272,8 @@ const SETTINGS = Object.freeze([
     },
     cli: { arg: '<cmd>', help: ['e.g. "/usr/local/bin/npm24 ci --omit=dev"'] },
     summary: {
-      en: 'command run on the server after syncing (atomic mode: inside `<target>.next`, before the swap)',
-      pl: 'komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w `<target>.next`, przed podmianą)',
+      en: 'command run on the server after syncing (atomic mode: inside the new release in `<target>.releases`, before the swap)',
+      pl: 'komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w nowym wydaniu w `<target>.releases`, przed podmianą)',
     },
   },
   {

@@ -157,7 +157,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       title: 'Atomic deployment? (strategy: atomic)',
       def: true,
       help: [
-        'The default: uploads into <target>.next and swaps it in at once; the previous release stays in <target>.prev',
+        'The default: uploads a new release into <target>.releases and swaps it in at once; earlier releases stay there',
         'for a quick rollback. Answer n to upload straight into the target. See https://mydevil-deploy.hebda.dev/atomic.html',
       ],
     });
@@ -210,7 +210,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     const paths = atomic ? atomicPaths(validateTarget(s.target)) : null;
     const notLiveDir = (name) => (v) => {
       if (v && paths && refersToLiveDir(v, paths)) {
-        throw new MddError('MDD-113', `In atomic mode ${name} already runs inside ${paths.next}; do not cd into ${paths.live}`);
+        throw new MddError('MDD-113', `In atomic mode ${name} already runs inside ${paths.releases}/<id>; do not cd into ${paths.live}`);
       }
       return v;
     };
@@ -220,7 +220,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       title: 'Command to run on the server after the upload (prepare_command)',
       help: [
         paths
-          ? `Runs inside the new release (${paths.next}) before it goes live, e.g. /usr/local/bin/npm24 ci --omit=dev.`
+          ? `Runs inside the new release (in ${paths.releases}) before it goes live, e.g. /usr/local/bin/npm24 ci --omit=dev.`
           : `Runs in your home directory, e.g. cd ${s.target.replace(/\/+$/, '')} && /usr/local/bin/npm24 ci --omit=dev.`,
         'Use the npm of the Node.js version chosen for the site in the panel (npm24 for Node.js 24): plain npm is',
         "MyDevil's default Node.js. Leave empty for none. Never put secrets here: keep them in a .env file on the server.",

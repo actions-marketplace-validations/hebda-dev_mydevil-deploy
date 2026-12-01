@@ -147,6 +147,7 @@ jobs:
           BACKUP_FILE: ${{ steps.atomic.outputs.db_backup_file }}
           SITE_URL: ${{ steps.atomic.outputs.url }}
           CHANGED_FILES: ${{ steps.atomic.outputs.changed_files }}
+          RELEASE_ID: ${{ steps.atomic.outputs.release_id }}
         run: |
           set -euo pipefail
           test "$SITE_URL" = https://it.example.test/
@@ -155,9 +156,11 @@ jobs:
           grep -qx release-2 "$site/index.html"
           grep -qx SECRET=server "$site/.env"
           grep -qx jpg "$site/uploads/photo.jpg"
-          grep -q 'public_html\.next$' "$site/migrated-in.txt"
-          grep -qx release-1 "$site.prev/index.html"
-          test ! -e "$site.next"
+          grep -q "\"id\":\"$RELEASE_ID\"" "$site/.mydevil-deploy/release.json"
+          grep -q "public_html\.releases/$RELEASE_ID\$" "$site/migrated-in.txt"
+          # The release that was live before (default mode) is kept under its id, and nothing else is left.
+          test "$(ls "$site.releases" | wc -l)" -eq 1
+          grep -qx release-1 "$site.releases/$(ls "$site.releases")/index.html"
           test -n "$BACKUP_FILE"
           test -s "$HOME/$BACKUP_FILE"
           test "$(stat -c %a "$HOME/$BACKUP_FILE")" = 600

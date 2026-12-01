@@ -46,7 +46,7 @@ test('init: atomic Node.js app, defaults accepted with Enter, only non-defaults 
     domain: 'example.com',
     health_url: 'https://example.com/',
   });
-  assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  The default: uploads into <target>\.next/);
+  assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  The default: uploads a new release into <target>\.releases/);
   assert.match(r.stdout, /mydevil-deploy --config mydevil-deploy\.json --dry-run/);
 });
 
@@ -89,7 +89,7 @@ test('init: atomic commands must not cd into the live directory; database backup
     '', '-', '', // after_activate, domain: none, health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /! In atomic mode prepare_command already runs inside domains\/example\.com\/public_nodejs\.next/);
+  assert.match(r.stdout, /! In atomic mode prepare_command already runs inside domains\/example\.com\/public_nodejs\.releases\/<id>/);
   assert.match(r.stdout, /! db_backup must be one of/);
   assert.deepEqual(readCfg(dir), {
     host: 's1.mydevil.net',

@@ -10,10 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   atomicPaths,
-  atomicPrepareScript,
+  releasesPrepareScript,
+  legacyCheckScript,
   atomicCarryOverScript,
   atomicPreserveScript,
-  atomicSwapScript,
+  releasesSwapScript,
 } from '../src/remote/atomic.js';
 import { dbBackupScript } from '../src/remote/db.js';
 import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from '../src/remote/guard.js';
@@ -35,9 +36,11 @@ function scripts() {
     absolute: '/usr/home/login/domains/example.com/public_nodejs/',
   };
   for (const [name, target] of Object.entries(targets)) {
-    const paths = atomicPaths(target);
-    out[`atomic-prepare-${name}`] = atomicPrepareScript(paths);
-    out[`atomic-swap-${name}`] = atomicSwapScript(paths);
+    const base = atomicPaths(target);
+    const paths = { ...base, next: `${base.releases}/20261201-101500-ab12` };
+    out[`releases-prepare-${name}`] = releasesPrepareScript({ ...paths, keep: 2 });
+    out[`releases-swap-${name}`] = releasesSwapScript({ ...paths, id: '20261201-101500-ab12' });
+    out[`legacy-check-${name}`] = legacyCheckScript(paths);
     out[`atomic-carry-over-${name}`] = atomicCarryOverScript({
       ...paths,
       excludes: ['.git', '.github/', 'uploads/', '*.log', 'node_modules/', 'public/[a-z]*'],
@@ -47,7 +50,7 @@ function scripts() {
     out[`lock-release-${name}`] = lockReleaseScript({ live, token: '0123abcd' });
     out[`lock-force-release-${name}`] = lockForceReleaseScript({ live });
     out[`lock-status-${name}`] = lockStatusScript({ live });
-    out[`marker-${name}`] = markerScript({ dir: `${live}.next`, release: { id: '20261201-100000-ab12', strategy: 'atomic', commit: 'abc123' } });
+    out[`marker-${name}`] = markerScript({ dir: paths.next, release: { id: '20261201-100000-ab12', strategy: 'atomic', commit: 'abc123' } });
     out[`adoption-check-${name}`] = adoptionCheckScript({ live });
     out[`adopt-${name}`] = adoptScript({ live });
     out[`atomic-preserve-${name}`] = /** @type {string} */ (
@@ -80,7 +83,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const have = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined;
 
 test('remote scripts: generated for every configuration', () => {
-  assert.equal(files.length, 24);
+  assert.equal(files.length, 26);
 });
 
 test('remote scripts: valid POSIX sh syntax (dash -n)', (t) => {

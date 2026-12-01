@@ -105,6 +105,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowy wzorzec allow_files.** Podaj ścieżki względne wobec źródła, po jednej w linii: * w obrębie nazwy, ** przez katalogi, bez „..”.
 
+### MDD-126
+
+**Nieprawidłowe keep_releases.** Podaj liczbę całkowitą od 1 do 20, i tylko przy strategy: atomic.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201

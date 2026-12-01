@@ -10,14 +10,15 @@
 | `source`              | nie      | `.`                  | katalog w workspace; wysyłana jest jego **zawartość** |
 | `domain`              | nie      |                      | strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url` |
 | `target`              | tak albo `domain` |                      | katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony |
-| `strategy`            | nie      | `atomic`             | `atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
+| `strategy`            | nie      | `atomic`             | `atomic`: wysyłka nowego wydania do `<target>.releases/<id>`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
+| `keep_releases`       | nie      | `2`                  | tylko `strategy: atomic`: liczba poprzednich wydań w `<target>.releases` (1–20); każde to pełna kopia strony |
 | `adopt`               | nie      | `false`              | zgoda na pierwszy atomowy deploy do katalogu, którego nie utworzyło narzędzie; kopia zostaje w `<target>.pre-mydevil-deploy` |
 | `delete`              | nie      | `false`              | tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`) |
 | `exclude`             | nie      | `.github/`           | wzorce rsync, po jednym w linii; zastępują domyślne. `.git` jest wykluczany **zawsze**; wzorce zaczynające się od `!`, `+` lub `-` (składnia reguł rsync) są odrzucane |
 | `allow_files`         | nie      |                      | pliki, które [strażnik uploadu](security.md#strażnik-uploadu) przepuszcza, po jednym wzorcu w linii (`*`, `**`), względem `source` |
 | `preserve`            | nie      |                      | tryb atomowy: ścieżki, których wersja z serwera zastępuje wersję z uploadu (np. `.env`), po jednej w linii; wykluczone ścieżki są przenoszone automatycznie |
 | `dry_run`             | nie      | `false`              | tylko podgląd zmian |
-| `prepare_command`     | nie      |                      | komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w `<target>.next`, przed podmianą) |
+| `prepare_command`     | nie      |                      | komenda wykonywana na serwerze po synchronizacji (tryb atomowy: w nowym wydaniu w `<target>.releases`, przed podmianą) |
 | `migrate_command`     | nie      |                      | komenda migracji uruchamiana na serwerze — patrz [Migracje bazy danych](migrations.md) |
 | `db_backup`           | nie      | `none`               | `mysql` lub `postgresql`: zrzut bazy tuż przed `migrate_command` |
 | `db_host`             | przy kopii |                      | np. `mysql1.mydevil.net`, `pgsql1.mydevil.net` |
@@ -37,6 +38,7 @@ kroku przerywa deploy.
 
 | Wyjście | Wartość |
 |---|---|
+| `release_id` | id wydania utworzonego przez ten deploy, np. `20261201-101500-ab12` (także w `.mydevil-deploy/release.json` na serwerze) |
 | `url` | adres strony: `https://<domain>/` przy `domain`, w przeciwnym razie początek adresu `health_url` (schemat, host, port); puste bez obu |
 | `changed_files` | liczba plików wysłanych albo usuniętych przez upload (w dry-runie: które zostałyby wysłane lub usunięte); nie liczą się pliki o niezmienionej treści ani, w trybie atomowym, pliki, które miało tylko poprzednie wydanie |
 | `db_backup_file` | ścieżka kopii bazy wykonanej przed migracjami (względem katalogu domowego); ustawiana zaraz po zrobieniu kopii, więc także wtedy, gdy migracja się nie uda |

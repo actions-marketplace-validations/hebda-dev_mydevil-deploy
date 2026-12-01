@@ -191,8 +191,7 @@ test('buildRsyncArgs: --checksum always, --copy-dest only when given', () => {
 test('atomicPaths', () => {
   assert.deepEqual(lib.atomicPaths('domains/x.pl/public_html/'), {
     live: 'domains/x.pl/public_html',
-    next: 'domains/x.pl/public_html.next',
-    prev: 'domains/x.pl/public_html.prev',
+    releases: 'domains/x.pl/public_html.releases',
     name: 'public_html',
   });
   assert.equal(lib.atomicPaths('/usr/home/jan/domains/x.pl/public_nodejs/').name, 'public_nodejs');
@@ -214,13 +213,17 @@ test('remoteSh / assertSafeRemotePath reject shell syntax', () => {
 });
 
 test('atomic scripts', () => {
-  const paths = lib.atomicPaths('d/x.pl/public_html/');
-  assert.equal(
-    lib.atomicPrepareScript(paths),
-    "sh -c 'set -e; rm -rf d/x.pl/public_html.next d/x.pl/public_html.prev; mkdir d/x.pl/public_html.next'",
-  );
+  const paths = { ...lib.atomicPaths('d/x.pl/public_html/'), next: 'd/x.pl/public_html.releases/20261201-101500-ab12' };
   assert.equal(lib.atomicPreserveScript({ ...paths, preserve: [] }), null);
-  assert.match(lib.atomicPreserveScript({ ...paths, preserve: ['a/b'] }), /cp -Rp d\/x\.pl\/public_html\/a\/b d\/x\.pl\/public_html\.next\/a\/b/);
+  assert.match(
+    lib.atomicPreserveScript({ ...paths, preserve: ['a/b'] }),
+    /cp -Rp d\/x\.pl\/public_html\/a\/b d\/x\.pl\/public_html\.releases\/20261201-101500-ab12\/a\/b/,
+  );
+  for (const keep of [0, 21, 1.5]) {
+    assert.throws(() => lib.releasesPrepareScript({ ...paths, keep }), /MDD-902/, String(keep));
+  }
+  assert.throws(() => lib.releasesSwapScript({ ...paths, id: '../x' }), /MDD-902/);
+  assert.ok(lib.RELEASE_ID_RE.test('20261201-101500-ab12'));
 });
 
 // Runs the generated remote scripts with the real /bin/sh against a temporary "server".
@@ -228,26 +231,83 @@ function runRemote(script, cwd) {
   return spawnSync('/bin/sh', ['-c', script], { cwd, encoding: 'utf8' });
 }
 
-test('atomicSwapScript: swaps, keeps .prev, and restores the live dir if the swap fails', () => {
+/** A finished release: a directory with a marker. */
+function release(dir, id, content = id) {
+  fs.mkdirSync(path.join(dir, '.mydevil-deploy'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), `{"id":"${id}","strategy":"atomic"}\n`);
+  fs.writeFileSync(path.join(dir, 'v'), content);
+}
+
+test('releasesPrepareScript: removes unfinished releases and the oldest beyond keep - 1, then creates the new one', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+  try {
+    const R = path.join(dir, 'site', 'www.releases');
+    const ids = ['20261201-100000-aaaa', '20261201-110000-bbbb', '20261201-120000-cccc'];
+    for (const id of ids) release(path.join(R, id), id);
+    fs.mkdirSync(path.join(R, '20261201-125959-dead')); // a failed upload: no marker
+    const next = 'site/www.releases/20261201-130000-dddd';
+    const r = runRemote(lib.releasesPrepareScript({ releases: 'site/www.releases', next, keep: 2 }), dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readdirSync(R).sort(), ['20261201-120000-cccc', '20261201-130000-dddd']);
+
+    // First deployment: no releases directory yet.
+    const first = runRemote(lib.releasesPrepareScript({ releases: 'site/new.releases', next: 'site/new.releases/x', keep: 3 }), dir);
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'site', 'new.releases')), ['x']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('releasesSwapScript: the live release moves under its id, the new one takes its place; a failed swap is undone', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swap-'));
   try {
-    const paths = lib.atomicPaths('site/www/');
-    fs.mkdirSync(path.join(dir, 'site', 'www'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'site', 'www', 'v'), '1');
+    const live = path.join(dir, 'site', 'www');
+    const R = path.join(dir, 'site', 'www.releases');
+    release(live, '20261201-100000-aaaa', '1');
+    fs.mkdirSync(R);
+    const paths = { live: 'site/www', releases: 'site/www.releases', next: 'site/www.releases/20261201-110000-bbbb' };
 
-    // Failure: .next does not exist -> live must be restored from .prev.
-    const fail = runRemote(lib.atomicSwapScript(paths), dir);
+    // Failure: the new release does not exist -> the live one must be moved back.
+    const fail = runRemote(lib.releasesSwapScript({ ...paths, id: '20261201-110000-bbbb' }), dir);
     assert.notEqual(fail.status, 0);
-    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www', 'v'), 'utf8'), '1');
-    assert.ok(!fs.existsSync(path.join(dir, 'site', 'www.prev')));
+    assert.equal(fs.readFileSync(path.join(live, 'v'), 'utf8'), '1');
+    assert.deepEqual(fs.readdirSync(R), []);
 
     // Success.
-    fs.mkdirSync(path.join(dir, 'site', 'www.next'));
-    fs.writeFileSync(path.join(dir, 'site', 'www.next', 'v'), '2');
-    assert.equal(runRemote(lib.atomicSwapScript(paths), dir).status, 0);
-    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www', 'v'), 'utf8'), '2');
-    assert.equal(fs.readFileSync(path.join(dir, 'site', 'www.prev', 'v'), 'utf8'), '1');
-    assert.ok(!fs.existsSync(path.join(dir, 'site', 'www.next')));
+    release(path.join(R, '20261201-110000-bbbb'), '20261201-110000-bbbb', '2');
+    const ok = runRemote(lib.releasesSwapScript({ ...paths, id: '20261201-110000-bbbb' }), dir);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout, 'PREVIOUS 20261201-100000-aaaa\n');
+    assert.equal(fs.readFileSync(path.join(live, 'v'), 'utf8'), '2');
+    assert.deepEqual(fs.readdirSync(R), ['20261201-100000-aaaa']);
+    assert.equal(fs.readFileSync(path.join(R, '20261201-100000-aaaa', 'v'), 'utf8'), '1');
+
+    // A live directory without a marker is kept as unmarked-<new id>; no live directory at all is fine.
+    fs.rmSync(path.join(live, '.mydevil-deploy'), { recursive: true });
+    release(path.join(R, '20261201-120000-cccc'), '20261201-120000-cccc', '3');
+    const unmarked = runRemote(lib.releasesSwapScript({ ...paths, next: 'site/www.releases/20261201-120000-cccc', id: '20261201-120000-cccc' }), dir);
+    assert.equal(unmarked.stdout, 'PREVIOUS unmarked-20261201-120000-cccc\n');
+    fs.rmSync(live, { recursive: true });
+    release(path.join(R, '20261201-130000-dddd'), '20261201-130000-dddd', '4');
+    const none = runRemote(lib.releasesSwapScript({ ...paths, next: 'site/www.releases/20261201-130000-dddd', id: '20261201-130000-dddd' }), dir);
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(none.stdout, 'PREVIOUS \n');
+    assert.equal(fs.readFileSync(path.join(live, 'v'), 'utf8'), '4');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('legacyCheckScript: reports <target>.next and <target>.prev', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'www.prev'));
+    assert.equal(runRemote(lib.legacyCheckScript({ live: 'www' }), dir).stdout, 'LEGACY www.prev\n');
+    fs.rmSync(path.join(dir, 'www.prev'), { recursive: true });
+    const none = runRemote(lib.legacyCheckScript({ live: 'www' }), dir);
+    assert.equal(none.status, 0);
+    assert.equal(none.stdout, '');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -311,7 +371,8 @@ test('refersToLiveDir', () => {
     assert.ok(lib.refersToLiveDir(cmd, paths), cmd);
   }
   assert.ok(lib.refersToLiveDir('cd ../public_nodejs && npm ci', paths));
-  for (const cmd of ['npm ci', 'ls domains/x.pl/public_nodejs.next', 'ls domains/x.pl/public_nodejs2', 'cd ../public_nodejs.prev', 'ls ../public_nodejs2']) {
+  assert.ok(lib.refersToLiveDir('cd ../../public_nodejs && npm ci', paths));
+  for (const cmd of ['npm ci', 'ls domains/x.pl/public_nodejs.releases', 'ls domains/x.pl/public_nodejs2', 'cd ../public_nodejs.shared', 'ls ../public_nodejs2']) {
     assert.ok(!lib.refersToLiveDir(cmd, paths), cmd);
   }
   const abs = lib.atomicPaths('/usr/home/jan/domains/x.pl/public_html');
@@ -325,10 +386,10 @@ test('atomic carry-over: allowed pattern characters and generated filters', () =
   for (const bad of ['a b', 'a"b', '$HOME', '`id`', 'a\\b', 'a;b', 'a|b', '{a,b}']) {
     assert.throws(() => lib.validateAtomicExcludes([bad]), bad);
   }
-  const paths = lib.atomicPaths('d/x.pl/public_html/');
+  const paths = { ...lib.atomicPaths('d/x.pl/public_html/'), next: 'd/x.pl/public_html.releases/20261201-101500-ab12' };
   const script = lib.atomicCarryOverScript({ ...paths, excludes: ['.git', 'uploads/'] });
   assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs/);
-  assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.next\//);
+  assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.releases\/20261201-101500-ab12\//);
   assert.doesNotMatch(script, /--link-dest/, 'carried-over files must be copies, not hard links');
 });
 

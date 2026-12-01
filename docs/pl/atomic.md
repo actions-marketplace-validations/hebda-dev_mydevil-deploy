@@ -1,19 +1,20 @@
 # Deploy atomowy (prawie zero-downtime)
 
 MyDevil nie ma wbudowanego trybu konserwacji, a zwykły rsync podmienia pliki po kolei. Z `strategy: atomic`
-nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy jest kompletne:
+każdy deploy to nowe wydanie, przygotowywane obok działającego i podmieniane dopiero, gdy jest kompletne:
 
-1. rsync wysyła pliki do `<target>.next/`. Niezmienione pliki są kopiowane na serwerze z działającego
-   katalogu (`--copy-dest`), więc przez sieć idą tylko zmiany.
+1. rsync wysyła pliki do `<target>.releases/<id>/`, gdzie `<id>` to czas i cztery losowe znaki, np.
+   `20261201-101500-ab12`. Niezmienione pliki są kopiowane na serwerze z działającego katalogu (`--copy-dest`),
+   więc przez sieć idą tylko zmiany.
 2. Wszystko, co pasuje do `exclude` (np. `uploads/`, `node_modules/`, `.env`), jest kopiowane z działającego wydania
    do nowego, więc wykluczone ścieżki należą do serwera dokładnie jak w trybie domyślnym. Ścieżki z `preserve` też są
    kopiowane, a ich wersja z serwera zastępuje wersję z uploadu.
-3. `prepare_command` uruchamia się **wewnątrz `<target>.next/`**, zanim cokolwiek trafi na produkcję —
+3. `prepare_command` uruchamia się **wewnątrz nowego wydania**, zanim cokolwiek trafi na produkcję —
    np. `npm ci` nie zmienia już `node_modules` pod działającą aplikacją. Jeśli komenda się nie powiedzie,
    działająca strona pozostaje nietknięta.
-4. Dwie operacje `mv` podmieniają katalogi: `<target>` → `<target>.prev`, `<target>.next` → `<target>`.
-   Strona jest niedostępna tylko pomiędzy nimi (milisekundy). Jeśli druga operacja się nie powiedzie,
-   poprzednie wydanie wraca na miejsce.
+4. Dwie operacje `mv` podmieniają katalogi: działający `<target>` trafia do `<target>.releases/<swoje id>`,
+   a nowe wydanie zajmuje jego miejsce. Strona jest niedostępna tylko pomiędzy nimi (milisekundy). Jeśli druga
+   operacja się nie powiedzie, poprzednie wydanie wraca na miejsce.
 5. `after_activate_command` uruchamia się w działającym katalogu (np. `php artisan queue:restart`).
    Przy ustawionym `domain` aplikacje Node.js, Python i Ruby są restartowane, a `health_url` odpytuje stronę z runnera, żeby zimnego startu nie
    odczuł pierwszy odwiedzający. Działa to też jak test dymny: odpowiedź musi pasować do `health_expect`
@@ -34,7 +35,7 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
             node_modules/
           preserve: |
             .env
-          prepare_command: /usr/local/bin/npm24 ci --omit=dev   # uruchamiane w public_nodejs.next; npm z wersji Node.js strony
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev   # uruchamiane w nowym wydaniu; npm z wersji Node.js strony
           domain: example.com
           health_url: https://example.com/
 ```
@@ -42,23 +43,23 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
 **Zanim to włączysz:**
 
 - **Pliki istniejące tylko na serwerze, które nie są wykluczone, znikają.** Wszystko, co pasuje do `exclude`, jest
-  przenoszone; każdy inny plik spoza uploadu znika przy podmianie (zostaje w `.prev` do następnego deployu).
+  przenoszone; każdy inny plik spoza uploadu znika przy podmianie (zostaje w poprzednim wydaniu w `<target>.releases`).
   Najpierw zrób `dry_run`: pokazuje dokładnie, które pliki zostałyby usunięte.
-- **Przenoszone dane są kopiowane, nie linkowane**, więc kroki budowania w `.next` nigdy nie zmienią działającego
-  wydania. Duże lub często zapisywane katalogi (uploady użytkowników, bazy SQLite) lepiej więc trzymać poza katalogiem
+- **Przenoszone dane są kopiowane, nie linkowane**, więc kroki budowania w nowym wydaniu nigdy nie zmienią działającego. Duże lub często zapisywane katalogi (uploady użytkowników, bazy SQLite) lepiej więc trzymać poza katalogiem
   wydania, np. w `domains/example.com/storage`: są kopiowane przy każdym deployu, a pliki zapisane w nich w trakcie
-  deployu trafiają do `.prev` zamiast do nowego wydania.
+  deployu trafiają do poprzedniego wydania zamiast do nowego.
 - **Wzorce `exclude` są ograniczone** w trybie atomowym do liter, cyfr i `. _ @ + - * ? / [ ]`, bo są używane
   w komendzie na serwerze.
-- **Żadnych ścieżek bezwzględnych do `.next`.** `prepare_command` działa w `<target>.next`; wszystko, co
-  zapisuje bieżącą ścieżkę bezwzględną w generowanych plikach (np. cache konfiguracji frameworków), po
-  podmianie wskazywałoby na nieistniejący katalog. Generuj takie cache w trakcie działania aplikacji albo ze ścieżkami względnymi.
-- **Miejsce na dysku:** w każdej chwili istnieją najwyżej dwie kopie strony. Wydanie sprzed dwóch deployów jest
-  usuwane przed wysyłką, więc w trakcie deployu na serwerze są działająca wersja + `.next`, a po nim działająca + `.prev`.
-- **Rollback** do poprzedniego wydania (natychmiastowy, bez uploadu):
+- **Żadnych ścieżek bezwzględnych do nowego wydania.** `prepare_command` działa w `<target>.releases/<id>`;
+  wszystko, co zapisuje bieżącą ścieżkę bezwzględną w generowanych plikach (np. cache konfiguracji frameworków,
+  virtualenv Pythona), po podmianie wskazywałoby na nieistniejący katalog. Generuj takie pliki w
+  `after_activate_command`, w trakcie działania aplikacji albo ze ścieżkami względnymi.
+- **Rollback:** poprzednie wydanie czeka w `<target>.releases`, więc powrót do niego jest natychmiastowy i nie
+  wymaga uploadu. Do czasu polecenia `rollback` podmień je ręcznie (za `<id>` wstaw najnowszy katalog w
+  `public_html.releases`):
 
   ```bash
-  ssh LOGIN@s1.mydevil.net 'cd domains/example.com && mv public_html public_html.failed && mv public_html.prev public_html'
+  ssh LOGIN@s1.mydevil.net 'cd domains/example.com && mv public_html public_html.failed && mv public_html.releases/<id> public_html'
   ```
 
   Albo ponowny deploy starszego tagu (patrz przykład z release'ami powyżej).
@@ -66,11 +67,32 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
   i statyczne serwują nowe wydanie od razu po podmianie, ale aplikacja działa na starym kodzie, dopóki nie zostanie
   zrestartowana; z `domain` restart dzieje się automatycznie.
 - **Target musi być samym katalogiem WWW** (np. `domains/example.com/public_html`) albo leżeć poza katalogami WWW.
-  Target zagnieżdżony w `public_*` jest odrzucany, bo `.next` i `.prev` byłyby dostępne publicznie.
+  Target zagnieżdżony w `public_*` jest odrzucany, bo `<target>.releases` byłby dostępny publicznie.
 - **Komendy już działają w nowym wydaniu.** Jeśli przełączasz istniejący workflow na `strategy: atomic`, usuń z
   `prepare_command` i `migrate_command` każde `cd` do działającego katalogu. Inaczej zmieniałyby działającą
   stronę zamiast nowego wydania; akcja odrzuca komendy, które wskazują działający katalog.
 - `atomic` oznacza dokładną kopię (jak `delete: true`) i ma to samo zabezpieczenie przed zbyt płytkimi ścieżkami.
+
+## Wydania i miejsce na dysku
+
+```text
+domains/example.com/
+  public_html/                    działające wydanie (prawdziwy katalog)
+  public_html.releases/
+    20261201-101500-ab12/         poprzednie wydania, od najstarszego
+    20261201-120000-cd34/
+```
+
+- **`keep_releases`** (domyślnie 2) mówi, ile poprzednich wydań zostaje. Przed każdą wysyłką najstarsze są
+  usuwane, więc na serwerze nigdy nie ma więcej niż `keep_releases + 1` kopii strony: w trakcie deployu to
+  działające wydanie, zachowane i nowe. System plików MyDevil nie współdzieli bloków między kopiami, więc każde
+  wydanie kosztuje pełny rozmiar; duże dane trzymaj poza wydaniem (`exclude`).
+- **Wydanie, którego wysyłka albo komendy się nie udały,** zostaje w `<target>.releases` do następnego deployu,
+  który je usuwa; nigdy nie trafiło na produkcję.
+- **Każde wydanie ma swoje id w znaczniku** (`.mydevil-deploy/release.json`), a akcja zwraca je jako
+  [wyjście](inputs.md#wyjścia) `release_id`.
+- **Katalogi z wcześniejszych wersji narzędzia** (`<target>.next`, `<target>.prev`) nie są już używane. Deploy je
+  zgłasza razem z poleceniem, które je usuwa, ale sam nigdy ich nie usuwa.
 
 ## Pierwszy deploy, blokada i znacznik wydania
 

@@ -100,7 +100,7 @@ po wykonaniu kopii znikną z odtworzonych tabel.
 - **Tryb domyślny:** migracje działają po synchronizacji plików, więc nowy kod przez chwilę działa na starym
   schemacie. Przy migracjach używaj `strategy: atomic`.
 - **Pisz migracje zgodne wstecz** (expand → deploy → contract): najpierw dodawaj kolumny i tabele, stare usuwaj
-  w kolejnym wydaniu. W trakcie podmiany — i po rollbacku kodu do `.prev` — poprzednia wersja kodu działa na
+  w kolejnym wydaniu. W trakcie podmiany — i po rollbacku kodu do wcześniejszego wydania — poprzednia wersja kodu działa na
   nowym schemacie. Rollback kodu nie cofa zmian w bazie.
 - **Nigdy nie uruchamiaj dwóch deployów naraz:** zostaw grupę `concurrency` z przykładowych workflow.
 - **Nie anuluj uruchomienia w trakcie migracji.** Anulowanie zamyka połączenie, ale zdalna komenda może działać dalej.
