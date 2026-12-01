@@ -55,7 +55,7 @@ test('summaryMarkdown: title, the facts that are known, every step, and the erro
 });
 
 test('isChangedFileLine: sent and deleted files count; directories and unchanged content do not', () => {
-  for (const l of ['<f+++++++++ index.html', '>fcs....... b', 'cf+++++++++ c', 'hf+++++++++ h', '*deleting   old.html', '<f.st...... a b.txt']) {
+  for (const l of ['<f+++++++++ index.html', '>fcs....... b', 'cf+++++++++ c', 'hf+++++++++ h', '*deleting   old.html', '<f.st...... a b.txt', '<f++++++++++ freebsd.html', '>fcs........ b2']) {
     assert.ok(isChangedFileLine(l), l);
   }
   for (const l of ['.f..t...... same.html', '.d..t...... ./', 'cd+++++++++ sub/', '*deleting   sub/', 'Number of files: 5', '', 'sent 236 bytes']) {

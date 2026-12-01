@@ -100,14 +100,15 @@ function jsonLines(write) {
 
 /**
  * Counts the files an rsync --itemize-changes line reports as sent or deleted. Lines for directories and
- * for files whose content is unchanged (only times or permissions: ".f…") are not counted.
+ * for files whose content is unchanged (only times or permissions: ".f…") are not counted. The number of
+ * attribute columns depends on the build: 9 on Linux, 10 on FreeBSD (seen with rsync 3.5.2).
  *
  * @param {string} line
  * @returns {boolean}
  */
 function isChangedFileLine(line) {
   if (/^\*deleting {2,}/.test(line)) return !line.endsWith('/');
-  return /^[<>ch]f[^ ]{9} /.test(line);
+  return /^[<>ch]f[^ ]{9,11} /.test(line);
 }
 
 export { stepRecorder, md, summaryMarkdown, jsonLines, isChangedFileLine };

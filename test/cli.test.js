@@ -237,11 +237,11 @@ test('CLI --json: events, warnings and a summary as JSON lines on stdout; logs a
   const summary = events.at(-1);
   assert.equal(summary.type, 'summary');
   assert.equal(summary.ok, true);
-  assert.equal(summary.changed_files, 2);
+  assert.equal(summary.changed_files, 2, ok.stderr);
   assert.equal(summary.target, 'domains/example.com/public_html/');
   assert.deepEqual(summary.steps.map((s) => s.status), ['done', 'done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'done']);
   assert.match(ok.stderr, /Deploy: dist\/ -> s1\.mydevil\.net:domains\/example\.com\/public_html/);
-  assert.match(ok.stderr, /<f\+{9} index\.html/);
+  assert.match(ok.stderr, /<f\+{9,} index\.html/);
 
   // A failing step: step_end with its code, an error event, and a summary with the steps that did not run.
   const failed = cli(d, [...BASE, '--source', 'dist', '--json', '--prepare-command', 'exit 3']);
