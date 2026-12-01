@@ -51,6 +51,7 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
 | [Szybki start](getting-started.md) | klucz do deployu, klucz hosta, sekrety i pierwszy workflow |
 | [Deploy przy GitHub Release](releases.md) | build i deploy w osobnych jobach, tagi wydań, rollback |
 | [Deploy atomowy](atomic.md) | wydania prawie bez przestoju w `<target>.releases` |
+| [Rollback](rollback.md) | przywrócenie wcześniejszego wydania z CLI albo z workflow |
 | [Migracje bazy danych](migrations.md) | migracje z automatyczną kopią MySQL/PostgreSQL |
 | [Parametry](inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |

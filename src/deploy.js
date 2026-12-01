@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
-import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, releasesListScript, parseReleasesList, rollbackTarget, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
@@ -137,8 +137,13 @@ function validateRestart(raw) {
  *               the ssh arguments that release the server lock while it is held (for cancellation), then null;
  *               `report` receives the summary (src/report.js) at the end, also when a step failed
  *   meta      — { owner, version, commit }: who deploys, written into the lock and the release marker
+ *   rollback  — null for a deployment; { to, confirm? } to activate a kept release instead (decisions M2-D5,
+ *               M2-D9): the same steps, with upload, shared, prepare and migrate skipped. `to` is a release id or
+ *               '' for the default; `confirm(question)` resolves to true to go ahead (the CLI asks in the
+ *               terminal; without it the rollback goes ahead, as in the action)
  */
-async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
+async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollback = null }) {
+  if (rollback && !cfg.atomic) throw new MddError('MDD-128', 'rollback needs strategy: atomic (strategy: sync keeps no releases)');
   const { host, user, del, dryRun, atomic, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
   const remote = `${user}@${host}`;
   const log = io.event ?? stepLogger(io.info, { groups: false });
@@ -154,6 +159,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   // One id per deployment: the release directory (atomic), the marker and the release_id output.
   const releaseId = `${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomToken().slice(0, 4)}`;
   let previousId = '';
+  /** @type {string} the release a rollback activates */
+  let rollbackId = '';
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const sshCapture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
@@ -198,8 +205,22 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       }
       io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
     }
-    if (atomic) cfg.paths.next = `${cfg.paths.releases}/${releaseId}`;
-    await uploadGuard({ cfg, sourceDir, io, stop, warn });
+    if (rollback) {
+      // Chosen before the lock is taken, so that a question in the terminal never keeps it.
+      const list = parseReleasesList(await sshCapture(releasesListScript({ live: live(), releases: cfg.paths.releases })));
+      const target = rollbackTarget(list, rollback.to);
+      const current = list.find((r) => r.live)?.id ?? 'none';
+      rollbackId = target.id;
+      cfg.paths.next = `${cfg.paths.releases}/${target.id}`;
+      const question = `Roll back ${live()} from release ${current} to ${target.id}${target.time ? ` (${target.time})` : ''}?`;
+      io.info(question.replace(/^Roll back/, 'Rollback:').replace(/\?$/, ''));
+      if (!dryRun && rollback.confirm && !(await rollback.confirm(question))) {
+        throw new MddError('MDD-409', 'Rollback cancelled; nothing was changed');
+      }
+    } else {
+      if (atomic) cfg.paths.next = `${cfg.paths.releases}/${releaseId}`;
+      await uploadGuard({ cfg, sourceDir, io, stop, warn });
+    }
     if (dryRun) {
       const [state, ...owner] = (await sshCapture(lockStatusScript({ live: live() }))).trim().split('\n');
       if (state === 'LOCKED') {
@@ -217,7 +238,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       io.lock?.(['ssh', [...sshOpts, '-T', '--', remote, lockReleaseScript({ live: live(), token })]]);
       io.info(`Lock taken: ${live()}.lock`);
     }
-    if (atomic) {
+    if (atomic && !rollback) {
       for (const line of (await sshCapture(legacyCheckScript({ live: live() }))).split('\n')) {
         if (line.startsWith('LEGACY ')) {
           const dir = line.slice(7);
@@ -357,13 +378,18 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       'activate',
       atomic &&
         (async () => {
-          await marker(cfg.paths.next);
-          const out = await sshCapture(releasesSwapScript({ ...cfg.paths, id: releaseId }));
+          // A rollback activates a kept release as it is: its marker stays the one it was deployed with.
+          if (!rollback) await marker(cfg.paths.next);
+          const id = rollback ? rollbackId : releaseId;
+          const out = await sshCapture(releasesSwapScript({ ...cfg.paths, id }));
           previousId = /^PREVIOUS (\S*)/m.exec(out)?.[1] ?? '';
-          io.info(`Release ${releaseId} is live${previousId ? `; the previous one is kept in ${cfg.paths.releases}/${previousId}/` : ''}`);
+          io.info(`Release ${id} is live${previousId ? `; the previous one is kept in ${cfg.paths.releases}/${previousId}/` : ''}`);
         }),
       'files are live after the upload (strategy: sync)',
-      () => `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the previous release in ${cfg.paths.releases}/ (keep_releases: ${cfg.keep})`,
+      () =>
+        rollback
+          ? `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the live release in ${cfg.paths.releases}/`
+          : `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the previous release in ${cfg.paths.releases}/ (keep_releases: ${cfg.keep})`,
     ),
     step(
       'after_activate',
@@ -391,9 +417,13 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     ),
     step('cleanup', async () => {
       await releaseLock();
-      io.info('Deployment finished successfully.');
+      io.info(rollback ? `Rollback finished: release ${rollbackId} is live.` : 'Deployment finished successfully.');
     }),
   ];
+  if (rollback) {
+    // The release is already on the server: nothing to upload or prepare. Migrations are not reverted.
+    for (const i of [1, 2, 3, 4]) steps[i] = step(steps[i].name, null, 'rollback: the release is already on the server');
+  }
 
   const plan = dryRun
     ? [
@@ -401,7 +431,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
         // In atomic mode the preview compares against the live directory: that is what will change.
         // Preserved paths are carried over, so they are excluded (and thus protected from --delete).
         preflight,
-        step('upload', async () => {
+        rollback ? steps[1] : step('upload', async () => {
           io.info(`Dry run: ${sourceLabel} -> ${host}:${cfg.target}${atomic ? ' (atomic)' : del ? ' (delete)' : ''}`);
           const previewExcludes = atomic ? [...excludes, ...[...preserve, ...cfg.shared].map((p) => `/${p}`)] : excludes;
           await rsync({ target: cfg.target, del: del || atomic, excludes: previewExcludes });
@@ -428,7 +458,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       dry_run: dryRun,
       strategy: cfg.strategy,
       target: cfg.target,
-      release_id: dryRun ? '' : releaseId,
+      release_id: dryRun ? '' : rollback ? rollbackId : releaseId,
       previous_release_id: previousId,
       url: siteUrl(cfg),
       changed_files: changedFiles,
@@ -487,6 +517,17 @@ async function uploadGuard({ cfg, sourceDir, io, stop, warn }) {
       `Files that look like secrets would be uploaded to a public directory (${cfg.target}): ${list(blocked)}. ` +
       'Remove them from the source or add them to exclude; if they are meant to be uploaded, list them in allow_files.');
   }
+}
+
+/**
+ * mydevil-deploy releases: the live release and the kept ones (read-only). Returns the list (newest kept last).
+ */
+async function releases({ cfg, sshOpts, io }) {
+  if (!cfg.atomic) throw new MddError('MDD-128', 'releases needs strategy: atomic (strategy: sync keeps no releases)');
+  const remote = `${cfg.user}@${cfg.host}`;
+  const capture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
+  if (!cfg.target) setTarget(cfg, defaultTarget(findSite(parseWwwList(await capture('devil www list')), cfg.domain)));
+  return parseReleasesList(await capture(releasesListScript({ live: cfg.paths.live, releases: cfg.paths.releases })));
 }
 
 /**
@@ -575,4 +616,4 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
   throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts.${certHint}`);
 }
 
-export { readConfig, deploy, unlock, DEFAULT_EXCLUDES };
+export { readConfig, deploy, unlock, releases, DEFAULT_EXCLUDES };

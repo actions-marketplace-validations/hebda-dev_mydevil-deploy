@@ -55,14 +55,8 @@ każdy deploy to nowe wydanie, przygotowywane obok działającego i podmieniane 
   virtualenv Pythona), po podmianie wskazywałoby na nieistniejący katalog. Generuj takie pliki w
   `after_activate_command`, w trakcie działania aplikacji albo ze ścieżkami względnymi.
 - **Rollback:** poprzednie wydanie czeka w `<target>.releases`, więc powrót do niego jest natychmiastowy i nie
-  wymaga uploadu. Do czasu polecenia `rollback` podmień je ręcznie (za `<id>` wstaw najnowszy katalog w
-  `public_html.releases`):
-
-  ```bash
-  ssh LOGIN@s1.mydevil.net 'cd domains/example.com && mv public_html public_html.failed && mv public_html.releases/<id> public_html'
-  ```
-
-  Albo ponowny deploy starszego tagu (patrz przykład z release'ami powyżej).
+  wymaga uploadu — zob. [Rollback](rollback.md). Albo ponowny deploy starszego tagu (patrz przykład z
+  release'ami powyżej).
 - **Dla aplikacji Node.js, Python i Ruby ustaw `domain`.** Na serwerze MyDevil (sprawdzone w grudniu 2026) strony PHP
   i statyczne serwują nowe wydanie od razu po podmianie, ale aplikacja działa na starym kodzie, dopóki nie zostanie
   zrestartowana; z `domain` restart dzieje się automatycznie.

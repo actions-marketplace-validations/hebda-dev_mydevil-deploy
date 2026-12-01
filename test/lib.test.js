@@ -477,3 +477,49 @@ test('sharedLinkScript: seeds from the live release, else the upload; links to t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('releasesListScript + parseReleasesList: live first, kept releases oldest first, failed marked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'list-'));
+  try {
+    const R = path.join(dir, 'www.releases');
+    release(path.join(dir, 'www'), '20261201-130000-cccc');
+    release(path.join(R, '20261201-120000-bbbb'), '20261201-120000-bbbb');
+    release(path.join(R, '20261201-100000-aaaa'), '20261201-100000-aaaa');
+    fs.writeFileSync(path.join(R, '20261201-120000-bbbb', '.mydevil-deploy', 'failed'), '');
+    fs.mkdirSync(path.join(R, 'no-marker'));
+    const r = runRemote(lib.releasesListScript({ live: 'www', releases: 'www.releases' }), dir);
+    assert.equal(r.status, 0, r.stderr);
+    const list = lib.parseReleasesList(r.stdout);
+    assert.deepEqual(list.map((x) => [x.id, x.live, x.failed]), [
+      ['20261201-130000-cccc', true, false],
+      ['20261201-100000-aaaa', false, false],
+      ['20261201-120000-bbbb', false, true],
+    ]);
+    assert.equal(list[0].strategy, 'atomic');
+    // Nothing deployed yet: an empty list, no error.
+    const none = runRemote(lib.releasesListScript({ live: 'nope', releases: 'nope.releases' }), dir);
+    assert.equal(none.status, 0);
+    assert.deepEqual(lib.parseReleasesList(none.stdout), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // A broken marker line is kept with empty fields rather than failing the listing.
+  assert.deepEqual(lib.parseReleasesList('REL x 0 {broken\nnoise\n').map((x) => x.id), ['x']);
+});
+
+test('rollbackTarget: --to, else the newest kept release older than the live one and not failed', () => {
+  const rel = (id, extra = {}) => ({ id, time: '', commit: '', strategy: 'atomic', tool: '', live: false, failed: false, ...extra });
+  const list = [
+    rel('20261201-130000-cccc', { live: true }),
+    rel('20261201-100000-aaaa'),
+    rel('20261201-110000-bbbb'),
+    rel('20261201-120000-dead', { failed: true }),
+    rel('20261201-140000-dddd'), // newer than the live one (after an earlier rollback)
+  ];
+  assert.equal(lib.rollbackTarget(list, '').id, '20261201-110000-bbbb');
+  assert.equal(lib.rollbackTarget(list, '20261201-140000-dddd').id, '20261201-140000-dddd');
+  assert.throws(() => lib.rollbackTarget(list, '20261201-130000-cccc'), /MDD-408: .*it is the live release/);
+  assert.throws(() => lib.rollbackTarget(list, '20261201-000000-zzzz'), /MDD-408: .*kept releases: 20261201-100000-aaaa/);
+  assert.throws(() => lib.rollbackTarget([rel('20261201-130000-cccc', { live: true })], ''), /MDD-408: No earlier release/);
+  assert.equal(lib.rollbackTarget([rel('20261201-100000-aaaa')], '').id, '20261201-100000-aaaa', 'no live release: the newest kept');
+});

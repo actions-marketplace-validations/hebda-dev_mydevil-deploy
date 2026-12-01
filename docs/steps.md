@@ -16,6 +16,9 @@ the log shows both: on GitHub each step that runs is a collapsible group, the CL
 | 9 | `health` | requests `health_url` and checks the answer against `health_expect` (5xx and network errors are retried, any other mismatch fails at once) | no `health_url` and no `domain` (with `domain` it defaults to `https://<domain>/`), or `health_url: off` |
 | 10 | `cleanup` | releases the lock and reports the result | never |
 
+A [rollback](rollback.md) runs the same steps: `upload`, `shared`, `prepare` and `migrate` are skipped (the
+release is already on the server), and `activate` swaps the earlier release back in.
+
 The action's [job summary](inputs.md#outputs) lists every step with its result and time, and the CLI's
 [`--json`](cli.md#json-output---json) prints the same events as JSON lines.
 

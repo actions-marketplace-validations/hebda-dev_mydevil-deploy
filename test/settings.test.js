@@ -40,10 +40,14 @@ test('registry: names are unique snake_case, every setting has summaries in both
   for (const s of SETTINGS) {
     assert.match(s.name, /^[a-z]+(?:_[a-z]+)*$/);
     assert.ok(s.summary.en && s.summary.pl, `${s.name}: summary missing`);
-    assert.equal(s.cli === null, Boolean(s.secret), `${s.name}: secrets are never CLI options, all others are`);
+    // Secrets are never CLI options; action-only inputs have CLI commands instead (rollback, releases).
+    assert.equal(s.cli === null, Boolean(s.secret || s.actionOnly), `${s.name}: secrets and action-only inputs are never CLI options, all others are`);
+    assert.ok(!(s.secret && s.actionOnly), `${s.name}: secret or action-only, not both`);
   }
   assert.deepEqual([...SECRET_KEYS].sort(), ['known_hosts', 'ssh_private_key']);
-  assert.equal(CONFIG_KEYS.size + SECRET_KEYS.size, SETTINGS.length);
+  assert.deepEqual(SETTINGS.filter((s) => s.actionOnly).map((s) => s.name), ['command', 'rollback_to']);
+  for (const n of ['command', 'rollback_to']) assert.ok(!CONFIG_KEYS.has(n), `${n} must not be accepted from a config file`);
+  assert.equal(CONFIG_KEYS.size + SECRET_KEYS.size + 2, SETTINGS.length, 'every setting is a config key, a secret or action-only');
 });
 
 test('action.yml: the inputs are exactly the registry, with the same required flag, default and description', () => {

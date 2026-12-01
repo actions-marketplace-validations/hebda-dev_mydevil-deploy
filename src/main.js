@@ -84,6 +84,12 @@ async function main() {
     bool: (name) => getBooleanInput(name),
     list: (name) => getMultilineInput(name),
   });
+  // command: rollback makes a kept release live again (no upload); rollback_to picks it (empty: the default).
+  const command = (getInput('command') || 'deploy').toLowerCase();
+  if (command !== 'deploy' && command !== 'rollback') throw new MddError('MDD-128', `command must be deploy or rollback, not "${getInput('command')}"`);
+  const rollbackTo = getInput('rollback_to');
+  if (rollbackTo && command !== 'rollback') throw new MddError('MDD-128', 'rollback_to needs command: rollback');
+  if (rollbackTo && !/^[0-9A-Za-z-]{1,64}$/.test(rollbackTo)) throw new MddError('MDD-128', `rollback_to is not a release id: "${rollbackTo}"`);
   const workspace = process.env.GITHUB_WORKSPACE;
   const sourceDir = resolveSource(getInput('source') || '.', workspace);
 
@@ -120,6 +126,7 @@ async function main() {
         appendSummary(summaryMarkdown(summary));
       },
     },
+    rollback: command === 'rollback' ? { to: rollbackTo } : null,
     meta: {
       owner: `github-actions ${process.env.GITHUB_REPOSITORY ?? ''} run ${process.env.GITHUB_RUN_ID ?? '?'}`,
       version: PKG.version,

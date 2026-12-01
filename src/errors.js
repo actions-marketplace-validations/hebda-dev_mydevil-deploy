@@ -176,6 +176,13 @@ const CODES = Object.freeze({
       pl: 'Podaj ścieżki względne wobec katalogu docelowego, tylko przy strategy: atomic, bez zagnieżdżeń i bez powtórzeń w preserve.',
     },
   },
+  'MDD-128': {
+    title: { en: 'Invalid rollback settings', pl: 'Nieprawidłowe ustawienia rollbacku' },
+    fix: {
+      en: 'command is deploy or rollback; a rollback needs strategy: atomic, and rollback_to (--to) is a release id such as 20261201-101500-ab12.',
+      pl: 'command to deploy albo rollback; rollback wymaga strategy: atomic, a rollback_to (--to) to id wydania, np. 20261201-101500-ab12.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {
@@ -269,6 +276,20 @@ const CODES = Object.freeze({
     fix: {
       en: 'List what the server must keep in exclude, or set adopt: true once: a copy is kept in <target>.pre-mydevil-deploy.',
       pl: 'Wpisz do exclude to, co serwer ma zachować, albo raz ustaw adopt: true: kopia zostanie w <target>.pre-mydevil-deploy.',
+    },
+  },
+  'MDD-408': {
+    title: { en: 'No release to roll back to', pl: 'Brak wydania, do którego można wrócić' },
+    fix: {
+      en: 'Run mydevil-deploy releases to see the kept releases and pick one with --to (rollback_to in the action), or deploy an older version again.',
+      pl: 'Uruchom mydevil-deploy releases, żeby zobaczyć zachowane wydania, i wskaż jedno przez --to (rollback_to w akcji), albo wdroż ponownie starszą wersję.',
+    },
+  },
+  'MDD-409': {
+    title: { en: 'The rollback was not confirmed', pl: 'Rollback nie został potwierdzony' },
+    fix: {
+      en: 'Answer y at the prompt, or pass --yes when no terminal is attached (scripts, CI).',
+      pl: 'Odpowiedz y na pytanie albo dodaj --yes, gdy nie ma terminala (skrypty, CI).',
     },
   },
   'MDD-501': {

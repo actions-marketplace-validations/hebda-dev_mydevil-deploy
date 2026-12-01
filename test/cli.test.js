@@ -263,3 +263,59 @@ test('CLI --json: events, warnings and a summary as JSON lines on stdout; logs a
   assert.equal(err.code, 'MDD-118');
   fs.rmSync(d.root, { recursive: true, force: true });
 });
+
+test('CLI releases and rollback: a table or JSON, a question without --yes, --to', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const atomic = ['--host', 's1.mydevil.net', '--username', 'login', '--target', 'domains/example.com/public_html', '--source', 'dist'];
+    const ids = [];
+    for (const content of ['v1', 'v2']) {
+      fs.writeFileSync(path.join(d.project, 'dist', 'index.html'), content);
+      const r = cli(d, [...atomic, '--json']);
+      assert.equal(r.status, 0, r.stderr);
+      ids.push(JSON.parse(r.stdout.trim().split('\n').at(-1)).release_id);
+    }
+    const live = path.join(d.remote, 'domains', 'example.com', 'public_html');
+
+    const table = cli(d, ['releases', ...atomic]);
+    assert.equal(table.status, 0, table.stderr);
+    const lines = table.stdout.trimEnd().split('\n');
+    assert.match(lines[0], /^ {2}ID +TIME +COMMIT$/);
+    assert.match(lines[1], new RegExp(`^\\* ${ids[1]} .* live$`));
+    assert.match(lines[2], new RegExp(`^  ${ids[0]} `));
+    const json = JSON.parse(cli(d, ['releases', ...atomic, '--json']).stdout);
+    assert.equal(json.type, 'releases');
+    assert.deepEqual(json.releases.map((r) => [r.id, r.live]), [[ids[1], true], [ids[0], false]]);
+
+    // No terminal and no --yes: refused before anything is changed.
+    const ask = cli(d, ['rollback', ...atomic]);
+    assert.equal(ask.status, 1);
+    assert.match(ask.stderr, /MDD-409: rollback asks for confirmation in a terminal; pass --yes/);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), 'v2');
+
+    const back = cli(d, ['rollback', '--yes', ...atomic]);
+    assert.equal(back.status, 0, back.stderr);
+    assert.match(back.stdout, new RegExp(`Rollback: domains/example\\.com/public_html from release ${ids[1]} to ${ids[0]}`));
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), 'v1');
+
+    const forward = cli(d, ['rollback', '-y', '--to', ids[1], ...atomic, '--json']);
+    assert.equal(forward.status, 0, forward.stderr);
+    assert.equal(JSON.parse(forward.stdout.trim().split('\n').at(-1)).release_id, ids[1]);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), 'v2');
+
+    const bad = cli(d, ['rollback', '--yes', '--to', 'a/b', ...atomic]);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /MDD-128: --to is not a release id/);
+    const unknown = cli(d, ['releases', '--to', 'x', ...atomic]);
+    assert.equal(unknown.status, 1);
+    assert.match(unknown.stderr, /MDD-118/);
+    const sync = cli(d, ['releases', ...atomic, '--strategy', 'sync']);
+    assert.match(sync.stderr, /MDD-128: releases needs strategy: atomic/);
+    // command and rollback_to are action inputs; the config file does not take them.
+    const cfg = path.join(d.project, 'c.json');
+    fs.writeFileSync(cfg, JSON.stringify({ command: 'rollback' }));
+    assert.match(cli(d, ['-c', cfg, ...atomic]).stderr, /MDD-115: Unknown setting in .*: command/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

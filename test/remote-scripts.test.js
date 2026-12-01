@@ -16,6 +16,7 @@ import {
   atomicPreserveScript,
   releasesSwapScript,
   sharedLinkScript,
+  releasesListScript,
 } from '../src/remote/atomic.js';
 import { dbBackupScript } from '../src/remote/db.js';
 import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from '../src/remote/guard.js';
@@ -42,6 +43,7 @@ function scripts() {
     out[`releases-prepare-${name}`] = releasesPrepareScript({ ...paths, keep: 2 });
     out[`releases-swap-${name}`] = releasesSwapScript({ ...paths, id: '20261201-101500-ab12' });
     out[`legacy-check-${name}`] = legacyCheckScript(paths);
+    out[`releases-list-${name}`] = releasesListScript(paths);
     out[`shared-link-${name}`] = /** @type {string} */ (sharedLinkScript({ ...paths, shared: ['storage/', '.env', 'public/uploads/', 'logs/app.log'] }));
     out[`atomic-carry-over-${name}`] = atomicCarryOverScript({
       ...paths,
@@ -86,7 +88,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const have = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined;
 
 test('remote scripts: generated for every configuration', () => {
-  assert.equal(files.length, 28);
+  assert.equal(files.length, 30);
 });
 
 test('remote scripts: valid POSIX sh syntax (dash -n)', (t) => {

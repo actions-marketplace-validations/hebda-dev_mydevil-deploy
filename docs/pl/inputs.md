@@ -31,6 +31,8 @@
 | `restart`             | nie      | `auto`               | `auto`: `devil www restart <domena>` dla stron Node.js, Python i Ruby, dla innych pominięty; `true` albo `false` |
 | `health_url`          | nie      |                      | URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd); z `domain` domyślnie `https://<domain>/`, `off` wyłącza |
 | `health_expect`       | nie      | `200-399`            | kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać |
+| `command`             | nie      | `deploy`             | `deploy` (domyślnie) albo `rollback`: przywrócenie wcześniejszego wydania — patrz [Rollback](rollback.md) |
+| `rollback_to`         | nie      |                      | przy `command: rollback`: id wydania; puste oznacza najnowsze starsze od działającego |
 
 Kroki, którymi sterują te parametry, i ich kolejność opisuje strona [Kroki wdrożenia](steps.md). Błąd w dowolnym
 kroku przerywa deploy.

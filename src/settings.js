@@ -10,6 +10,8 @@ import { MddError } from './errors.js';
  * @property {'string' | 'boolean' | 'list'} type list: one item per line in the action, a repeatable CLI option,
  *   a JSON array in the config file
  * @property {boolean} [secret] never accepted from a config file or the command line
+ * @property {boolean} [actionOnly] an action input only: the CLI has a command for it instead, so it is not
+ *   accepted from a config file either
  * @property {{ required: boolean, default: string, description: string }} action the input in action.yml
  * @property {{ short?: string, arg?: string, help: string[] | null } | null} cli the option --<kebab-name>;
  *   help: lines for --help ({defaultExcludes} is filled in), null when listed in a combined line; null when
@@ -458,6 +460,38 @@ const SETTINGS = Object.freeze([
       pl: 'kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać',
     },
   },
+  {
+    name: 'command',
+    type: 'string',
+    actionOnly: true,
+    action: {
+      required: false,
+      default: '',
+      description:
+        'What the action does: "deploy" (the default) or "rollback", which makes an earlier release live again (strategy atomic; see rollback_to), then runs after_activate_command, the restart and the health check. Migrations are not reverted. The CLI has the commands mydevil-deploy rollback and mydevil-deploy releases instead.',
+    },
+    cli: null,
+    summary: {
+      en: '`deploy` (default) or `rollback`: make an earlier release live again — see [Rollback](rollback.md)',
+      pl: '`deploy` (domyślnie) albo `rollback`: przywrócenie wcześniejszego wydania — patrz [Rollback](rollback.md)',
+    },
+  },
+  {
+    name: 'rollback_to',
+    type: 'string',
+    actionOnly: true,
+    action: {
+      required: false,
+      default: '',
+      description:
+        'With command: rollback, the id of the release to make live (e.g. 20261201-101500-ab12). Empty: the newest kept release older than the live one.',
+    },
+    cli: null,
+    summary: {
+      en: 'with `command: rollback`: the release id; empty means the newest one older than the live release',
+      pl: 'przy `command: rollback`: id wydania; puste oznacza najnowsze starsze od działającego',
+    },
+  },
 ]);
 
 /** @param {string} name */
@@ -487,7 +521,7 @@ const RENAMED = Object.freeze({
 });
 
 /** Settings a --config file may contain. */
-const CONFIG_KEYS = new Set(SETTINGS.filter((s) => !s.secret).map((s) => s.name));
+const CONFIG_KEYS = new Set(SETTINGS.filter((s) => !s.secret && !s.actionOnly).map((s) => s.name));
 /** Settings that must never come from a config file (it tends to end up in the repository). */
 const SECRET_KEYS = new Set(SETTINGS.filter((s) => s.secret).map((s) => s.name));
 

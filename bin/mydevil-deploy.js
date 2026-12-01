@@ -5,11 +5,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { info, setFailed, setOutput, setSecret } from '../src/workflow.js';
 import { resolveSource } from '../src/validate.js';
 import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
-import { readConfig, deploy, unlock } from '../src/deploy.js';
+import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
@@ -91,8 +92,10 @@ async function init(argv) {
 async function main() {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
   // mydevil-deploy unlock --force <settings>: removes a lock left by a deployment that was killed.
-  const isUnlock = process.argv[2] === 'unlock';
-  const args = parseCommandLine(process.argv.slice(isUnlock ? 3 : 2), { unlock: isUnlock });
+  // mydevil-deploy releases / rollback [--to <id>] [--yes] <settings>: kept releases (strategy atomic).
+  const sub = ['unlock', 'releases', 'rollback'].includes(process.argv[2]) ? process.argv[2] : '';
+  const isUnlock = sub === 'unlock';
+  const args = parseCommandLine(process.argv.slice(sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback' });
   if (isUnlock && !args.help && !args.force) {
     throw new MddError('MDD-118', 'unlock removes the lock of another deployment, even a running one; run it with --force');
   }
@@ -152,6 +155,17 @@ async function main() {
     });
 
   if (isUnlock) return void (await unlock({ cfg, sshOpts, io: { run, info: say } }));
+  if (sub === 'releases') return void showReleases(await releases({ cfg, sshOpts, io: { run, info: say } }));
+  let rollback = null;
+  if (sub === 'rollback') {
+    const to = typeof args.to === 'string' ? args.to : '';
+    if (to && !/^[0-9A-Za-z-]{1,64}$/.test(to)) throw new MddError('MDD-128', `--to is not a release id: "${to}"`);
+    // A rollback changes the live site: it asks first, unless --yes. Without a terminal there is no one to ask.
+    if (!args.yes && !process.stdin.isTTY && !cfg.dryRun) {
+      throw new MddError('MDD-409', 'rollback asks for confirmation in a terminal; pass --yes to roll back without asking');
+    }
+    rollback = { to, confirm: args.yes ? undefined : confirm };
+  }
 
   const result = await deploy({
     cfg,
@@ -175,8 +189,31 @@ async function main() {
       },
     },
     meta: { owner: `cli ${os.hostname()}`, version: PKG.version },
+    rollback,
   });
   if (result.dbBackupFile) say(`Database backup file: ~/${result.dbBackupFile}`);
+}
+
+/** Asks a yes/no question in the terminal (on stderr, so that stdout stays JSON with --json). */
+async function confirm(question) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+  } finally {
+    rl.close();
+  }
+}
+
+/** mydevil-deploy releases: a table, or one JSON object with --json. */
+function showReleases(list) {
+  if (JSON_MODE) return emitJson({ type: 'releases', releases: list });
+  if (list.length === 0) return say('No releases yet.');
+  const rows = list.map((r) => [r.live ? '*' : ' ', r.id, r.time || '-', r.commit ? r.commit.slice(0, 12) : '-', r.live ? 'live' : r.failed ? 'failed' : '']);
+  const width = (i) => Math.max(...rows.map((r) => r[i].length));
+  process.stdout.write(`  ${'ID'.padEnd(width(1))}  ${'TIME'.padEnd(width(2))}  COMMIT\n`);
+  for (const r of rows) {
+    process.stdout.write(`${r[0]} ${r[1].padEnd(width(1))}  ${r[2].padEnd(width(2))}  ${r[3].padEnd(width(3))}  ${r[4]}`.trimEnd() + '\n');
+  }
 }
 
 main()

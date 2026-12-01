@@ -50,6 +50,7 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
 | [Quick start](getting-started.md) | deploy key, host key, secrets and your first workflow |
 | [Deploy on GitHub release](releases.md) | build and deploy in separate jobs, release tags, rollback |
 | [Atomic deployments](atomic.md) | near zero-downtime releases in `<target>.releases` |
+| [Rollback](rollback.md) | make an earlier release live again, from the CLI or a workflow |
 | [Database migrations](migrations.md) | migrations with an automatic MySQL/PostgreSQL backup |
 | [Inputs](inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](cli.md) | `npx` deploys from your machine or another CI, with the same validation |

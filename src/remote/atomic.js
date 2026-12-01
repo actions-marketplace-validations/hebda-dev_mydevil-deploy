@@ -262,6 +262,104 @@ function releasesSwapScript({ live, releases, next, id }) {
   );
 }
 
+/**
+ * Lists the releases for `releases` and `rollback`: "LIVE <marker json>" for the live release, then
+ * "REL <name> <0|1> <marker json>" for each kept release with a marker (1: marked failed, decision M2-D8).
+ *
+ * @param {{ live: string, releases: string }} opts
+ * @returns {string}
+ */
+function releasesListScript({ live, releases }) {
+  [live, releases].forEach(assertSafeRemotePath);
+  return remoteSh(
+    `if test -f ${live}/.mydevil-deploy/release.json; then printf "LIVE "; head -n 1 ${live}/.mydevil-deploy/release.json; fi; ` +
+      `if test -d ${releases}; then for d in ${releases}/*; do if test -f "$d/.mydevil-deploy/release.json"; then ` +
+      `f=0; if test -f "$d/.mydevil-deploy/failed"; then f=1; fi; ` +
+      `printf "REL %s %s " "\${d##*/}" "$f"; head -n 1 "$d/.mydevil-deploy/release.json"; fi; done; fi; true`,
+  );
+}
+
+/**
+ * @typedef {{ id: string, time: string, commit: string, strategy: string, tool: string, live: boolean, failed: boolean }} ReleaseInfo
+ */
+
+/**
+ * Parses the output of releasesListScript: the live release first, then the kept ones, oldest first.
+ * A kept release is listed under its directory name, which is what `rollback --to` takes.
+ *
+ * @param {string} out
+ * @returns {ReleaseInfo[]}
+ */
+function parseReleasesList(out) {
+  /** @param {string} json */
+  const marker = (json) => {
+    try {
+      const m = JSON.parse(json);
+      return m && typeof m === 'object' ? m : {};
+    } catch {
+      return {};
+    }
+  };
+  /** @type {ReleaseInfo[]} */
+  const list = [];
+  for (const line of out.split('\n')) {
+    const liveLine = /^LIVE (.*)$/.exec(line);
+    const rel = /^REL (\S+) ([01]) (.*)$/.exec(line);
+    const m = liveLine ? marker(liveLine[1]) : rel ? marker(rel[3]) : null;
+    if (!m) continue;
+    const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v : '');
+    list.push({
+      id: rel ? rel[1] : str(m.id),
+      time: str(m.time),
+      commit: str(m.commit),
+      strategy: str(m.strategy),
+      tool: str(m.tool),
+      live: Boolean(liveLine),
+      failed: rel ? rel[2] === '1' : false,
+    });
+  }
+  const [live, kept] = [list.filter((r) => r.live), list.filter((r) => !r.live)];
+  return [...live, ...kept.sort((a, b) => (age(a) < age(b) ? -1 : age(a) > age(b) ? 1 : 0))];
+}
+
+/**
+ * Sort key of a release: the deployment time from its marker (milliseconds), then the id. The id alone has whole
+ * seconds and a random suffix, so two deployments in one second would sort at random.
+ *
+ * @param {ReleaseInfo} r
+ * @returns {string}
+ */
+function age(r) {
+  return `${r.time}|${r.id}`;
+}
+
+/**
+ * The release `rollback` activates (decision M2-D9): `to` when given, which must be a kept release; otherwise
+ * the newest kept release older than the live one that is not marked failed. Throws MDD-408 when there is none.
+ *
+ * @param {ReleaseInfo[]} list from parseReleasesList
+ * @param {string} to
+ * @returns {ReleaseInfo}
+ */
+function rollbackTarget(list, to) {
+  const live = list.find((r) => r.live);
+  const kept = list.filter((r) => !r.live);
+  if (to) {
+    const found = kept.find((r) => r.id === to);
+    if (found) return found;
+    const why = live?.id === to ? 'it is the live release' : `kept releases: ${kept.map((r) => r.id).join(', ') || 'none'}`;
+    throw new MddError('MDD-408', `Cannot roll back to ${to}: ${why}`);
+  }
+  const older = kept.filter((r) => !r.failed && RELEASE_ID_RE.test(r.id) && (!live || age(r) < age(live)));
+  const target = older.at(-1);
+  if (!target) {
+    throw new MddError('MDD-408',
+      `No earlier release to roll back to (live: ${live?.id ?? 'none'}; kept: ${kept.map((r) => r.id).join(', ') || 'none'}). ` +
+        'Pick one with --to (rollback_to in the action), or deploy an older version again.');
+  }
+  return target;
+}
+
 /** A release id: UTC time and four random characters, e.g. 20261201-101500-ab12. */
 const RELEASE_ID_RE = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
 
@@ -279,4 +377,7 @@ export {
   validateShared,
   sharedLinkScript,
   releasesSwapScript,
+  releasesListScript,
+  parseReleasesList,
+  rollbackTarget,
 };
