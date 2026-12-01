@@ -21,7 +21,10 @@ const STEP_NAMES = Object.freeze([
 /**
  * @typedef {{ type: 'step_start', step: string, index: number, total: number }
  *   | { type: 'step_end', step: string, ms: number, ok: boolean, code?: string }
- *   | { type: 'step_skip', step: string, reason: string }} StepEvent
+ *   | { type: 'step_skip', step: string, reason: string, plan?: string }} StepEvent
+ *
+ * A dry run reports the steps it does not run as step_skip with reason "dry run" and `plan`: what the step
+ * would do in a real deployment.
  */
 
 /**
@@ -29,7 +32,10 @@ const STEP_NAMES = Object.freeze([
  *
  * `lazy` decides at the step's turn, e.g. from what preflight found on the server.
  *
- * @typedef {{ name: string, run?: () => Promise<void>, skip?: string, lazy?: () => { run?: () => Promise<void>, skip?: string } }} Step
+ * `plan` says what the step does, for a dry run: "run prepare_command in …".
+ *
+ * @typedef {{ run?: () => Promise<void>, skip?: string, plan?: () => string }} StepChoice
+ * @typedef {StepChoice & { name: string, lazy?: () => StepChoice }} Step
  */
 
 /**
@@ -49,7 +55,8 @@ async function runSteps(steps, emit, now = Date.now) {
   for (const [i, planned] of steps.entries()) {
     const step = planned.lazy ? { name: planned.name, ...planned.lazy() } : planned;
     if (!step.run) {
-      emit({ type: 'step_skip', step: step.name, reason: step.skip ?? 'nothing to do' });
+      const plan = step.plan?.();
+      emit({ type: 'step_skip', step: step.name, reason: step.skip ?? 'nothing to do', ...(plan ? { plan } : {}) });
       continue;
     }
     emit({ type: 'step_start', step: step.name, index: i + 1, total: steps.length });
@@ -63,6 +70,24 @@ async function runSteps(steps, emit, now = Date.now) {
     }
     emit({ type: 'step_end', step: step.name, ms: now() - t0, ok: true });
   }
+}
+
+/**
+ * The step as a dry run shows it: not run, but with what it would do (or why it would be skipped).
+ *
+ * @param {Step} planned
+ * @returns {Step}
+ */
+function previewStep(planned) {
+  return {
+    name: planned.name,
+    lazy: () => {
+      const step = planned.lazy ? planned.lazy() : planned;
+      if (!step.run) return { skip: step.skip };
+      const plan = step.plan?.() ?? 'run';
+      return { skip: 'dry run', plan: () => plan };
+    },
+  };
 }
 
 /**
@@ -81,10 +106,12 @@ function stepLogger(write, { groups }) {
       const secs = (e.ms / 1000).toFixed(1);
       if (groups) write('::endgroup::');
       write(e.ok ? `    ${e.step}: done in ${secs} s` : `    ${e.step}: failed after ${secs} s${e.code ? ` (${e.code})` : ''}`);
+    } else if (e.plan) {
+      write(`    ${e.step}: ${e.reason}, would ${e.plan}`);
     } else {
       write(`    ${e.step}: skipped (${e.reason})`);
     }
   };
 }
 
-export { STEP_NAMES, runSteps, stepLogger };
+export { STEP_NAMES, runSteps, previewStep, stepLogger };

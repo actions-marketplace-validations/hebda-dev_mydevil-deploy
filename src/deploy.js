@@ -1,6 +1,8 @@
 // Deployment flow shared by the GitHub Action (src/main.js) and the CLI (bin/mydevil-deploy.js).
 // Nothing in here knows where the settings came from or how output is reported: every validation
 // rule lives in readConfig(), every step in deploy(), so the two front ends cannot drift apart.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
@@ -8,9 +10,10 @@ import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserve
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
-import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, markerScript, adoptionCheckScript, adoptScript } from './remote/guard.js';
+import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from './remote/guard.js';
+import { buildListArgs, checkUpload, compileAllowFiles, describe, parseFileList } from './upload-guard.js';
 import { randomToken } from './ssh.js';
-import { runSteps, stepLogger } from './steps.js';
+import { previewStep, runSteps, stepLogger } from './steps.js';
 
 const DEFAULT_EXCLUDES = ['.github/'];
 
@@ -41,6 +44,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   if (!targetRaw && !domain) throw new MddError('MDD-101', 'Missing required setting: target (or domain, to use the website\'s public directory)');
   const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
   const preserve = validatePreserve(get.list('preserve') ?? []);
+  const allow = compileAllowFiles(get.list('allow_files') ?? []);
   if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
   const prepareCmd = get.str('prepare_command');
   const afterCmd = get.str('after_activate_command');
@@ -70,7 +74,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve,
+    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, allow,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
@@ -126,7 +130,13 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
   const rsync = (opts) =>
     io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }));
   const sourceLabel = `${path.relative(baseDir, sourceDir) || '.'}/`;
-  const step = (name, run, skip) => (run ? { name, run } : { name, skip });
+  /** A step that runs (`run`, with `plan` saying what it does) or is skipped with the reason `skip`. */
+  const step = (name, run, skip, plan) => (run ? { name, run, plan } : { name, skip });
+  // A check that would stop a real deployment: an error, or in a dry run a warning that says so.
+  const stop = (code, why) => {
+    if (!dryRun) throw new MddError(code, why);
+    io.info(`Warning: the deployment would stop here (${code}): ${why}`);
+  };
 
   // preflight: checks before anything changes on the server. Without dry run it also takes the lock.
   let siteType = '';
@@ -152,14 +162,19 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       }
       io.info(`Website ${cfg.domain}: type ${site.type}, target ${cfg.target}`);
     }
-    if (!dryRun) {
+    await uploadGuard({ cfg, sourceDir, io, stop });
+    if (dryRun) {
+      const [state, ...owner] = (await sshCapture(lockStatusScript({ live: live() }))).trim().split('\n');
+      if (state === 'LOCKED') {
+        stop('MDD-406', `Another deployment holds the lock ${live()}.lock (${lockOwner(owner)}).`);
+      }
+    } else {
       const token = randomToken();
       const answer = await sshCapture(
         lockAcquireScript({ live: live(), token, owner: safe(meta.owner || 'unknown'), since: now.toISOString() }),
       );
       if (!answer.startsWith('ACQUIRED')) {
-        const owner = answer.split('\n').filter((l) => /^(owner|since)=/.test(l)).join(', ') || 'unknown owner';
-        throw new MddError('MDD-406', `Another deployment holds the lock ${live()}.lock (${owner}). If it is gone, remove the lock with "mydevil-deploy unlock --force".`);
+        throw new MddError('MDD-406', `Another deployment holds the lock ${live()}.lock (${lockOwner(answer.split('\n'))}). If it is gone, remove the lock with "mydevil-deploy unlock --force".`);
       }
       lockToken = token;
       io.lock?.(['ssh', [...sshOpts, '-T', '--', remote, lockReleaseScript({ live: live(), token })]]);
@@ -170,12 +185,10 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
       if (state === 'UNMANAGED') {
         const list = entries.slice(0, 20).join(', ') + (entries.length > 20 ? ', …' : '');
         if (!cfg.adopt) {
-          const why =
+          stop('MDD-407',
             `${live()} already has files that mydevil-deploy did not deploy (${list}). With strategy: atomic, files ` +
             'that are not in the source and not excluded would be removed on the second deployment. Add what the ' +
-            `server must keep to exclude, or set adopt: true once to keep a copy in ${live()}.pre-mydevil-deploy.`;
-          if (!dryRun) throw new MddError('MDD-407', why);
-          io.info(`Warning: the deployment would stop here (MDD-407): ${why}`);
+            `server must keep to exclude, or set adopt: true once to keep a copy in ${live()}.pre-mydevil-deploy.`);
         }
         else if (dryRun) {
           io.info(`adopt: would copy ${live()} to ${live()}.pre-mydevil-deploy first`);
@@ -208,14 +221,110 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
           io.info(`Restart: devil www restart ${cfg.domain}`);
           await ssh(`devil www restart ${cfg.domain}`);
         },
+        plan: () => `run devil www restart ${cfg.domain}`,
       };
     },
   };
 
+  let backupFile = null;
+  const steps = [
+    preflight,
+    step('upload', async () => {
+      const { target, paths } = cfg;
+      if (atomic) {
+        io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
+        await ssh(atomicPrepareScript(paths));
+        await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
+      } else {
+        io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
+        await rsync({ target, del });
+        await marker(live());
+      }
+    }),
+    step(
+      'shared',
+      atomic &&
+        (async () => {
+          // Excluded paths belong to the server (as in the default mode): copy them into the new release.
+          io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
+          await ssh(atomicCarryOverScript({ ...cfg.paths, excludes }));
+          const preserveScript = atomicPreserveScript({ ...cfg.paths, preserve });
+          if (preserveScript) {
+            io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
+            await ssh(preserveScript);
+          }
+        }),
+      'only with strategy: atomic',
+      () => `copy ${[...excludes, ...preserve].join(', ')} from ${cfg.paths.live}/ into ${cfg.paths.next}/`,
+    ),
+    step(
+      'prepare',
+      prepareCmd &&
+        (async () => {
+          if (atomic) {
+            // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
+            io.info(`Running prepare_command in ${cfg.paths.next}/ ...`);
+            await ssh(`cd ${cfg.paths.next} && ${prepareCmd}`);
+          } else {
+            io.info('Running prepare_command on the server...');
+            await ssh(prepareCmd);
+          }
+        }),
+      'prepare_command not set',
+      () => `run prepare_command${atomic ? ` in ${cfg.paths.next}/` : ''}`,
+    ),
+    step(
+      'migrate',
+      migrateCmd &&
+        (async () => {
+          backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? cfg.paths.next : null);
+        }),
+      'migrate_command not set',
+      () => `${db ? `back up the ${db.engine} database ${db.db}, then ` : ''}run migrate_command${atomic ? ` in ${cfg.paths.next}/` : ''}`,
+    ),
+    step(
+      'activate',
+      atomic &&
+        (async () => {
+          await marker(cfg.paths.next);
+          io.info(`Swapping releases (previous one kept in ${cfg.paths.prev}/)`);
+          await ssh(atomicSwapScript(cfg.paths));
+        }),
+      'files are live after the upload (strategy: sync)',
+      () => `swap ${cfg.paths.next}/ in as ${cfg.paths.live}/, keeping the previous release in ${cfg.paths.prev}/`,
+    ),
+    step(
+      'after_activate',
+      afterCmd &&
+        (async () => {
+          if (atomic) {
+            io.info(`Running after_activate_command in ${cfg.paths.live}/ ...`);
+            await ssh(`cd ${cfg.paths.live} && ${afterCmd}`);
+          } else {
+            io.info('Running after_activate_command on the server...');
+            await ssh(afterCmd);
+          }
+        }),
+      'after_activate_command not set',
+      () => `run after_activate_command${atomic ? ` in ${cfg.paths.live}/` : ''}`,
+    ),
+    restartStep,
+    step(
+      'health',
+      cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)),
+      'health_url not set (or off)',
+      () => `request ${cfg.healthUrl} and expect ${expectText(cfg.healthExpect)}`,
+    ),
+    step('cleanup', async () => {
+      await releaseLock();
+      io.info('Deployment finished successfully.');
+    }),
+  ];
+
   if (dryRun) {
+    // Only reads on the server. The other steps report what they would do, from the same definitions.
     // In atomic mode the preview compares against the live directory: that is what will change.
     // Preserved paths are carried over, so they are excluded (and thus protected from --delete).
-    const skipped = 'dry run';
     await runSteps(
       [
         preflight,
@@ -224,9 +333,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
           const previewExcludes = atomic ? [...excludes, ...preserve.map((p) => `/${p}`)] : excludes;
           await rsync({ target: cfg.target, del: del || atomic, excludes: previewExcludes });
         }),
-        ...['shared', 'prepare', 'migrate', 'activate', 'after_activate', 'restart', 'health'].map((n) => step(n, null, skipped)),
+        ...steps.slice(2, -1).map(previewStep),
         step('cleanup', async () => {
-          io.info('Dry run — nothing was changed; commands, database backup, migrations, restart and health check skipped.');
+          io.info('Dry run — nothing was changed on the server.');
         }),
       ],
       emit,
@@ -234,99 +343,55 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {} }) {
     return {};
   }
 
-  let backupFile = null;
   try {
-  await runSteps(
-    [
-      preflight,
-      step('upload', async () => {
-        const { target, paths } = cfg;
-        if (atomic) {
-          io.info(`Atomic deploy: ${sourceLabel} -> ${host}:${paths.next}/, then swap into ${paths.live}/`);
-          await ssh(atomicPrepareScript(paths));
-          await rsync({ target: `${paths.next}/`, del: false, copyDest: `../${paths.name}` });
-        } else {
-          io.info(`Deploy: ${sourceLabel} -> ${host}:${target}${del ? ' (delete)' : ''}`);
-          await rsync({ target, del });
-          await marker(live());
-        }
-      }),
-      step(
-        'shared',
-        atomic &&
-          (async () => {
-            // Excluded paths belong to the server (as in the default mode): copy them into the new release.
-            io.info(`Carrying over excluded paths from the live release: ${excludes.join(', ')}`);
-            await ssh(atomicCarryOverScript({ ...cfg.paths, excludes }));
-            const preserveScript = atomicPreserveScript({ ...cfg.paths, preserve });
-            if (preserveScript) {
-              io.info(`Carrying over from the live release: ${preserve.join(', ')}`);
-              await ssh(preserveScript);
-            }
-          }),
-        'only with strategy: atomic',
-      ),
-      step(
-        'prepare',
-        prepareCmd &&
-          (async () => {
-            if (atomic) {
-              // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
-              io.info(`Running prepare_command in ${cfg.paths.next}/ ...`);
-              await ssh(`cd ${cfg.paths.next} && ${prepareCmd}`);
-            } else {
-              io.info('Running prepare_command on the server...');
-              await ssh(prepareCmd);
-            }
-          }),
-        'prepare_command not set',
-      ),
-      step(
-        'migrate',
-        migrateCmd &&
-          (async () => {
-            backupFile = await backupAndMigrate(ssh, io, db, migrateCmd, atomic ? cfg.paths.next : null);
-          }),
-        'migrate_command not set',
-      ),
-      step(
-        'activate',
-        atomic &&
-          (async () => {
-            await marker(cfg.paths.next);
-            io.info(`Swapping releases (previous one kept in ${cfg.paths.prev}/)`);
-            await ssh(atomicSwapScript(cfg.paths));
-          }),
-        'files are live after the upload (strategy: sync)',
-      ),
-      step(
-        'after_activate',
-        afterCmd &&
-          (async () => {
-            if (atomic) {
-              io.info(`Running after_activate_command in ${cfg.paths.live}/ ...`);
-              await ssh(`cd ${cfg.paths.live} && ${afterCmd}`);
-            } else {
-              io.info('Running after_activate_command on the server...');
-              await ssh(afterCmd);
-            }
-          }),
-        'after_activate_command not set',
-      ),
-      restartStep,
-      step('health', cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)), 'health_url not set (or off)'),
-      step('cleanup', async () => {
-        await releaseLock();
-        io.info('Deployment finished successfully.');
-      }),
-    ],
-    emit,
-  );
+    await runSteps(steps, emit);
   } finally {
     // A failed step must not leave the lock behind; releasing is best effort.
     await releaseLock().catch((e) => io.info(`Could not release the lock: ${detailOf(e)}`));
   }
   return backupFile ? { dbBackupFile: backupFile } : {};
+}
+
+/** The owner lines of a lock ("owner=…", "since=…"), without its token. */
+function lockOwner(lines) {
+  return lines.filter((l) => /^(owner|since)=/.test(l)).join(', ') || 'unknown owner';
+}
+
+/** health_expect as text: "HTTP 200-399", or that and the text the page must contain. */
+function expectText(expect) {
+  const range = expect.min === expect.max ? `HTTP ${expect.min}` : `HTTP ${expect.min}-${expect.max}`;
+  return expect.text ? `${range} with "${expect.text}"` : range;
+}
+
+/**
+ * The upload guard (src/upload-guard.js): lists the files the upload would send, with a local rsync dry run,
+ * and checks their names. Files that look like secrets in a directory the web server serves stop the
+ * deployment (`stop`), unless allow_files lets them through; the rest is reported.
+ */
+async function uploadGuard({ cfg, sourceDir, io, stop }) {
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-list-'));
+  let out;
+  try {
+    out = await io.run('rsync', buildListArgs({ sourceDir, excludes: cfg.excludes, emptyDir }), {
+      capture: true,
+      captureLimit: 64 * 1024 * 1024,
+    });
+  } finally {
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
+  const files = parseFileList(out);
+  const { blocked, warned, allowed } = checkUpload(files, { target: cfg.target, allow: cfg.allow });
+  const list = (items) => items.slice(0, 20).map(describe).join(', ') + (items.length > 20 ? `, and ${items.length - 20} more` : '');
+  io.info(`Upload guard: ${files.length} file${files.length === 1 ? '' : 's'} checked`);
+  if (allowed.length) io.info(`Upload guard: let through by allow_files: ${list(allowed)}`);
+  for (const f of warned) {
+    io.info(`Warning: upload guard: ${describe(f)} will be uploaded${f.public ? ' to a public directory' : ''}`);
+  }
+  if (blocked.length) {
+    stop('MDD-302',
+      `Files that look like secrets would be uploaded to a public directory (${cfg.target}): ${list(blocked)}. ` +
+      'Remove them from the source or add them to exclude; if they are meant to be uploaded, list them in allow_files.');
+  }
 }
 
 /**
@@ -384,7 +449,7 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
  * any other mismatch fails at once, because it will not fix itself (e.g. a 404 after a broken deployment).
  */
 async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, delayMs = 3000 } = {}) {
-  const wanted = expect.min === expect.max ? `HTTP ${expect.min}` : `HTTP ${expect.min}-${expect.max}`;
+  const wanted = expectText({ ...expect, text: '' });
   let lastError = '';
   for (let i = 1; i <= attempts; i++) {
     io.info(`Health check ${i}/${attempts}: GET ${url}`);

@@ -19,7 +19,9 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
 ## Funkcje
 
 - **Szybka, precyzyjna synchronizacja:** rsync przez SSH przesyła tylko pliki, których treść się zmieniła.
-  Obsługiwane są `delete`, `exclude` i `dry_run`, a `.git` nigdy nie trafia na serwer.
+  Obsługiwane są `delete`, `exclude` i `dry_run` (pokazuje cały plan), `.git` nigdy nie trafia na serwer, a
+  [strażnik uploadu](docs/pl/security.md#strażnik-uploadu) nie wpuści do katalogu publicznego plików takich jak
+  `.env`, `*.pem` czy `*.sql`.
 - **[Deploy atomowy](docs/pl/atomic.md):** nowe wydanie jest przygotowywane w
   `<target>.next` i podmieniane dwiema operacjami `mv`. Poprzednie zostaje w `<target>.prev` do
   natychmiastowego rollbacku, a wykluczone ścieżki, np. `uploads/`, zostają na serwerze tak jak w trybie domyślnym.

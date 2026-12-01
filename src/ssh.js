@@ -8,7 +8,8 @@ import { MddError } from './errors.js';
 
 /**
  * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
- *   onSpawn?: (child: import('node:child_process').ChildProcess) => void, capture?: boolean }} RunOptions
+ *   onSpawn?: (child: import('node:child_process').ChildProcess) => void, capture?: boolean,
+ *   captureLimit?: number }} RunOptions
  */
 
 /**
@@ -168,7 +169,7 @@ function childEnv({ agent = false } = {}) {
  * @param {RunOptions} [opts]
  * @returns {Promise<string>} the output, when `capture` is set; otherwise ''
  */
-function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn, capture = false } = {}) {
+function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn, capture = false, captureLimit = 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     /** @type {Buffer[]} */
     const out = [];
@@ -181,13 +182,22 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
-    // Captured output is read by the tool, never printed; 1 MB is far more than any devil listing.
+    // Captured output is read by the tool, never printed. 1 MB by default is far more than any devil listing;
+    // more than the limit is an error, never a silently shortened answer (the upload guard reads a file list).
+    let overflow = false;
     child.stdout?.on('data', (/** @type {Buffer} */ b) => {
       size += b.length;
-      if (size <= 1024 * 1024) out.push(b);
+      if (size <= captureLimit) out.push(b);
+      else if (!overflow) {
+        overflow = true;
+        child.kill('SIGTERM');
+      }
     });
+    let finished = false;
     /** @param {Error} [err] */
     const done = (err) => {
+      if (finished) return;
+      finished = true;
       // Leading newline: if the child's output did not end with one, the resume command would
       // otherwise land mid-line and the runner would never resume processing workflow commands.
       if (token) process.stdout.write(`\n::${token}::\n`);
@@ -196,7 +206,8 @@ function runProcess(cmd, args, { stopCommands = false, interactive = false, agen
     };
     child.on('error', (e) => done(new MddError('MDD-204', `Cannot start ${cmd}: ${e.message}`)));
     child.on('close', (code, signal) => {
-      if (code === 0) done();
+      if (overflow) done(new MddError('MDD-205', `${cmd} printed more than ${Math.round(captureLimit / 1024 / 1024)} MB, more than this tool reads`));
+      else if (code === 0) done();
       // rsync is the upload; ssh runs the commands on the server.
       else done(new MddError(cmd === 'rsync' ? 'MDD-301' : 'MDD-401', `${cmd} exited with ${code ?? signal}`));
     });

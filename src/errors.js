@@ -155,6 +155,13 @@ const CODES = Object.freeze({
       pl: 'restart to auto, true albo false; true wymaga domain, a devil restartuje tylko strony Node.js, Python i Ruby.',
     },
   },
+  'MDD-125': {
+    title: { en: 'Invalid allow_files pattern', pl: 'Nieprawidłowy wzorzec allow_files' },
+    fix: {
+      en: 'Use paths relative to the source, one per line: * within a name, ** across directories, no "..".',
+      pl: 'Podaj ścieżki względne wobec źródła, po jednej w linii: * w obrębie nazwy, ** przez katalogi, bez „..”.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {
@@ -180,11 +187,25 @@ const CODES = Object.freeze({
     title: { en: 'A local program cannot be started', pl: 'Nie można uruchomić lokalnego programu' },
     fix: { en: 'Install ssh and rsync and make sure they are on PATH.', pl: 'Zainstaluj ssh i rsync i upewnij się, że są w PATH.' },
   },
+  'MDD-205': {
+    title: { en: 'A program printed more than this tool reads', pl: 'Program wypisał więcej, niż narzędzie czyta' },
+    fix: {
+      en: 'For the upload guard\'s file list: exclude large generated directories (e.g. node_modules) the server does not need.',
+      pl: 'Dotyczy listy plików strażnika uploadu: wyklucz duże katalogi generowane (np. node_modules), których serwer nie potrzebuje.',
+    },
+  },
   'MDD-301': {
     title: { en: 'The upload failed', pl: 'Wysyłka się nie udała' },
     fix: {
       en: 'Read the rsync and ssh messages above: a rejected key, a host key mismatch or a missing directory are the usual causes.',
       pl: 'Przeczytaj komunikaty rsync i ssh powyżej: najczęstsze przyczyny to odrzucony klucz, niezgodny klucz hosta albo brak katalogu.',
+    },
+  },
+  'MDD-302': {
+    title: { en: 'Files that look like secrets would be made public', pl: 'Pliki wyglądające na sekrety trafiłyby do katalogu publicznego' },
+    fix: {
+      en: 'Remove them from the source or add them to exclude; if they are meant to be public, list them in allow_files.',
+      pl: 'Usuń je ze źródła albo dodaj do exclude; jeśli mają być publiczne, wpisz je do allow_files.',
     },
   },
   'MDD-401': {

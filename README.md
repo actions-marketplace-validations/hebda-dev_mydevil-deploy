@@ -18,7 +18,9 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
 ## Features
 
 - **Fast, precise sync:** rsync over SSH transfers only files whose content changed. `delete`, `exclude` and
-  `dry_run` are supported, and `.git` is never uploaded.
+  `dry_run` (which shows the whole plan) are supported, `.git` is never uploaded, and an
+  [upload guard](docs/security.md#upload-guard) stops files such as `.env`, `*.pem` or `*.sql` from landing in a
+  public directory.
 - **[Atomic deployments](docs/atomic.md):** the new release is prepared in
   `<target>.next` and swapped in with two renames. The previous release stays in `<target>.prev` for an
   instant rollback, and excluded paths such as `uploads/` stay on the server, just like in the default mode.

@@ -101,6 +101,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Restart not possible.** restart is auto, true or false; true needs domain, and devil restarts only Node.js, Python and Ruby websites.
 
+### MDD-125
+
+**Invalid allow_files pattern.** Use paths relative to the source, one per line: * within a name, ** across directories, no "..".
+
 ## Keys, SSH and local programs (2xx)
 
 ### MDD-201
@@ -119,11 +123,19 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **A local program cannot be started.** Install ssh and rsync and make sure they are on PATH.
 
+### MDD-205
+
+**A program printed more than this tool reads.** For the upload guard's file list: exclude large generated directories (e.g. node_modules) the server does not need.
+
 ## Upload (3xx)
 
 ### MDD-301
 
 **The upload failed.** Read the rsync and ssh messages above: a rejected key, a host key mismatch or a missing directory are the usual causes.
+
+### MDD-302
+
+**Files that look like secrets would be made public.** Remove them from the source or add them to exclude; if they are meant to be public, list them in allow_files.
 
 ## Steps on the server (4xx)
 

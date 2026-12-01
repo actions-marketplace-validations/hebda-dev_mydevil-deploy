@@ -26,6 +26,8 @@ Co robi akcja:
 - **Klucze zabezpieczone hasłem są wykrywane** od razu (formaty OpenSSH i PEM), z czytelnym błędem.
 - **Źródło w obrębie workspace**: `source` po rozwiązaniu symlinków musi leżeć w `GITHUB_WORKSPACE`.
 - **`--safe-links`**: symlinki wskazujące poza wysyłane drzewo są pomijane.
+- **Strażnik uploadu**: pliki wyglądające na sekrety nie trafią przypadkiem do katalogu publicznego — patrz
+  [Strażnik uploadu](#strażnik-uploadu).
 - **Żadnych plików zapisywalnych dla grupy i innych** (`--chmod=go-w`): każdy wysyłany plik i katalog traci
   prawo zapisu dla grupy i pozostałych. Lokalny `umask 002` (775/664) nie pozwoli więc innym użytkownikom
   z grupy na serwerze zmieniać Twojej strony. Prawa wykonywania zostają.
@@ -48,6 +50,7 @@ Co musisz zrobić Ty:
    tytułów PR, nazw gałęzi) — to klasyczny *script injection*. Jest to komenda powłoki
    wykonywana na serwerze z założenia; traktuj ją jak kod.
 7. Pamiętaj, że to, co trafia do `source`, ląduje na serwerze — wyklucz `.env`, klucze itp.
+   [Strażnik uploadu](#strażnik-uploadu) wyłapuje typowe nazwy, ale nie każdy sekret.
 8. **Przekazuj klucz wyłącznie jako sekret** (`${{ secrets.… }}`), nigdy przez output kroku ani zwykłą zmienną:
    runner wypisuje parametry `with:` każdego kroku, a automatycznie maskowane są tylko sekrety.
 9. **Nie wstawiaj sekretów aplikacji do `prepare_command` ani `migrate_command`.** W logu GitHuba są
@@ -62,6 +65,31 @@ Co musisz zrobić Ty:
     na czas deployu, więc inne joby działające jako ten sam użytkownik systemu mogłyby go odczytać. Używaj
     jednorazowych (ephemeral) runnerów self-hosted i nigdy runnerów self-hosted dla publicznych repozytoriów.
 11. Podatności zgłaszaj prywatnie — patrz [SECURITY.md](../../SECURITY.md).
+
+## Strażnik uploadu
+
+Zanim cokolwiek zmieni się na serwerze, `preflight` ustala listę plików, które poszłyby na serwer (lokalny
+`rsync --dry-run` z tymi samymi regułami `exclude`), i sprawdza ich nazwy:
+
+| Pliki | W katalogu publicznym | Gdzie indziej |
+|---|---|---|
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` i inne prywatne klucze SSH, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (także spakowane), `*.bak`, `*~` | **błąd** `MDD-302`, deploy się zatrzymuje | ostrzeżenie |
+| `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | ostrzeżenie | ostrzeżenie |
+| `*.map` (mapy źródeł ujawniają kod) | ostrzeżenie | — |
+
+Katalog publiczny to taki, który serwuje serwer WWW: wszystko w `public_html` oraz `public/` aplikacji
+Node.js, Python albo Ruby (`public_nodejs`, `public_python`, `public_ruby`). Strażnik ocenia to po ścieżce
+`target`; przy innym katalogu docelowym tylko ostrzega.
+
+Jeśli plik ma trafić na serwer, wpisz go do `allow_files`, po jednym wzorcu w linii, względem `source`:
+`*` pasuje w obrębie nazwy, `**` przez katalogi, a wzorzec bez `/` pasuje do nazwy w dowolnym katalogu.
+
+```yaml
+allow_files: |
+  public/.well-known/*.pem
+```
+
+`dry_run` pokazuje ustalenia strażnika bez zatrzymywania, razem z resztą planu.
 
 ## Utwardzanie klucza do deployu
 
