@@ -215,6 +215,13 @@ const CODES = Object.freeze({
       pl: 'Dotyczy listy plików strażnika uploadu: wyklucz duże katalogi generowane (np. node_modules), których serwer nie potrzebuje.',
     },
   },
+  'MDD-206': {
+    title: { en: 'Cannot upload the committed state (source_git)', pl: 'Nie można wysłać zatwierdzonego stanu (source_git)' },
+    fix: {
+      en: 'Make sure source is inside a git repository with at least one commit, and commit or stash changes to tracked files (the CLI\'s --allow-dirty uploads the last commit anyway).',
+      pl: 'Upewnij się, że source jest w repozytorium git z co najmniej jednym commitem, i zatwierdź albo odłóż zmiany w śledzonych plikach (--allow-dirty w CLI i tak wysyła ostatni commit).',
+    },
+  },
   'MDD-301': {
     title: { en: 'The upload failed', pl: 'Wysyłka się nie udała' },
     fix: {

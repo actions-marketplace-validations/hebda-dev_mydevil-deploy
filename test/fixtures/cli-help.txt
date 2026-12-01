@@ -18,6 +18,10 @@ Connection:
 
 What and where:
   --source <dir>               Local directory to upload, inside the current directory (default .)
+  --source-git                 Upload the last commit of the source (git archive HEAD), not the files on
+                               disk; uncommitted changes stop it unless --allow-dirty
+  --allow-dirty                With --source-git: upload the last commit even if tracked files have
+                               uncommitted changes (they are left out)
   --domain <domain>            Website as in the MyDevil panel; sets the defaults of
                                target, restart and health_url
   --target <dir>               Target directory on the server, relative to $HOME or absolute

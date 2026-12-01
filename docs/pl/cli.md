@@ -49,6 +49,7 @@ np. `prepare_command` → `--prepare-command`:
 |---|---|
 | `--host`, `--port`, `--username` (`-u`) | `host`, `port`, `username`. W trybie lokalnym `--host` może być też aliasem `Host` z `~/.ssh/config` |
 | `--source` | `source`, względem bieżącego katalogu. Musi leżeć wewnątrz niego, więc `..` jest odrzucane |
+| `--source-git`, `--allow-dirty` | `source_git`; `--allow-dirty` wysyła ostatni commit mimo niezatwierdzonych zmian (zob. [Wysyłka ostatniego commita](#wysyłka-ostatniego-commita)) |
 | `--domain`, `--target` | `domain`, `target` |
 | `--exclude <wzorzec>` | `exclude`. Powtórz opcję dla kilku wzorców. Podanie jej zastępuje domyślną listę (`.github/`) |
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, domyślnie, albo `sync`), `adopt`, `delete`, `dry_run` |
@@ -137,6 +138,25 @@ npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
 
 Polecenie pokazuje, kto i od kiedy trzymał blokadę. `--force` jest wymagane, bo usuwa też blokadę deployu, który
 wciąż trwa.
+
+## Wysyłka ostatniego commita
+
+Z własnego komputera łatwo wdrożyć pliki, które nigdy nie trafiły do commita: zmianę do debugowania, lokalny
+`.env`, build z innej gałęzi. `--source-git` (`source_git: true` w akcji albo w pliku konfiguracyjnym) wysyła
+zamiast tego dokładnie ostatni commit:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --source-git
+```
+
+- `git archive HEAD` zapisuje pliki commita w prywatnym katalogu tymczasowym, który jest wysyłany, a potem usuwany
+  (także po Ctrl+C). Przy `source: dist` wysyłany jest tylko `dist/` z commita.
+- Ścieżki oznaczone `export-ignore` w `.gitattributes` są pomijane, tak samo jak pliki nieśledzone i ignorowane.
+- Śledzone pliki z niezatwierdzonymi zmianami zatrzymują deploy, bo te zmiany nie zostałyby wysłane. `--allow-dirty`
+  i tak wysyła ostatni commit i wypisuje, co pominął.
+- Commit trafia do znacznika wydania, więc `releases` pokazuje, z którego commita pochodzi każde wydanie.
+- Wynik builda, który nie jest w commicie (np. `dist/` z `npm run build`), nie jest częścią commita: `source_git`
+  jest dla stron wdrażanych prosto z repozytorium.
 
 ## Wydania i rollback
 

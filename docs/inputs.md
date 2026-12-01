@@ -8,6 +8,7 @@
 | `ssh_private_key`     | yes      |                      | private key (no passphrase), from `secrets` |
 | `known_hosts`         | yes      |                      | server known_hosts entry/entries |
 | `source`              | no       | `.`                  | directory in the workspace; its **contents** are uploaded |
+| `source_git`          | no       | `false`              | upload the last commit of `source` (`git archive HEAD`) instead of the files on disk — see [Uploading the last commit](cli.md#uploading-the-last-commit) |
 | `domain`              | no       |                      | website as in the MyDevil panel, e.g. `example.com`; sets the defaults of `target`, `restart` and `health_url` |
 | `target`              | yes, or `domain` |                      | server directory, relative to `$HOME` or absolute; with `domain` defaults to the site's public directory |
 | `strategy`            | no       | `atomic`             | `atomic`: upload a new release to `<target>.releases/<id>`, then swap directories — see [Atomic deployments](atomic.md); `sync`: upload straight into the target |

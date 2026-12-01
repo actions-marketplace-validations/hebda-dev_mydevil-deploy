@@ -139,6 +139,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **A program printed more than this tool reads.** For the upload guard's file list: exclude large generated directories (e.g. node_modules) the server does not need.
 
+### MDD-206
+
+**Cannot upload the committed state (source_git).** Make sure source is inside a git repository with at least one commit, and commit or stash changes to tracked files (the CLI's --allow-dirty uploads the last commit anyway).
+
 ## Upload (3xx)
 
 ### MDD-301

@@ -50,7 +50,8 @@ Co musisz zrobić Ty:
    tytułów PR, nazw gałęzi) — to klasyczny *script injection*. Jest to komenda powłoki
    wykonywana na serwerze z założenia; traktuj ją jak kod.
 7. Pamiętaj, że to, co trafia do `source`, ląduje na serwerze — wyklucz `.env`, klucze itp.
-   [Strażnik uploadu](#strażnik-uploadu) wyłapuje typowe nazwy, ale nie każdy sekret.
+   [Strażnik uploadu](#strażnik-uploadu) wyłapuje typowe nazwy, ale nie każdy sekret. Z własnego komputera
+   [`--source-git`](cli.md#wysyłka-ostatniego-commita) wysyła tylko to, co jest w commicie.
 8. **Przekazuj klucz wyłącznie jako sekret** (`${{ secrets.… }}`), nigdy przez output kroku ani zwykłą zmienną:
    runner wypisuje parametry `with:` każdego kroku, a automatycznie maskowane są tylko sekrety.
 9. **Nie wstawiaj sekretów aplikacji do `prepare_command` ani `migrate_command`.** W logu GitHuba są

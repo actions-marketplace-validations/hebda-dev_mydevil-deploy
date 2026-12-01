@@ -319,3 +319,37 @@ test('CLI releases and rollback: a table or JSON, a question without --yes, --to
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('CLI --source-git: the last commit; --allow-dirty leaves uncommitted changes out and lists them', { skip: !hasRsync || spawnSync('git', ['--version']).status !== 0 }, () => {
+  const d = setup();
+  try {
+    const git = (...args) => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: d.project, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    fs.rmSync(path.join(d.project, 'dist', '.git'), { recursive: true });
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-q', '-m', 'first');
+    fs.writeFileSync(path.join(d.project, 'dist', 'index.html'), 'edited locally');
+    const live = path.join(d.remote, 'domains', 'example.com', 'public_html');
+
+    const refused = cli(d, [...BASE, '--source', 'dist', '--source-git']);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /MDD-206: .*uncommitted changes \(dist\/index\.html\)/);
+
+    const r = cli(d, [...BASE, '--source', 'dist', '--source-git', '--allow-dirty']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Warning: not uploaded, not committed: dist\/index\.html/);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), 'hello');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(live, '.mydevil-deploy', 'release.json'), 'utf8')).commit, git('rev-parse', 'HEAD'));
+    assert.deepEqual(fs.readdirSync(d.temp).filter((f) => f.startsWith('mydevil-deploy-git-')), [], 'the export is removed');
+
+    const lone = cli(d, [...BASE, '--allow-dirty']);
+    assert.equal(lone.status, 1);
+    assert.match(lone.stderr, /MDD-118: --allow-dirty needs --source-git/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

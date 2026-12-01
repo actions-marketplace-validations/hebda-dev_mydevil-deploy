@@ -114,6 +114,21 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'source_git',
+    type: 'boolean',
+    action: {
+      required: false,
+      default: 'false',
+      description:
+        'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker.',
+    },
+    cli: { help: ['Upload the last commit of the source (git archive HEAD), not the files on', 'disk; uncommitted changes stop it unless --allow-dirty'] },
+    summary: {
+      en: 'upload the last commit of `source` (`git archive HEAD`) instead of the files on disk',
+      pl: 'wyślij ostatni commit katalogu `source` (`git archive HEAD`) zamiast plików z dysku',
+    },
+  },
+  {
     name: 'domain',
     type: 'string',
     action: {

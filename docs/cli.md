@@ -48,6 +48,7 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 |---|---|
 | `--host`, `--port`, `--username` (`-u`) | `host`, `port`, `username`. In local mode `--host` may also be a `Host` alias from `~/.ssh/config` |
 | `--source` | `source`, relative to the current directory. It must stay inside it, so `..` is rejected |
+| `--source-git`, `--allow-dirty` | `source_git`; `--allow-dirty` uploads the last commit even with uncommitted changes (see [Uploading the last commit](#uploading-the-last-commit)) |
 | `--domain`, `--target` | `domain`, `target` |
 | `--exclude <pattern>` | `exclude`. Repeat the option for several patterns. Giving it replaces the default (`.github/`) |
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, the default, or `sync`), `adopt`, `delete`, `dry_run` |
@@ -136,6 +137,25 @@ npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
 
 It prints who held the lock and since when. `--force` is required, because it also removes the lock of a
 deployment that is still running.
+
+## Uploading the last commit
+
+From your own machine it is easy to deploy files that were never committed: a debug change, a local `.env`, a
+build left over from another branch. `--source-git` (`source_git: true` in the action or the config file)
+uploads exactly the last commit instead:
+
+```bash
+npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --source-git
+```
+
+- `git archive HEAD` writes the commit's files into a private temporary directory, which is uploaded and then
+  removed (also on Ctrl+C). With `source: dist`, only `dist/` of the commit is uploaded.
+- Paths marked `export-ignore` in `.gitattributes` are left out, and so are untracked and ignored files.
+- Tracked files with uncommitted changes stop the deployment, since those changes would not be uploaded.
+  `--allow-dirty` uploads the last commit anyway and lists what was left out.
+- The commit goes into the release marker, so `releases` shows which commit each release came from.
+- A build output that is not committed (e.g. `dist/` from `npm run build`) is not part of the commit: use
+  `source_git` for sites deployed straight from the repository.
 
 ## Releases and rollback
 

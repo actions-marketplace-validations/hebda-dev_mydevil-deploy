@@ -1382,3 +1382,72 @@ test('e2e auto-rollback: a failed step after the swap brings the previous releas
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+const hasGit = spawnSync('git', ['--version']).status === 0;
+
+/** Turns the test workspace into a git repository with one commit; returns a function that runs git in it. */
+function gitRepo(d) {
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], { cwd: d.ws, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  fs.rmSync(path.join(d.ws, 'dist', '.git'), { recursive: true }); // the fixture's fake .git, which git refuses
+  fs.writeFileSync(path.join(d.ws, '.gitattributes'), 'dist/sub export-ignore\n');
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-q', '-m', 'first');
+  return git;
+}
+
+test('e2e source_git: uploads the last commit, honours export-ignore, refuses uncommitted changes', { skip: !hasRsync || !hasGit }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    const git = gitRepo(d);
+    const head = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(d.ws, 'dist', 'untracked.txt'), 'local only');
+
+    const r = runAction(d, { INPUT_SOURCE_GIT: 'true', GITHUB_SHA: head });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, new RegExp(`source_git: uploading commit ${head}`));
+    assert.match(r.stdout, /Deploy: dist\/ -> /, 'the label is the path inside the repository');
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.ok(!fs.existsSync(path.join(s.live, 'sub')), 'export-ignore applies');
+    assert.ok(!fs.existsSync(path.join(s.live, 'untracked.txt')), 'untracked files are not part of the commit');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).commit, head);
+    assert.deepEqual(fs.readdirSync(d.temp).filter((f) => f.startsWith('mydevil-deploy-git-')), [], 'the export is removed');
+
+    // A change to a tracked file would not be uploaded: refused before anything changes on the server.
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'edited');
+    const sshBefore = fs.readFileSync(d.log, 'utf8');
+    const dirty = runAction(d, { INPUT_SOURCE_GIT: 'true' });
+    assert.equal(dirty.status, 1);
+    assert.match(dirty.stdout, /::error::MDD-206: source_git uploads the last commit, but 1 tracked file has uncommitted changes \(dist\/index\.html\)/);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.readFileSync(d.log, 'utf8'), sshBefore, 'no connection was made for the refused deployment');
+
+    // Committed, it goes through.
+    git('checkout', '--', 'dist/index.html');
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'v2');
+    git('commit', '-q', '-am', 'second');
+    const second = runAction(d, { INPUT_SOURCE_GIT: 'true' });
+    assert.equal(second.status, 0, second.stdout + second.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v2');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e source_git: a source outside a git repository is refused', { skip: !hasRsync || !hasGit }, () => {
+  const d = setup();
+  try {
+    // HOME (d.root) is not a repository either; GIT_CEILING_DIRECTORIES keeps git from finding one above it.
+    const r = runAction(d, { INPUT_SOURCE_GIT: 'true', GIT_CEILING_DIRECTORIES: path.dirname(d.root) });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /MDD-206: source_git: .* is not inside a git repository/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

@@ -26,6 +26,10 @@ inputs:
     description: 'Local directory (relative to GITHUB_WORKSPACE) to upload. Its contents are uploaded.'
     required: false
     default: '.'
+  source_git:
+    description: 'Upload the last commit of source (git archive HEAD; export-ignore in .gitattributes applies) instead of the files on disk. Untracked files are never uploaded; tracked files with uncommitted changes stop the deployment. The commit goes into the release marker.'
+    required: false
+    default: 'false'
   domain:
     description: 'The website as in the MyDevil panel, e.g. example.com. It is looked up with "devil www list" before anything changes on the server, and sets the defaults of target (the site''s public directory), restart and health_url (https://<domain>/).'
     required: false

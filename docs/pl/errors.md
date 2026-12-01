@@ -139,6 +139,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Program wypisał więcej, niż narzędzie czyta.** Dotyczy listy plików strażnika uploadu: wyklucz duże katalogi generowane (np. node_modules), których serwer nie potrzebuje.
 
+### MDD-206
+
+**Nie można wysłać zatwierdzonego stanu (source_git).** Upewnij się, że source jest w repozytorium git z co najmniej jednym commitem, i zatwierdź albo odłóż zmiany w śledzonych plikach (--allow-dirty w CLI i tak wysyła ostatni commit).
+
 ## Wysyłka (3xx)
 
 ### MDD-301
