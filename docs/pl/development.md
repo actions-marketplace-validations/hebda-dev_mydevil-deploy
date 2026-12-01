@@ -34,7 +34,7 @@ przekierowanie do pobrania logu jest wykonywane bez niego.
 
 Wymagania runnera: Linux/macOS z `ssh` i `rsync` (są na `ubuntu-latest`). Windows nie jest wspierany.
 
-CI uruchamia testy na Node.js 26; sama akcja działa na runtime Node.js 24 runnera. Dependabot aktualizuje przypięte do SHA akcje
+CI uruchamia testy na Node.js 22, 24 i 26; sama akcja działa na runtime Node.js 24 runnera. Dependabot aktualizuje przypięte do SHA akcje
 w workflow; pakietów npm do aktualizowania nie ma. Dependabot nie edytuje plików Markdown, więc
 `test/readme-pins.test.js` blokuje pull request Dependabota, dopóki przykłady w README i w `docs/` nie dostaną nowego SHA —
 zaktualizuj je w tym samym pull requeście.

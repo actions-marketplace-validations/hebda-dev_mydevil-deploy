@@ -11,6 +11,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The CLI supports every Node.js line from 22.12 until its end of life (package.json "engines").
+        # The action itself always runs on the runner's node24 runtime (action.yml).
+        node: [22, 24, 26]
+    name: test (Node.js ${{ matrix.node }})
     steps:
       # Pin actions to a full commit SHA (not a tag) — tags can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -20,14 +27,14 @@ jobs:
         run: |
           node -e 'const p=require("./package.json"); const d=Object.keys({...p.dependencies,...p.devDependencies}); if(d.length){console.error("Dependencies are not allowed:",d);process.exit(1)}'
           test ! -e package-lock.json || (echo "package-lock.json is not needed" && exit 1)
-      # Tests run on Node.js 26. The action itself runs on the runner's node24 runtime (action.yml).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version: ${{ matrix.node }}
       - run: npm test
       # Renders every docs page through GitHub's Markdown API: fails on a link to a page that is not
       # part of the site, so broken docs never reach https://mydevil-deploy.hebda.dev.
       - name: Build the documentation site
+        if: matrix.node == 26
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.sha }}

@@ -21,7 +21,9 @@ przypięta wersja zawsze uruchamia ten sam kod. Jeśli wolisz przypiąć konkret
 
 ## Wymagania
 
-- Node.js 24 lub nowszy oraz `ssh` i `rsync` w `PATH`.
+- Node.js 22.12 lub nowszy oraz `ssh` i `rsync` w `PATH`. Każdą linię Node.js wspieramy do końca jej
+  wsparcia; pierwsze wydanie minor po tej dacie podnosi minimum (Node.js 22: 30 kwietnia 2027), z zapowiedzią
+  w opisie wydania.
 - Linux albo macOS. Na Windowsie użyj WSL. macOS ma stary albo zastępczy `rsync`; jeśli odrzuci jakąś
   opcję, zainstaluj aktualny (np. `brew install rsync`).
 - Klucz hosta serwera w `~/.ssh/known_hosts` (albo w pliku podanym przez `--known-hosts`). Weryfikacja klucza
