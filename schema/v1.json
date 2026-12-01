@@ -146,7 +146,11 @@
       "enum": [
         "static@1",
         "php@1",
-        "node@1"
+        "node@1",
+        "laravel@1",
+        "wordpress@1",
+        "wordpress-theme@1",
+        "wordpress-plugin@1"
       ]
     },
     "runtime": {

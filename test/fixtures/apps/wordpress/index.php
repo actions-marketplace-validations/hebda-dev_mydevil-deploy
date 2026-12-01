@@ -1,0 +1,2 @@
+<?php
+// WordPress index

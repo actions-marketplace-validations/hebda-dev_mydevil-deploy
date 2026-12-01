@@ -66,3 +66,69 @@ same Node.js version in the MyDevil panel as `runtime.node`: native modules are 
 The application needs a `package-lock.json` (for `npm ci`). If it is built first (TypeScript, Next.js), build
 it in the workflow and upload the result, or add the build to your own `prepare_command`, e.g.
 `{npm} ci && {npm} run build && {npm} prune --omit=dev`.
+
+## Not yet verified on a server
+
+The presets below pass the same local end-to-end tests as the others, but their behaviour on a real MyDevil
+server (a whole Laravel application behind the rewrite into `public/`, `open_basedir` with shared paths,
+themes in place) has not been confirmed yet. Try them on a test subdomain first.
+
+## `laravel@1`
+
+A Laravel application in `public_html`. The whole application is uploaded, and a `.htaccess` in its root
+(created on the server if the repository has none) sends every request into `public/`, so `.env`, `vendor/`
+and `storage/` cannot be fetched from the web. Dependencies are installed on the server with the chosen PHP;
+migrations run before the swap, the caches are built after it.
+
+| Setting | Value |
+|---|---|
+| website type | `php` |
+| `runtime` | `php` `8.4` |
+| `exclude` | `.github/`, `vendor/`, `node_modules/`, `.env` |
+| `shared` | `storage/`, `.env` |
+| `prepare_command` | `{composer} install --no-dev --optimize-autoloader --no-interaction && if test -f .htaccess; then :; else printf '%s\n' 'RewriteEngine On' 'RewriteRule ^(?!public/)(.*)$ public/$1 [L]' > .htaccess; fi` |
+| `migrate_command` | `{php} artisan migrate --force` |
+| `after_activate_command` | `{php} artisan config:cache && {php} artisan route:cache && {php} artisan view:cache && {php} artisan queue:restart` |
+
+Before the first deployment:
+
+1. Put the production `.env` on the server, at `domains/example.com/public_html.shared/.env` (mode `600`).
+   The local `.env` is never uploaded.
+2. Let PHP read the shared directory: `php_openbasedir`, as described in [Shared paths](atomic.md#shared-paths).
+   The first deployment prints the exact command.
+3. Build front-end assets (Vite) in the workflow before the deployment; `public/build/` is uploaded with the rest.
+
+Add a database backup before the migrations with `db_backup` (see [Database migrations](migrations.md)).
+
+## `wordpress@1`
+
+A whole WordPress site kept in the repository: core, themes and plugins. `wp-config.php` and
+`wp-content/uploads/` stay on the server, shared by all releases, and the local copies are never uploaded.
+A first deployment into an existing site (with `adopt`) takes both from it.
+
+| Setting | Value |
+|---|---|
+| website type | `php` |
+| `exclude` | `.github/`, `wp-config.php`, `wp-content/uploads/`, `wp-content/cache/`, `wp-content/upgrade/` |
+| `shared` | `wp-content/uploads/`, `wp-config.php` |
+
+Each deployment replaces the code, so updates made in the admin panel are lost with the next one. Install and
+update WordPress, themes and plugins in the repository, and turn the panel's updates off in `wp-config.php`:
+`define('DISALLOW_FILE_MODS', true);`. As with Laravel, PHP needs `php_openbasedir` for the shared directory.
+
+## `wordpress-theme@1` and `wordpress-plugin@1`
+
+One theme or plugin of an existing WordPress site, uploaded into its own directory. That directory is inside the
+web root, so it is synced in place (`strategy: sync`) instead of swapped as a release. `target` is required and
+must be the theme's or plugin's directory: the website's default target would be the whole web root.
+
+| Setting | Value |
+|---|---|
+| website type | `php` |
+| `strategy` | `sync` |
+| `exclude` | `.github/`, `node_modules/` |
+| `target` | required, e.g. `domains/example.com/public_html/wp-content/themes/<name>` |
+
+`wordpress-plugin@1` has the same settings, with `target` like
+`domains/example.com/public_html/wp-content/plugins/<name>`. Add `delete: true` to remove files the theme or
+plugin no longer has.
