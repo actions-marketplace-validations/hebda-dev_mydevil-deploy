@@ -53,6 +53,7 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, the default, or `sync`), `adopt`, `delete`, `dry_run` |
 | `--keep-releases <n>` | `keep_releases` |
 | `--allow-files <pattern>` | `allow_files`, repeatable |
+| `--shared <path>` | `shared`, repeatable |
 | `--preserve <path>` | `preserve`, repeatable |
 | `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | the [database backup](migrations.md) inputs |

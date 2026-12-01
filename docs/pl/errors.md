@@ -109,6 +109,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowe keep_releases.** Podaj liczbę całkowitą od 1 do 20, i tylko przy strategy: atomic.
 
+### MDD-127
+
+**Nieprawidłowa ścieżka shared.** Podaj ścieżki względne wobec katalogu docelowego, tylko przy strategy: atomic, bez zagnieżdżeń i bez powtórzeń w preserve.
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201

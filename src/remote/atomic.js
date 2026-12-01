@@ -75,13 +75,17 @@ function validateAtomicExcludes(patterns) {
  * the running release through a shared inode.
  */
 /**
- * @param {{ live: string, next: string, excludes: string[] }} opts
+ * `skip`: paths (relative to the target) that are never carried over, e.g. shared paths, which the release
+ * links to instead.
+ *
+ * @param {{ live: string, next: string, excludes: string[], skip?: string[] }} opts
  * @returns {string}
  */
-function atomicCarryOverScript({ live, next, excludes }) {
+function atomicCarryOverScript({ live, next, excludes, skip = [] }) {
   [live, next].forEach(assertSafeRemotePath);
   validateAtomicExcludes(excludes);
-  const filters = ['"--include=*/"'];
+  // rsync uses the first matching rule, so the skipped paths go first.
+  const filters = [...validateShared(skip).map((p) => `"--exclude=/${p}"`), '"--include=*/"'];
   for (const p of excludes) {
     const base = p.replace(/\/+$/, '');
     filters.push(`"--include=${p}"`, `"--include=${base}/***"`);
@@ -149,6 +153,77 @@ function legacyCheckScript({ live }) {
 }
 
 /**
+ * Validates `shared` paths (decision M2-D4): relative to the target, the same characters as `preserve`, none
+ * inside another, none also in `preserve`. A trailing "/" marks a directory, which is created when it exists
+ * nowhere yet.
+ *
+ * @param {string[]} raw
+ * @param {string[]} [preserve]
+ * @returns {string[]} the paths without the trailing "/"
+ */
+function validateShared(raw, preserve = []) {
+  const paths = raw.map((p) => {
+    try {
+      return validatePreserve([p])[0];
+    } catch {
+      throw new MddError('MDD-127', `Invalid shared path "${p}": use a path relative to the target, without ".."`);
+    }
+  });
+  for (const [i, a] of paths.entries()) {
+    for (const b of paths.slice(i + 1)) {
+      if (a === b || b.startsWith(`${a}/`) || a.startsWith(`${b}/`)) {
+        throw new MddError('MDD-127', `shared paths must not overlap: "${a}" and "${b}"`);
+      }
+    }
+    if (preserve.includes(a)) throw new MddError('MDD-127', `"${a}" is both in shared and in preserve; keep it in shared only`);
+  }
+  return paths;
+}
+
+/**
+ * Links the shared paths of the new release to <target>.shared (decisions M2-D2, M2-D4). A path missing from
+ * <target>.shared is first seeded from the live release (a real copy, never a symlink, so the live release
+ * keeps working on its own data until the swap), else from the uploaded release; a directory (trailing "/")
+ * that exists nowhere is created. Then the path in the new release is replaced by an absolute symlink to the
+ * physical path (`pwd -P`: PHP compares open_basedir with the real path), which survives the move from
+ * <target>.releases/<id> to the target. Prints "SHARED <absolute shared dir>", "CREATED" when that directory
+ * is new, and "MISSING <path>" for a file that exists nowhere (its link waits for the app to create it).
+ *
+ * @param {{ live: string, next: string, shared: string[] }} opts `shared` as given (a trailing "/" marks a directory)
+ * @returns {string | null}
+ */
+function sharedLinkScript({ live, next, shared }) {
+  if (shared.length === 0) return null;
+  [live, next].forEach(assertSafeRemotePath);
+  const dir = assertSafeRemotePath(`${live}.shared`);
+  const parts = [
+    'set -e',
+    `if test -d ${dir}; then :; else mkdir -p ${dir}; echo CREATED; fi`,
+    `S=$(cd ${dir} && pwd -P)`,
+    'echo "SHARED $S"',
+  ];
+  for (const raw of shared) {
+    const p = validateShared([raw])[0];
+    const isDir = raw.endsWith('/');
+    const parent = p.includes('/') ? `/${p.slice(0, p.lastIndexOf('/'))}` : '';
+    const [l, n] = [assertSafeRemotePath(`${live}/${p}`), assertSafeRemotePath(`${next}/${p}`)];
+    // The seed is the first of: the live copy, the uploaded copy; never a symlink (no "!" in remote scripts).
+    parts.push(
+      `src=; if test -L ${l}; then :; elif test -e ${l}; then src=${l}; fi`,
+      `if test -n "$src" || test -L ${n}; then :; elif test -e ${n}; then src=${n}; fi`,
+      `if test -e "$S/${p}" || test -L "$S/${p}"; then :; ` +
+        `elif test -n "$src"; then mkdir -p "$S${parent}"; cp -Rp "$src" "$S/${p}"; ` +
+        (isDir ? `else mkdir -p "$S/${p}"; ` : `else mkdir -p "$S${parent}"; echo "MISSING ${p}"; `) +
+        'fi',
+      `rm -rf ${n}`,
+      ...(parent ? [`mkdir -p ${next}${parent}`] : []),
+      `ln -s "$S/${p}" ${n}`,
+    );
+  }
+  return remoteSh(parts.join('; '));
+}
+
+/**
  * @param {{ live: string, next: string, preserve: string[] }} opts
  * @returns {string | null}
  */
@@ -201,5 +276,7 @@ export {
   releasesPrepareScript,
   legacyCheckScript,
   atomicPreserveScript,
+  validateShared,
+  sharedLinkScript,
   releasesSwapScript,
 };

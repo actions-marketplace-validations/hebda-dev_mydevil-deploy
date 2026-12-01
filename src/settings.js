@@ -234,6 +234,21 @@ const SETTINGS = Object.freeze([
     },
   },
   {
+    name: 'shared',
+    type: 'list',
+    action: {
+      required: false,
+      default: '',
+      description:
+        'strategy atomic only: paths relative to target that every release shares, one per line (e.g. storage/, public/uploads/, .env; a trailing / marks a directory). They live in "<target>.shared" and each release links to them, so they are never copied or lost on a deployment; the first deployment seeds them from the live release, else from the upload. A PHP website needs php_openbasedir to list "<target>.shared" (see the docs).',
+    },
+    cli: { arg: '<path>', help: ['strategy atomic: path every release links to in <target>.shared', '(e.g. storage/ or .env); repeatable'] },
+    summary: {
+      en: '`strategy: atomic` only: paths every release links to in `<target>.shared` (e.g. `storage/`, `.env`), one per line — see [Shared paths](atomic.md#shared-paths)',
+      pl: 'tylko `strategy: atomic`: ścieżki, do których każde wydanie ma symlink w `<target>.shared` (np. `storage/`, `.env`), po jednej w linii — patrz [Ścieżki wspólne](atomic.md#ścieżki-wspólne)',
+    },
+  },
+  {
     name: 'preserve',
     type: 'list',
     action: {

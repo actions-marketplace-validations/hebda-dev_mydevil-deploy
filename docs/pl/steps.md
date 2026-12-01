@@ -8,7 +8,7 @@ linię nagłówka.
 |---|---|---|---|
 | 1 | `preflight` | z `domain`: czyta `devil www list`, sprawdza, czy strona istnieje, bierze z niej `target`, jeśli nie jest ustawiony, i decyduje o restarcie; uruchamia [strażnika uploadu](security.md#strażnik-uploadu); zakłada [blokadę](atomic.md#pierwszy-deploy-blokada-i-znacznik-wydania); w trybie atomowym sprawdza pierwszy deploy (`adopt`) | nigdy |
 | 2 | `upload` | rsync do katalogu docelowego; w [trybie atomowym](atomic.md) najpierw usuwa najstarsze wydania ponad `keep_releases`, potem wysyła nowe wydanie do `<target>.releases/<id>` | nigdy |
-| 3 | `shared` | tryb atomowy: kopiuje wykluczone ścieżki i ścieżki `preserve` z działającego wydania do nowego | `strategy: sync` |
+| 3 | `shared` | tryb atomowy: kopiuje wykluczone ścieżki i ścieżki `preserve` z działającego wydania do nowego oraz tworzy symlinki ścieżek [`shared`](atomic.md#ścieżki-wspólne) do `<target>.shared` | `strategy: sync` |
 | 4 | `prepare` | uruchamia `prepare_command` (tryb atomowy: w nowym wydaniu, zanim zostanie włączone) | `prepare_command` nie jest ustawione |
 | 5 | `migrate` | [kopia bazy](migrations.md), jeśli ustawiono `db_backup`, potem `migrate_command` | `migrate_command` nie jest ustawione |
 | 6 | `activate` | tryb atomowy: włącza nowe wydanie dwiema zmianami nazwy | `strategy: sync` (pliki działają od razu po wysłaniu) |

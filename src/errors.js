@@ -169,6 +169,13 @@ const CODES = Object.freeze({
       pl: 'Podaj liczbę całkowitą od 1 do 20, i tylko przy strategy: atomic.',
     },
   },
+  'MDD-127': {
+    title: { en: 'Invalid shared path', pl: 'Nieprawidłowa ścieżka shared' },
+    fix: {
+      en: 'Use paths relative to the target, only with strategy: atomic, none inside another and none also in preserve.',
+      pl: 'Podaj ścieżki względne wobec katalogu docelowego, tylko przy strategy: atomic, bez zagnieżdżeń i bez powtórzeń w preserve.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {

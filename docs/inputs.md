@@ -16,6 +16,7 @@
 | `delete`              | no       | `false`              | `strategy: sync` only: delete files missing from the source (`--delete-after`) |
 | `exclude`             | no       | `.github/`           | rsync patterns, one per line; replaces the default. `.git` is **always** excluded; patterns starting with `!`, `+` or `-` (rsync rule syntax) are rejected |
 | `allow_files`         | no       |                      | files the [upload guard](security.md#upload-guard) lets through, one pattern per line (`*`, `**`), relative to `source` |
+| `shared`              | no       |                      | `strategy: atomic` only: paths every release links to in `<target>.shared` (e.g. `storage/`, `.env`), one per line — see [Shared paths](atomic.md#shared-paths) |
 | `preserve`            | no       |                      | atomic mode: paths whose server copy replaces the uploaded one (e.g. `.env`), one per line; excluded paths are carried over automatically |
 | `dry_run`             | no       | `false`              | preview changes only |
 | `prepare_command`     | no       |                      | command run on the server after syncing (atomic mode: inside the new release in `<target>.releases`, before the swap) |

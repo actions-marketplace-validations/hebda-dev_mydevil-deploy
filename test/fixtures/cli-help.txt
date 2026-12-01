@@ -28,6 +28,8 @@ What and where:
                                .git is always excluded
   --allow-files <pattern>      Let this file through the upload guard (e.g. public/key.pem); repeatable
   --delete                     Sync only: delete files on the server that do not exist in the source
+  --shared <path>              strategy atomic: path every release links to in <target>.shared
+                               (e.g. storage/ or .env); repeatable
   --preserve <path>            strategy atomic: server copy of this path wins (e.g. .env); repeatable
   --dry-run, -n                Only show what would change
 

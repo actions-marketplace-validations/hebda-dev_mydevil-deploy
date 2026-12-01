@@ -25,7 +25,7 @@ deployment steps are the same everywhere.
 | `src/ssh.js` | private keys and child processes | keys only in `0600` files in a `0700` directory; programs run without a shell, with a minimal environment |
 | `src/rsync.js` | arguments of the upload | argv arrays only; `.git` is always excluded |
 | `src/remote/sh.js` | scripts that run on the server | every path is re-checked against a strict pattern; scripts are wrapped in `sh -c '…'` and refuse quotes |
-| `src/remote/atomic.js` | atomic mode on the server | `<target>.releases/<id>` next to the target, never inside a web root; swap by two renames; at most `keep_releases + 1` copies |
+| `src/remote/atomic.js` | atomic mode on the server | `<target>.releases/<id>` next to the target, never inside a web root; swap by two renames; at most `keep_releases + 1` copies; `shared` paths are absolute symlinks to `<target>.shared`, seeded from real copies only (never through a link) |
 | `src/remote/guard.js` | lock, release marker, adoption on the server | the lock is taken with `mkdir` (atomic) and released only by its owner token; values in the scripts use a strict alphabet |
 | `src/remote/devil.js` | output of `devil` on the server | parsed by columns; an unknown layout is an error, never a guess |
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |

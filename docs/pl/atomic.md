@@ -94,6 +94,40 @@ domains/example.com/
 - **Katalogi z wcześniejszych wersji narzędzia** (`<target>.next`, `<target>.prev`) nie są już używane. Deploy je
   zgłasza razem z poleceniem, które je usuwa, ale sam nigdy ich nie usuwa.
 
+## Ścieżki wspólne
+
+Dane, które muszą przetrwać każdy deploy i nie powinny być za każdym razem kopiowane (pliki od użytkowników,
+`storage/` Laravela, bazy SQLite, `.env` istniejący tylko na serwerze), wpisz do `shared`:
+
+```yaml
+          shared: |
+            storage/
+            public/uploads/
+            .env
+```
+
+- Dane leżą w `<target>.shared/` (obok katalogu WWW, nigdy w nim). Każde wydanie ma w ich miejscu symlink, więc
+  deploy niczego nie kopiuje ani nie gubi, a każde wydanie (także poprzednie po rollbacku) widzi te same dane.
+- **Pierwszy deploy** wypełnia `<target>.shared/<ścieżka>` z działającego wydania, a jeśli go tam nie ma, z uploadu
+  (np. szkielet `storage/` z repozytorium). Działające wydanie pracuje na własnej kopii aż do podmiany. Gdy
+  `<target>.shared/<ścieżka>` już istnieje, zawsze wygrywa z uploadem.
+- `/` na końcu oznacza katalog, który powstaje pusty, jeśli nigdzie go jeszcze nie ma. Plik, którego nigdzie nie ma
+  (np. log), i tak dostaje symlink, a aplikacja tworzy go przez niego.
+- Symlinki są bezwzględne i wskazują fizyczną ścieżkę katalogu domowego (`/usr/home/<login>/…`), bo wydanie jest
+  przenoszone między `<target>.releases/<id>` a katalogiem docelowym i symlink względny by się zepsuł.
+- Ścieżki wspólne nie są przenoszone jak ścieżki wykluczone, a ta sama ścieżka nie może być w `shared` i w `preserve`.
+- **Strony PHP** czytają pliki tylko z katalogów, które wymienia opcja `php_openbasedir`; domyślnie to sam katalog
+  WWW. Deploy, który zakłada `<target>.shared`, wypisuje polecenie dodające go do listy, na przykład:
+
+  ```bash
+  devil www options example.com php_openbasedir /usr/home/<login>/domains/example.com/public_html:/usr/home/<login>/domains/example.com/public_html.shared
+  ```
+
+  Uruchom je raz na serwerze. PHP widzi zmianę po około 5 minutach; do tego czasu strona nie przeczyta wspólnych
+  plików, więc ten pierwszy deploy zrób wtedy, gdy krótka przerwa jest do przyjęcia, albo uruchom polecenie przed
+  nim. Aplikacje Node.js, Python i Ruby oraz pliki statyczne niczego nie potrzebują: serwer WWW i aplikacje
+  podążają za symlinkami.
+
 ## Pierwszy deploy, blokada i znacznik wydania
 
 `strategy: atomic` jest domyślne. Każde wydanie dostaje znacznik `.mydevil-deploy/release.json` (id, czas, wersja
