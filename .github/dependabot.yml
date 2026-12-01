@@ -1,5 +1,5 @@
-# Keeps the SHA-pinned GitHub Actions in .github/workflows up to date.
-# There are no npm dependencies, so only the github-actions ecosystem is needed.
+# Keeps the SHA-pinned GitHub Actions in .github/workflows and the two devDependencies up to date.
+# There are no runtime npm dependencies.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,3 +8,19 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  # typescript and @types/node only (decision D11).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: development
+    groups:
+      type-checking:
+        patterns: ['*']
+    ignore:
+      # The types follow the oldest supported Node.js line (engines), not the newest.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']

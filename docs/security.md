@@ -3,7 +3,8 @@
 What the action does:
 
 - **No external dependencies** — even `@actions/core` is replaced by a few dozen lines of code.
-  CI verifies that `package.json` has no `dependencies`/`devDependencies` and that there is no lockfile.
+  CI verifies that `package.json` has no `dependencies`. The only devDependencies are the type checker
+  (`typescript`, `@types/node`), used only in a CI job without secrets and never shipped or installed by users.
 - **Strict host key checking**: `StrictHostKeyChecking=yes`, only the provided `known_hosts` is trusted
   (`GlobalKnownHostsFile=/dev/null`), `UpdateHostKeys=no`.
 - **Isolated SSH**: `-F /dev/null` (ignores the runner's config), `IdentitiesOnly=yes`,

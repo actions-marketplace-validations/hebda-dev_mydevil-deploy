@@ -4,11 +4,22 @@
 npm test     # = node --test 'test/*.test.js'
 ```
 
+`npm test` needs no `npm install`. Type checks need the two devDependencies (`typescript` and
+`@types/node`, nothing else is allowed):
+
+```bash
+npm ci && npm run typecheck
+```
+
+They check every file that starts with `// @ts-check`; the types are written in JSDoc, so there is no build
+step and the code that runs is the code in `src/`. `.npmrc` turns off install scripts, the lockfile pins
+each package with an integrity hash, and `test/deps.test.js` fails if anything else is added.
+
 The tests come in three layers:
 
 | Layer | Where | What it covers |
 |-------|-------|----------------|
-| **Unit** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js` | validation, argument and remote-script building, key parsing, the log scanner, SHA pins in the README and docs examples, links and anchors between docs pages, the docs site builder, the syntax of `action.yml`, the npm package metadata and file list |
+| **Unit** | `test/lib.test.js`, `test/log-scan.test.js`, `test/readme-pins.test.js`, `test/docs.test.js`, `test/action-yml.test.js`, `test/package.test.js`, `test/deps.test.js` | validation, argument and remote-script building, key parsing, the log scanner, SHA pins in the README and docs examples, links and anchors between docs pages, the docs site builder, the syntax of `action.yml`, the npm package metadata and file list, the allowed devDependencies |
 | **Local end-to-end** | `test/e2e.test.js`, `test/cli.test.js`, `test/init.test.js` (`npm test`) | the real `rsync` with a substituted local "ssh" (no network): syncing, `exclude`, `delete`, `dry_run`, post-deploy commands, restart, cancellation, key cleanup, malicious inputs, atomic mode, warm-up, database backups and migrations; for the [CLI](cli.md): options and the config file, local and CI SSH modes, temporary key cleanup, the `init` wizard |
 | **Integration** | `.github/workflows/integration.yml` (CI only) | the action itself (`uses: ./`) on a real GitHub runner against a throwaway OpenSSH server on `127.0.0.1` with an ephemeral key, followed by a log-safety check |
 
