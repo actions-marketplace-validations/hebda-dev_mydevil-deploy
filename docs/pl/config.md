@@ -30,6 +30,7 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   repozytorium. Odrzucane są też parametry tylko dla akcji (`command`, `rollback_to`): CLI ma na nie polecenia.
 - **`known_hosts` może w nim być.** Klucz hosta jest publiczny, a trzymany w repozytorium przypina serwer dla
   każdego deployu. `--known-hosts` i `MYDEVIL_KNOWN_HOSTS` mają pierwszeństwo.
+- **`preset`** wnosi ustawienia popularnego rodzaju strony, np. `"preset": "node@1"` — zob. [Presety](presets.md).
 - **`runtime`** przypina wersje Node.js, PHP i Pythona używane przez [placeholdery](#wersje-runtimeów-i-placeholdery).
 - **`$schema`** wskazuje edytorom [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): edytor podpowiada
   wtedy klucze i opisuje każdy z nich. Schemat jest też w paczce npm (`schema/v1.json`).
@@ -53,7 +54,7 @@ a nie te, których potrzebuje projekt. `runtime` wybiera wersje, a placeholdery 
 - Wersje to napisy w cudzysłowach (`"8.4"`, nie `8.4`). Dostępne: Node.js 16–26, PHP 5.6, 7.0–7.4 i 8.0–8.5,
   Python 2.7 i 3.8–3.15. Lista jest w paczce (`data/mydevil-facts.json`), więc wersja, której MyDevil nie ma, to
   błąd jeszcze przed połączeniem.
-- `runtime` stoi na najwyższym poziomie pliku i obowiązuje we wszystkich środowiskach.
+- `runtime` stoi na najwyższym poziomie pliku i obowiązuje we wszystkich środowiskach. Zmienia wersję wybraną przez [preset](presets.md).
 - Placeholdery działają w poleceniach z każdej warstwy: z pliku, ze środowiska, z opcji CLI i z parametru w
   workflow. Placeholder bez ustawionego runtime'u albo nieznany, np. `{nmp}`, to [błąd](errors.md#mdd-131).
 - Składnia powłoki zostaje bez zmian: `${HOME}`, `{}` i `a.{js,css}` nie są placeholderami. Słowo z małych liter w
@@ -74,7 +75,8 @@ Od najsilniejszej do najsłabszej:
 1. opcja w wierszu poleceń albo parametr ustawiony w workflow;
 2. wybrane środowisko;
 3. poziom główny pliku;
-4. wartość wbudowana.
+4. [preset](presets.md);
+5. wartość wbudowana.
 
 `config print --show-origin` pokazuje wynik i źródło każdej wartości:
 
@@ -107,7 +109,7 @@ musi istnieć), a `env` wybiera środowisko. W workflow musi zostać tylko klucz
 ```
 
 Parametr ustawiony w workflow wygrywa z plikiem. Parametr pominięty albo ustawiony na pusty tekst nigdy nie
-przykrywa wartości z pliku. Log podaje plik, pierwsze 12 znaków jego SHA-256, środowisko i runtime, więc da się potem
+przykrywa wartości z pliku. Log podaje plik, pierwsze 12 znaków jego SHA-256, preset, środowisko i runtime, więc da się potem
 sprawdzić, z której wersji ustawień korzystał deploy.
 
 ## Traktuj go jak kod

@@ -204,6 +204,13 @@ const CODES = Object.freeze({
       pl: 'Użyj {node}, {npm}, {npx}, {php}, {composer}, {python} albo {pip}, z odpowiednim runtime w pliku konfiguracyjnym; inne nawiasy klamrowe zapisz ze spacją w środku, np. { print }.',
     },
   },
+  'MDD-132': {
+    title: { en: 'Invalid preset', pl: 'Nieprawidłowy preset' },
+    fix: {
+      en: 'Name a preset with its version, e.g. "node@1"; the presets are listed in the documentation (Presets).',
+      pl: 'Podaj preset razem z wersją, np. "node@1"; listę presetów zawiera dokumentacja (Presety).',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {
@@ -318,6 +325,13 @@ const CODES = Object.freeze({
     fix: {
       en: 'Answer y at the prompt, or pass --yes when no terminal is attached (scripts, CI).',
       pl: 'Odpowiedz y na pytanie albo dodaj --yes, gdy nie ma terminala (skrypty, CI).',
+    },
+  },
+  'MDD-410': {
+    title: { en: 'The website type does not match the preset', pl: 'Typ strony nie pasuje do presetu' },
+    fix: {
+      en: 'Choose the preset made for this website type, or change the type in the MyDevil panel (e.g. a Node.js website for node@1).',
+      pl: 'Wybierz preset dla tego typu strony albo zmień typ w panelu MyDevil (np. strona Node.js dla node@1).',
     },
   },
   'MDD-501': {

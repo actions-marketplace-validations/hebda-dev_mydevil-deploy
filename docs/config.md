@@ -30,6 +30,7 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   committed. Action-only inputs (`command`, `rollback_to`) are rejected too: the CLI has commands for them.
 - **`known_hosts` may be in it.** A host key is public, and keeping it in the repository pins the server for
   every deployment. `--known-hosts` and `MYDEVIL_KNOWN_HOSTS` override it.
+- **`preset`** brings the settings of a common kind of site, e.g. `"preset": "node@1"` — see [Presets](presets.md).
 - **`runtime`** pins the Node.js, PHP and Python versions used by the [placeholders](#runtime-versions-and-placeholders).
 - **`$schema`** points editors at the [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): with it, an
   editor suggests the keys and explains each one. The schema also ships in the npm package (`schema/v1.json`).
@@ -53,7 +54,7 @@ PHP 8.3), not the versions your project needs. `runtime` picks the versions, and
 - Versions are strings in quotes (`"8.4"`, not `8.4`). Available: Node.js 16–26, PHP 5.6, 7.0–7.4 and 8.0–8.5,
   Python 2.7 and 3.8–3.15. The list ships with the package (`data/mydevil-facts.json`), so a version MyDevil does
   not have is an error before connecting.
-- `runtime` belongs to the top level of the file and applies to every environment.
+- `runtime` belongs to the top level of the file and applies to every environment. It overrides the version a [preset](presets.md) picks.
 - Placeholders work in commands from any layer: the file, an environment, a CLI option or a workflow input. A
   placeholder whose runtime is not set, or an unknown one such as `{nmp}`, is an [error](errors.md#mdd-131).
 - Shell syntax is left alone: `${HOME}`, `{}` and `a.{js,css}` are not placeholders. A lowercase word in braces
@@ -74,7 +75,8 @@ From strongest to weakest:
 1. an option on the command line, or an input set in the workflow;
 2. the chosen environment;
 3. the top level of the file;
-4. the built-in default.
+4. the [preset](presets.md);
+5. the built-in default.
 
 `config print --show-origin` shows the result and where each value comes from:
 
@@ -108,7 +110,7 @@ which must then exist), and `env` chooses the environment. Only the key has to s
 ```
 
 An input set in the workflow wins over the file. An input left out, or set to an empty string, never hides the
-file's value. The log names the file, the first 12 characters of its SHA-256, the environment and the runtime, so you can tell
+file's value. The log names the file, the first 12 characters of its SHA-256, the preset, the environment and the runtime, so you can tell
 afterwards which version of the settings a deployment used.
 
 ## Treat it as code

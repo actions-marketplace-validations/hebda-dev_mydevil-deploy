@@ -1,0 +1,6 @@
+{
+  "name": "node-app",
+  "private": true,
+  "main": "app.js",
+  "scripts": { "start": "node app.js" }
+}

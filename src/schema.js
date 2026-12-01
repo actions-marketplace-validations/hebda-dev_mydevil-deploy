@@ -4,6 +4,7 @@
 // matches this output, as test/settings.test.js does for --help.
 import { SETTINGS, CONFIG_KEYS } from './settings.js';
 import { facts } from './runtime.js';
+import { PRESETS, presetId } from './presets/index.js';
 
 const SCHEMA_ID = 'https://mydevil-deploy.hebda.dev/schema/v1.json';
 
@@ -30,6 +31,11 @@ function configSchema() {
     properties: {
       $schema: { type: 'string' },
       ...settings,
+      preset: {
+        description: 'Settings for a common kind of site, as name@version (https://mydevil-deploy.hebda.dev/presets.html). Settings in this file override it. Top level only.',
+        type: 'string',
+        enum: PRESETS.map(presetId),
+      },
       runtime: {
         description: 'Language versions on MyDevil, used by the placeholders {node}, {npm}, {npx}, {php}, {composer}, {python} and {pip} in the commands. Top level only.',
         type: 'object',

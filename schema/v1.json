@@ -140,6 +140,15 @@
       "type": "string",
       "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399."
     },
+    "preset": {
+      "description": "Settings for a common kind of site, as name@version (https://mydevil-deploy.hebda.dev/presets.html). Settings in this file override it. Top level only.",
+      "type": "string",
+      "enum": [
+        "static@1",
+        "php@1",
+        "node@1"
+      ]
+    },
     "runtime": {
       "description": "Language versions on MyDevil, used by the placeholders {node}, {npm}, {npx}, {php}, {composer}, {python} and {pip} in the commands. Top level only.",
       "type": "object",

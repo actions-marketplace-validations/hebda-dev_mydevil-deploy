@@ -129,6 +129,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowy placeholder.** Użyj {node}, {npm}, {npx}, {php}, {composer}, {python} albo {pip}, z odpowiednim runtime w pliku konfiguracyjnym; inne nawiasy klamrowe zapisz ze spacją w środku, np. { print }.
 
+### MDD-132
+
+**Nieprawidłowy preset.** Podaj preset razem z wersją, np. "node@1"; listę presetów zawiera dokumentacja (Presety).
+
 ## Klucze, SSH i programy lokalne (2xx)
 
 ### MDD-201
@@ -202,6 +206,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 ### MDD-409
 
 **Rollback nie został potwierdzony.** Odpowiedz y na pytanie albo dodaj --yes, gdy nie ma terminala (skrypty, CI).
+
+### MDD-410
+
+**Typ strony nie pasuje do presetu.** Wybierz preset dla tego typu strony albo zmień typ w panelu MyDevil (np. strona Node.js dla node@1).
 
 ## Bazy danych (5xx)
 

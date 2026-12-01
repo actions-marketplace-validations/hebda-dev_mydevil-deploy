@@ -51,10 +51,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 shift # user@host
-cd '${dirs.remote}' && HOME='${dirs.remote}' exec sh -c "$*"
+# The runtimes of MyDevil (/usr/local/bin/npm24, php84…) are the recording stubs next to this script.
+cd '${dirs.remote}' && HOME='${dirs.remote}' exec sh -c "$(printf '%s' "$*" | sed 's#/usr/local/bin/#${dirs.bin}/#g')"
 `,
     { mode: 0o755 },
   );
+  // Recording runtime stubs: "<directory> <arguments>" per call, in $HOME/<tool>.args.
+  for (const tool of ['npm24', 'php84', 'php83', 'python3.13']) {
+    fs.writeFileSync(path.join(dirs.bin, tool), `#!/bin/sh\necho "$(basename "$PWD") $*" >> "$HOME/${tool}.args"\n`, { mode: 0o755 });
+  }
   // Fake "devil" CLI on the server: "www list" prints $HOME/devil-www-list.txt (see siteList), the rest is logged.
   fs.writeFileSync(
     path.join(dirs.bin, 'devil'),
@@ -1507,5 +1512,53 @@ test('e2e config file in the action: environments, inputs win, empty inputs neve
     assert.doesNotMatch(missing.stdout, /^Config:/m, 'no file, no audit line');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e presets: each mini-app deploys with its preset, pinned runtimes and the website type checked', { skip: !hasRsync }, () => {
+  const APPS = path.join(import.meta.dirname, 'fixtures', 'apps');
+  // Inputs left empty, as the runner passes them, so that the file and its preset decide.
+  const empty = {
+    INPUT_SOURCE: '', INPUT_TARGET: '', INPUT_STRATEGY: '', INPUT_EXCLUDE: '', INPUT_DELETE: '', INPUT_DRY_RUN: '',
+    INPUT_HEALTH_URL: 'off',
+  };
+  for (const [preset, type, dir] of [['static@1', 'php', 'public_html'], ['php@1', 'php', 'public_html'], ['node@1', 'nodejs', 'public_nodejs']]) {
+    const d = setup();
+    try {
+      fs.rmSync(d.ws, { recursive: true });
+      fs.cpSync(path.join(APPS, preset.split('@')[0]), d.ws, { recursive: true });
+      fs.writeFileSync(path.join(d.ws, 'mydevil-deploy.json'), JSON.stringify({ preset, domain: 'x.pl' }));
+      fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl'), { recursive: true });
+      siteList(d, [['x.pl', type]]);
+      const r = runAction(d, empty);
+      assert.equal(r.status, 0, `${preset}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout, new RegExp(`^Config: mydevil-deploy\\.json \\(sha256 [0-9a-f]{12}\\), preset ${preset}`, 'm'));
+      const live = path.join(d.remote, 'domains', 'x.pl', dir);
+      const args = (tool) => (fs.existsSync(path.join(d.remote, `${tool}.args`)) ? fs.readFileSync(path.join(d.remote, `${tool}.args`), 'utf8') : '');
+      // Commands run inside the new release (its directory name is the release id).
+      const release = /^\d{8}-\d{6}-[0-9a-z]{4} /;
+      if (preset === 'static@1') {
+        assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), '<!doctype html><title>static</title>\n');
+        assert.ok(!fs.existsSync(path.join(live, 'package.json')), 'only dist/ is uploaded');
+      } else if (preset === 'php@1') {
+        assert.ok(fs.existsSync(path.join(live, 'index.php')));
+        assert.match(args('php84'), release);
+        assert.match(args('php84'), new RegExp(`${d.bin}/composer install --no-dev --optimize-autoloader --no-interaction$`, 'm'));
+      } else {
+        assert.ok(fs.existsSync(path.join(live, 'app.js')));
+        assert.match(args('npm24'), release);
+        assert.match(args('npm24'), / ci --omit=dev$/m);
+        assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
+      }
+
+      // The same preset on a website of another type stops in preflight, before the upload.
+      siteList(d, [['x.pl', type === 'php' ? 'nodejs' : 'php']]);
+      const wrong = runAction(d, empty);
+      assert.equal(wrong.status, 1);
+      assert.match(wrong.stdout, new RegExp(`::error::MDD-410: x\\.pl is a "\\w+" website, but preset ${preset} is made for "${type}" websites`));
+      assert.doesNotMatch(wrong.stdout, /::group::upload/);
+    } finally {
+      fs.rmSync(d.root, { recursive: true, force: true });
+    }
   }
 });
