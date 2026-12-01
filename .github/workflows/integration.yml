@@ -222,7 +222,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$OUTCOME" = failure
-          grep -qx release-2 "$HOME/domains/it.example.test/public_html/index.html"
+          # Still the release the rollback above made live: nothing was uploaded with the wrong host key.
+          grep -qx release-1 "$HOME/domains/it.example.test/public_html/index.html"
 
       - name: Stop SSH server
         if: always()
