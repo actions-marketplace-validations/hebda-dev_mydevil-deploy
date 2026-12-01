@@ -3,6 +3,7 @@
 // in schema/v1.json is published with the npm package and on the docs site; test/config.test.js checks that it
 // matches this output, as test/settings.test.js does for --help.
 import { SETTINGS, CONFIG_KEYS } from './settings.js';
+import { facts } from './runtime.js';
 
 const SCHEMA_ID = 'https://mydevil-deploy.hebda.dev/schema/v1.json';
 
@@ -29,6 +30,14 @@ function configSchema() {
     properties: {
       $schema: { type: 'string' },
       ...settings,
+      runtime: {
+        description: 'Language versions on MyDevil, used by the placeholders {node}, {npm}, {npx}, {php}, {composer}, {python} and {pip} in the commands. Top level only.',
+        type: 'object',
+        properties: Object.fromEntries(
+          Object.entries(facts().runtimes).map(([name, f]) => [name, { type: 'string', enum: f.versions }]),
+        ),
+        additionalProperties: false,
+      },
       environments: {
         description: 'Named environments; each overrides settings of the top level. With several, choose one with --env (env in the action).',
         type: 'object',

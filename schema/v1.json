@@ -140,6 +140,60 @@
       "type": "string",
       "description": "What health_url must answer: a status code or range (e.g. 200 or 200-399), or a text that the response body must contain (with a 2xx/3xx status). Default: 200-399."
     },
+    "runtime": {
+      "description": "Language versions on MyDevil, used by the placeholders {node}, {npm}, {npx}, {php}, {composer}, {python} and {pip} in the commands. Top level only.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "enum": [
+            "16",
+            "17",
+            "18",
+            "19",
+            "20",
+            "21",
+            "22",
+            "23",
+            "24",
+            "25",
+            "26"
+          ]
+        },
+        "php": {
+          "type": "string",
+          "enum": [
+            "5.6",
+            "7.0",
+            "7.1",
+            "7.2",
+            "7.3",
+            "7.4",
+            "8.0",
+            "8.1",
+            "8.2",
+            "8.3",
+            "8.4",
+            "8.5"
+          ]
+        },
+        "python": {
+          "type": "string",
+          "enum": [
+            "2.7",
+            "3.8",
+            "3.9",
+            "3.10",
+            "3.11",
+            "3.12",
+            "3.13",
+            "3.14",
+            "3.15"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "environments": {
       "description": "Named environments; each overrides settings of the top level. With several, choose one with --env (env in the action).",
       "type": "object",

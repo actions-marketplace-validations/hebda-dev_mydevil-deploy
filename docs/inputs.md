@@ -21,15 +21,15 @@
 | `shared`              | no       |                      | `strategy: atomic` only: paths every release links to in `<target>.shared` (e.g. `storage/`, `.env`), one per line — see [Shared paths](atomic.md#shared-paths) |
 | `preserve`            | no       |                      | atomic mode: paths whose server copy replaces the uploaded one (e.g. `.env`), one per line; excluded paths are carried over automatically |
 | `dry_run`             | no       | `false`              | preview changes only |
-| `prepare_command`     | no       |                      | command run on the server after syncing (atomic mode: inside the new release in `<target>.releases`, before the swap) |
-| `migrate_command`     | no       |                      | migration command run on the server — see [Database migrations](migrations.md) |
+| `prepare_command`     | no       |                      | command run on the server after syncing (atomic mode: inside the new release in `<target>.releases`, before the swap); may use [placeholders](config.md#runtime-versions-and-placeholders) such as `{npm}` |
+| `migrate_command`     | no       |                      | migration command run on the server — see [Database migrations](migrations.md); may use [placeholders](config.md#runtime-versions-and-placeholders) such as `{npm}` |
 | `db_backup`           | no       | `none`               | `mysql` or `postgresql`: dump the database right before `migrate_command` |
 | `db_host`             | with backup |                      | e.g. `mysql1.mydevil.net`, `pgsql1.mydevil.net` |
 | `db_name`             | with backup |                      | database name |
 | `db_user`             | no       | `db_name`            | database user |
 | `db_backup_dir`       | no       | `mydevil-deploy-backups` | relative to the home directory, never inside `public_*` |
 | `db_backup_keep`      | no       | `10`                 | newest backups to keep per database |
-| `after_activate_command` | no       |                      | command run on the server after the new files are live (atomic: in the live directory, after the swap) |
+| `after_activate_command` | no       |                      | command run on the server after the new files are live (atomic: in the live directory, after the swap); may use [placeholders](config.md#runtime-versions-and-placeholders) such as `{npm}` |
 | `restart`             | no       | `auto`               | `auto`: `devil www restart <domain>` for Node.js, Python and Ruby websites, skipped for others; `true` or `false` |
 | `health_url`          | no       |                      | URL requested after deployment as a health check (also triggers the cold start); must match `health_expect` (5xx retried, other mismatches fail at once); with `domain` defaults to `https://<domain>/`, `off` disables it |
 | `health_expect`       | no       | `200-399`            | status code or range (e.g. `200`, `200-399`), or a text the page must contain |

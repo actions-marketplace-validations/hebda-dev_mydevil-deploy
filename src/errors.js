@@ -190,6 +190,20 @@ const CODES = Object.freeze({
       pl: 'Wybierz środowisko z pliku konfiguracyjnego przez --env (env w akcji); nazwy z małych liter, cyfr, - i _.',
     },
   },
+  'MDD-130': {
+    title: { en: 'Invalid runtime', pl: 'Nieprawidłowy runtime' },
+    fix: {
+      en: 'Set runtime at the top level of the config file as an object of quoted versions available on MyDevil, e.g. { "php": "8.4", "node": "24" }.',
+      pl: 'Ustaw runtime na najwyższym poziomie pliku konfiguracyjnego jako obiekt wersji dostępnych na MyDevil, w cudzysłowach, np. { "php": "8.4", "node": "24" }.',
+    },
+  },
+  'MDD-131': {
+    title: { en: 'Invalid placeholder', pl: 'Nieprawidłowy placeholder' },
+    fix: {
+      en: 'Use {node}, {npm}, {npx}, {php}, {composer}, {python} or {pip}, with the matching runtime in the config file; write other braces with a space inside, e.g. { print }.',
+      pl: 'Użyj {node}, {npm}, {npx}, {php}, {composer}, {python} albo {pip}, z odpowiednim runtime w pliku konfiguracyjnym; inne nawiasy klamrowe zapisz ze spacją w środku, np. { print }.',
+    },
+  },
   'MDD-201': {
     title: { en: 'Not a private key', pl: 'To nie jest klucz prywatny' },
     fix: {

@@ -36,10 +36,11 @@ test('package.json: "files" contains every module the CLI imports', () => {
   assert.ok(seen.has('src/deploy.js') && seen.has('src/remote/atomic.js'), 'import scan found the shared modules');
 });
 
-test('package.json: the package ships the code, the config schema, README and LICENSE only', () => {
+test('package.json: the package ships the code, the config schema, the MyDevil facts, README and LICENSE only', () => {
   // Nothing else is published: no tests, docs, workflows, tsconfig or lockfile.
-  assert.deepEqual(pkg.files, ['bin/', 'src/', 'schema/', 'README.md', 'LICENSE']);
+  assert.deepEqual(pkg.files, ['bin/', 'src/', 'schema/', 'data/', 'README.md', 'LICENSE']);
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'schema')), ['v1.json']);
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'data')), ['mydevil-facts.json']);
   const walk = (dir) =>
     fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(path.posix.join(dir, e.name)) : [path.posix.join(dir, e.name)],

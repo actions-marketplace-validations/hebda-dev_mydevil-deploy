@@ -1,19 +1,20 @@
 // @ts-check
 // The config file (mydevil-deploy.json, design: m3-config-presets-plan.md §2): the settings of the registry under
-// their action input names, plus `$schema` and `environments`. Layers, lowest first: built-in defaults, the file's
+// their action input names, plus `$schema`, `runtime` (src/runtime.js) and `environments`. Layers, lowest first: built-in defaults, the file's
 // top level, the chosen environment, then flags (CLI) or inputs (action). Every value remembers its origin, for
 // `config print --show-origin`.
 import fs from 'node:fs';
 import { SETTINGS, CONFIG_KEYS, SECRET_KEYS, RENAMED, suggest } from './settings.js';
 import { MddError } from './errors.js';
+import { COMMAND_SETTINGS, expandPlaceholders, validateRuntime } from './runtime.js';
 
 /** Keys of the file that are not settings. */
-const STRUCTURAL_KEYS = Object.freeze(['$schema', 'environments']);
+const STRUCTURAL_KEYS = Object.freeze(['$schema', 'runtime', 'environments']);
 const ENV_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /**
  * @typedef {{ value: unknown, origin: string }} Resolved
- * @typedef {{ values: Record<string, unknown>, origins: Record<string, string>, env: string }} ResolvedSettings
+ * @typedef {{ values: Record<string, unknown>, origins: Record<string, string>, env: string, runtime: Record<string, string> }} ResolvedSettings
  */
 
 /**
@@ -26,6 +27,7 @@ const ENV_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 function checkKeys(data, where, top) {
   for (const key of Object.keys(data)) {
     if (top && STRUCTURAL_KEYS.includes(key)) continue;
+    if (STRUCTURAL_KEYS.includes(key)) throw new MddError('MDD-115', `${key} can only be set at the top level of the file, not in ${where}`);
     if (SECRET_KEYS.has(key)) {
       throw new MddError('MDD-116', `${key} must not be stored in a config file (${where}) — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
     }
@@ -53,6 +55,7 @@ function readConfigFile(file) {
   if (!isObject(data)) throw new MddError('MDD-115', `Config file ${file} must contain a JSON object`);
   checkKeys(data, file, true);
   if (data.$schema !== undefined && typeof data.$schema !== 'string') throw new MddError('MDD-115', `$schema in ${file} must be a string`);
+  validateRuntime(data.runtime, file);
   if (data.environments !== undefined) {
     if (!isObject(data.environments) || Object.keys(data.environments).length === 0) {
       throw new MddError('MDD-129', `environments in ${file} must be an object with at least one environment`);
@@ -90,7 +93,7 @@ function chooseEnvironment(data, wanted, file) {
 }
 
 /**
- * Merges the layers. `flags` are the values given on the command line (or as action inputs), by setting name;
+ * Merges the layers, then expands the placeholders of the commands with the file's runtime. `flags` are the values given on the command line (or as action inputs), by setting name;
  * undefined means not given.
  *
  * @param {{ file?: string, env?: string, flags?: Record<string, unknown> }} opts
@@ -114,7 +117,12 @@ function resolveSettings({ file = '', env = '', flags = {} }) {
   apply(data, 'file');
   if (chosen) apply(/** @type {Record<string, Record<string, unknown>>} */ (data.environments)[chosen], `env:${chosen}`);
   apply(flags, 'flag');
-  return { values, origins, env: chosen };
+  // Placeholders ({php}, {npm}…) become absolute paths of the runtime versions, whatever layer set the command.
+  const runtime = validateRuntime(data.runtime, file);
+  for (const name of COMMAND_SETTINGS) {
+    if (typeof values[name] === 'string') values[name] = expandPlaceholders(/** @type {string} */ (values[name]), runtime, name);
+  }
+  return { values, origins, env: chosen, runtime };
 }
 
 /**
