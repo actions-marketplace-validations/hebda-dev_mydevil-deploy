@@ -29,7 +29,8 @@ deployment steps are the same everywhere.
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
 | `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |
-| `src/deploy.js` | the order of the steps | reads the settings through the validators and runs the steps |
+| `src/steps.js` | the order of the steps | the fixed list of [steps](steps.md); a step runs or is skipped with a reason, a failed step stops the rest |
+| `src/deploy.js` | what each step does | reads the settings through the validators and runs the steps |
 
 ## Rules for changes
 

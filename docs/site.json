@@ -6,13 +6,13 @@
       "code": "en",
       "dir": "",
       "label": "English",
-      "pages": ["index", "getting-started", "releases", "atomic", "migrations", "inputs", "cli", "security", "docs-site", "development", "architecture", "errors"]
+      "pages": ["index", "getting-started", "releases", "steps", "atomic", "migrations", "inputs", "cli", "security", "docs-site", "development", "architecture", "errors"]
     },
     {
       "code": "pl",
       "dir": "pl",
       "label": "Polski",
-      "pages": ["index", "getting-started", "releases", "atomic", "migrations", "inputs", "cli", "security", "docs-site", "development", "architecture", "errors"]
+      "pages": ["index", "getting-started", "releases", "steps", "atomic", "migrations", "inputs", "cli", "security", "docs-site", "development", "architecture", "errors"]
     }
   ]
 }

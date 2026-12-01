@@ -6,6 +6,7 @@ import { getBooleanInput, getInput, getMultilineInput, info, saveState, setFaile
 import { resolveSource } from './validate.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
+import { stepLogger } from './steps.js';
 import { MddError } from './errors.js';
 
 let tmpDir = null;
@@ -91,7 +92,7 @@ async function main() {
     sourceDir,
     baseDir: workspace,
     sshOpts,
-    io: { run, info, setOutput },
+    io: { run, info, setOutput, event: stepLogger(info, { groups: true }) },
   });
 }
 
