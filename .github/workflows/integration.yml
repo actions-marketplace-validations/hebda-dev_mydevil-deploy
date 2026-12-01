@@ -87,7 +87,9 @@ jobs:
           exclude: .github/
           # Simulates a compromised server printing a workflow command, plus a canary for verify-logs.
           prepare_command: printf '::%s title=IT_INJECTED_7f3a::remote-output\n' warning; echo IT_CANARY_REMOTE_OK
-          restart_domain: it.example.test
+          domain: it.example.test
+          # The test site has no web server: no health check (it would default to https://it.example.test/).
+          health_url: 'off'
 
       - name: Verify default-mode deployment
         run: |
@@ -135,7 +137,9 @@ jobs:
           db_name: it_app
           db_user: it
           db_backup_keep: 3
-          restart_domain: it.example.test
+          domain: it.example.test
+          # The test site has no web server: no health check (it would default to https://it.example.test/).
+          health_url: 'off'
 
       - name: Verify atomic deployment
         env:

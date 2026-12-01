@@ -15,7 +15,7 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
    Strona jest niedostępna tylko pomiędzy nimi (milisekundy). Jeśli druga operacja się nie powiedzie,
    poprzednie wydanie wraca na miejsce.
 5. `after_activate_command` uruchamia się w działającym katalogu (np. `php artisan queue:restart`).
-   `restart_domain` restartuje aplikację, a `health_url` odpytuje stronę z runnera, żeby zimnego startu nie
+   Przy ustawionym `domain` aplikacje Node.js, Python i Ruby są restartowane, a `health_url` odpytuje stronę z runnera, żeby zimnego startu nie
    odczuł pierwszy odwiedzający. Działa to też jak test dymny: odpowiedź musi pasować do `health_expect`
    (domyślnie 2xx/3xx); 5xx jest ponawiane, dopóki aplikacja startuje, a każda inna niezgodność (np. 404 po
    zepsutym deployu) od razu kończy się błędem.
@@ -35,7 +35,7 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
           preserve: |
             .env
           prepare_command: /usr/local/bin/npm24 ci --omit=dev   # uruchamiane w public_nodejs.next; npm z wersji Node.js strony
-          restart_domain: example.com
+          domain: example.com
           health_url: https://example.com/
 ```
 
@@ -62,8 +62,9 @@ nowe wydanie jest przygotowywane obok działającego i podmieniane dopiero, gdy 
   ```
 
   Albo ponowny deploy starszego tagu (patrz przykład z release'ami powyżej).
-- **Przetestuj to raz na domenie nieprodukcyjnej.** Dokumentacja MyDevil nie mówi, czy serwer WWW obsługuje
-  podmieniony katalog bez restartu; dla aplikacji Node.js zawsze ustawiaj `restart_domain`.
+- **Dla aplikacji Node.js, Python i Ruby ustaw `domain`.** Na serwerze MyDevil (sprawdzone w grudniu 2026) strony PHP
+  i statyczne serwują nowe wydanie od razu po podmianie, ale aplikacja działa na starym kodzie, dopóki nie zostanie
+  zrestartowana; z `domain` restart dzieje się automatycznie.
 - **Target musi być samym katalogiem WWW** (np. `domains/example.com/public_html`) albo leżeć poza katalogami WWW.
   Target zagnieżdżony w `public_*` jest odrzucany, bo `.next` i `.prev` byłyby dostępne publicznie.
 - **Komendy już działają w nowym wydaniu.** Jeśli przełączasz istniejący workflow na `strategy: atomic`, usuń z

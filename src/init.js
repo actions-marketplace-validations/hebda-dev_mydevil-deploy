@@ -287,23 +287,22 @@ async function runInit({ input, output, cwd, file, force, validate }) {
     });
 
     const domain = domainFromTarget(s.target);
-    const appDir = /\/public_(nodejs|python|ruby)\/?$/.test(s.target);
-    s.restart_domain = await p.ask({
-      title: 'Domain to restart (restart_domain)',
+    s.domain = await p.ask({
+      title: 'Website (domain)',
       help: [
-        'Runs "devil www restart <domain>" so a Node.js, Python or Ruby app loads the new code.',
-        'Leave empty for PHP/static sites. "-" for none.',
+        'As in the MyDevil panel. Before each deploy the tool checks it with "devil www list",',
+        'restarts Node.js, Python and Ruby apps, and checks https://<domain>/ afterwards. "-" for none.',
       ],
-      def: appDir ? domain : '',
+      def: domain,
       check: (v) => (v === '-' ? '' : v ? validateDomain(v) : ''),
     });
     s.health_url = await p.ask({
       title: 'URL to check after deploying (health_url)',
       help: [
         'Checked for a 2xx/3xx answer; also spares the first visitor the cold start.',
-        `e.g. https://${domain || 'example.com'}/. Leave empty to skip.`,
+        s.domain ? `Leave empty to check https://${s.domain}/, "off" to skip.` : 'Leave empty to skip.',
       ],
-      check: (v) => (v ? validateHealthUrl(v) : ''),
+      check: (v) => (v.toLowerCase() === 'off' ? 'off' : v ? validateHealthUrl(v) : ''),
     });
 
     // Drop empty and false values: the file holds only what differs from the defaults.

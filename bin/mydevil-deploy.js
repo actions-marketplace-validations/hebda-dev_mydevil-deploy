@@ -120,8 +120,9 @@ async function main() {
     interactive = Boolean(process.stdin.isTTY);
   }
 
-  const run = (cmd, cmdArgs) =>
+  const run = (cmd, cmdArgs, opts = {}) =>
     runProcess(cmd, cmdArgs, {
+      ...opts,
       stopCommands: IN_GITHUB_ACTIONS,
       interactive,
       agent: !envKey,

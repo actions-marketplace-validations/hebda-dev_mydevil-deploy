@@ -8,7 +8,7 @@ import { MddError } from './errors.js';
 
 /**
  * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
- *   onSpawn?: (child: import('node:child_process').ChildProcess) => void }} RunOptions
+ *   onSpawn?: (child: import('node:child_process').ChildProcess) => void, capture?: boolean }} RunOptions
  */
 
 /**
@@ -166,25 +166,33 @@ function childEnv({ agent = false } = {}) {
  * @param {string} cmd
  * @param {string[]} args
  * @param {RunOptions} [opts]
- * @returns {Promise<void>}
+ * @returns {Promise<string>} the output, when `capture` is set; otherwise ''
  */
-function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn } = {}) {
+function runProcess(cmd, args, { stopCommands = false, interactive = false, agent = false, onSpawn, capture = false } = {}) {
   return new Promise((resolve, reject) => {
+    /** @type {Buffer[]} */
+    const out = [];
+    let size = 0;
     const token = stopCommands ? randomToken() : null;
     if (token) process.stdout.write(`::stop-commands::${token}\n`);
     const child = spawn(cmd, args, {
       shell: false,
-      stdio: [interactive ? 'inherit' : 'ignore', 'inherit', 'inherit'],
+      stdio: [interactive ? 'inherit' : 'ignore', capture ? 'pipe' : 'inherit', 'inherit'],
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
+    // Captured output is read by the tool, never printed; 1 MB is far more than any devil listing.
+    child.stdout?.on('data', (/** @type {Buffer} */ b) => {
+      size += b.length;
+      if (size <= 1024 * 1024) out.push(b);
+    });
     /** @param {Error} [err] */
     const done = (err) => {
       // Leading newline: if the child's output did not end with one, the resume command would
       // otherwise land mid-line and the runner would never resume processing workflow commands.
       if (token) process.stdout.write(`\n::${token}::\n`);
       if (err) reject(err);
-      else resolve();
+      else resolve(Buffer.concat(out).toString('utf8'));
     };
     child.on('error', (e) => done(new MddError('MDD-204', `Cannot start ${cmd}: ${e.message}`)));
     child.on('close', (code, signal) => {

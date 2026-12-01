@@ -99,6 +99,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowa strategia.** Użyj strategy atomic albo sync; delete działa tylko z sync.
 
+### MDD-124
+
+**Restart niemożliwy.** restart to auto, true albo false; true wymaga domain, a devil restartuje tylko strony Node.js, Python i Ruby.
+
 ### MDD-201
 
 **To nie jest klucz prywatny.** Przekaż cały klucz prywatny, razem z liniami BEGIN i END.
@@ -134,6 +138,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 ### MDD-403
 
 **Health check się nie powiódł.** Ustaw health_url na stronę, która odpowiada tak, jak mówi health_expect, i sprawdź logi aplikacji na serwerze.
+
+### MDD-404
+
+**Nieoczekiwane wyjście devil.** MyDevil mógł zmienić narzędzie devil. Ustaw target i restart jawnie i zgłoś to razem z wyjściem (bez loginu i domen).
+
+### MDD-405
+
+**Strona nie pasuje do ustawień.** Sprawdź domain w panelu MyDevil (devil www list): domena musi istnieć, a strona bez katalogu publicznego (np. proxy) wymaga target.
 
 ## Bazy danych (5xx)
 

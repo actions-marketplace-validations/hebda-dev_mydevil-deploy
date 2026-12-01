@@ -99,6 +99,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid strategy.** Use strategy atomic or sync; delete works only with sync.
 
+### MDD-124
+
+**Restart not possible.** restart is auto, true or false; true needs domain, and devil restarts only Node.js, Python and Ruby websites.
+
 ### MDD-201
 
 **Not a private key.** Pass the whole private key, including the BEGIN and END lines.
@@ -134,6 +138,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 ### MDD-403
 
 **The health check failed.** Make health_url point at a page that answers as health_expect says, and check the app's logs on the server.
+
+### MDD-404
+
+**Unexpected output of devil.** MyDevil may have changed the devil tool. Set target and restart explicitly, and report it with the output (without your login or domains).
+
+### MDD-405
+
+**The website does not fit the settings.** Check domain against the MyDevil panel (devil www list): it must exist, and a site without a public directory (e.g. proxy) needs target.
 
 ## Databases (5xx)
 

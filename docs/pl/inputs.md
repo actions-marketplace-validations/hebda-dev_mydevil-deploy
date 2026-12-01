@@ -8,7 +8,8 @@
 | `ssh_private_key`     | tak      |                      | klucz prywatny (bez hasła), z `secrets` |
 | `known_hosts`         | tak      |                      | wpis(y) known_hosts serwera |
 | `source`              | nie      | `.`                  | katalog w workspace; wysyłana jest jego **zawartość** |
-| `target`              | tak      |                      | katalog na serwerze, względny do `$HOME` lub absolutny |
+| `domain`              | nie      |                      | strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url` |
+| `target`              | tak albo `domain` |                      | katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony |
 | `strategy`            | nie      | `sync`               | `atomic`: wysyłka do `<target>.next`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
 | `delete`              | nie      | `false`              | tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`) |
 | `exclude`             | nie      | `.github/`           | wzorce rsync, po jednym w linii; zastępują domyślne. `.git` jest wykluczany **zawsze**; wzorce zaczynające się od `!`, `+` lub `-` (składnia reguł rsync) są odrzucane |
@@ -23,8 +24,8 @@
 | `db_backup_dir`       | nie      | `mydevil-deploy-backups` | względem katalogu domowego, nigdy w `public_*` |
 | `db_backup_keep`      | nie      | `10`                 | liczba najnowszych kopii każdej bazy do zachowania |
 | `after_activate_command` | nie      |                      | komenda wykonywana na serwerze, gdy nowe pliki już działają (tryb atomowy: w działającym katalogu, po podmianie) |
-| `restart_domain`      | nie      |                      | `devil www restart <domena>` |
-| `health_url`          | nie      |                      | URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd) |
+| `restart`             | nie      | `auto`               | `auto`: `devil www restart <domena>` dla stron Node.js, Python i Ruby, dla innych pominięty; `true` albo `false` |
+| `health_url`          | nie      |                      | URL odpytywany po deployu jako health check (wywołuje też zimny start); odpowiedź musi pasować do `health_expect` (5xx ponawiane, inne niezgodności od razu błąd); z `domain` domyślnie `https://<domain>/`, `off` wyłącza |
 | `health_expect`       | nie      | `200-399`            | kod lub zakres kodów (np. `200`, `200-399`) albo tekst, który strona musi zawierać |
 
 Kroki, którymi sterują te parametry, i ich kolejność opisuje strona [Kroki wdrożenia](steps.md). Błąd w dowolnym

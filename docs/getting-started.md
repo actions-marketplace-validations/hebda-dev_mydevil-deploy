@@ -85,10 +85,12 @@ jobs:
             node_modules/
             .env
           prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
-          restart_domain: example.com
+          domain: example.com
 ```
 
-For a static/PHP site use `target: domains/example.com/public_html` and omit `restart_domain`.
+With `domain`, the tool checks the website with `devil www list` before uploading, restarts Node.js, Python and
+Ruby apps, and requests `https://example.com/` afterwards. For a static/PHP site use
+`target: domains/example.com/public_html` (or leave `target` out: `domain` finds it); PHP sites are not restarted.
 
 ### Use the npm of your site's Node.js version
 
