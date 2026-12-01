@@ -42,7 +42,7 @@ npx --yes mydevil-deploy@1.0.0 \
 ```
 
 Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in `--kebab-case`, e.g.
-`post_deploy_command` → `--post-deploy-command`:
+`prepare_command` → `--prepare-command`:
 
 | Option | Input / meaning |
 |---|---|
@@ -50,11 +50,12 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 | `--source` | `source`, relative to the current directory. It must stay inside it, so `..` is rejected |
 | `--target` | `target` |
 | `--exclude <pattern>` | `exclude`. Repeat the option for several patterns. Giving it replaces the default (`.github/`) |
-| `--delete`, `--atomic`, `--dry-run` (`-n`) | `delete`, `atomic`, `dry_run` |
+| `--strategy`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic` or `sync`), `delete`, `dry_run` |
 | `--preserve <path>` | `preserve`, repeatable |
-| `--post-deploy-command`, `--migrate-command` | `post_deploy_command`, `migrate_command` |
+| `--prepare-command`, `--migrate-command` | `prepare_command`, `migrate_command` |
 | `--db-backup`, `--db-host`, `--db-name`, `--db-user`, `--db-backup-dir`, `--db-backup-keep` | the [database backup](migrations.md) inputs |
-| `--restart-domain`, `--warmup-url` | `restart_domain`, `warmup_url` |
+| `--after-activate-command`, `--restart-domain` | `after_activate_command`, `restart_domain` |
+| `--health-url`, `--health-expect` | `health_url`, `health_expect` |
 | `--identity <file>` (`-i`) | private key to use (see [Authentication](#authentication)) |
 | `--known-hosts <file>` | known_hosts file to verify the server with |
 | `--config <file>` (`-c`) | settings file (see [Config file](#config-file)) |
@@ -74,7 +75,7 @@ npx --yes mydevil-deploy@1.0.0 init
 - the connection (host, port, login),
 - what to upload (source, atomic mode or delete, exclude, preserve),
 - where to (target),
-- what runs afterwards (post-deploy command, migrations, database backup, restart, warm-up URL).
+- what runs afterwards (prepare command, migrations, database backup, after-activate command, restart, health check URL).
 
 Questions that do not apply are skipped. For example, delete is asked only without atomic mode, and the
 database questions only when there is a migration command. Press Enter to accept the value in `[brackets]`.
@@ -85,7 +86,7 @@ explained and asked again. The whole result is checked once more before anything
 examples of what gets caught:
 
 - a target too shallow for `delete`,
-- a post-deploy command that `cd`s into the live directory in atomic mode,
+- a prepare command that `cd`s into the live directory with `strategy: atomic`,
 - an exclude pattern that atomic mode does not allow.
 
 Some defaults are derived from earlier answers. For example, the restart domain is suggested from a
@@ -107,11 +108,11 @@ Settings you repeat on every deploy can live in a JSON file, created by `init` o
   "username": "login",
   "source": ".",
   "target": "domains/example.com/public_nodejs",
-  "atomic": true,
+  "strategy": "atomic",
   "exclude": [".github/", "node_modules/", ".env"],
-  "post_deploy_command": "/usr/local/bin/npm24 ci --omit=dev",
+  "prepare_command": "/usr/local/bin/npm24 ci --omit=dev",
   "restart_domain": "example.com",
-  "warmup_url": "https://example.com/"
+  "health_url": "https://example.com/"
 }
 ```
 

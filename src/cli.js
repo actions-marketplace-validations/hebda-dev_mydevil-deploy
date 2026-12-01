@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_EXCLUDES } from './deploy.js';
-import { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS } from './settings.js';
+import { SETTINGS, setting, flag, CONFIG_KEYS, SECRET_KEYS, RENAMED } from './settings.js';
 import { MddError } from './errors.js';
 
 // Deployment settings come from the registry (src/settings.js); the options below are the CLI's own.
@@ -19,8 +19,12 @@ const HELP_COLUMN = 31;
  * @param {string} left
  * @param {string[]} text
  */
-const helpEntry = (left, text) =>
-  [`  ${left}`.padEnd(HELP_COLUMN) + text[0], ...text.slice(1).map((t) => ' '.repeat(HELP_COLUMN) + t)].join('\n');
+const helpEntry = (left, text) => {
+  const head = `  ${left}`;
+  // An option too long for the column gets its text on the next line.
+  const first = head.length < HELP_COLUMN - 1 ? [head.padEnd(HELP_COLUMN) + text[0]] : [head, ' '.repeat(HELP_COLUMN) + text[0]];
+  return [...first, ...text.slice(1).map((t) => ' '.repeat(HELP_COLUMN) + t)].join('\n');
+};
 /** @param {string} name */
 const helpFor = (name) => {
   const { cli } = setting(name);
@@ -47,19 +51,21 @@ ${helpEntry('--known-hosts <file>', ['known_hosts file to verify the server with
 What and where:
 ${helpFor('source')}
 ${helpFor('target')}
+${helpFor('strategy')}
 ${helpFor('exclude')}
 ${helpFor('delete')}
-${helpFor('atomic')}
 ${helpFor('preserve')}
 ${helpFor('dry_run')}
 
 After the upload (run on the server):
-${helpFor('post_deploy_command')}
+${helpFor('prepare_command')}
 ${helpFor('migrate_command')}
 ${helpFor('db_backup')}
 ${helpCombined(['db_host', 'db_name', 'db_user', 'db_backup_dir', 'db_backup_keep'])}
+${helpFor('after_activate_command')}
 ${helpFor('restart_domain')}
-${helpFor('warmup_url')}
+${helpFor('health_url')}
+${helpFor('health_expect')}
 
 Setup:
 ${helpEntry('init', ['Ask for each setting (with a short explanation) and write a config', 'file; --output <file> (default mydevil-deploy.json), --force to overwrite'])}
@@ -91,6 +97,12 @@ function parseCommandLine(argv) {
   for (const n of BOOLEAN_SETTINGS) options[flag(n)] = { type: 'boolean' };
   for (const n of LIST_SETTINGS) options[flag(n)] = { type: 'string', multiple: true };
   for (const s of SETTINGS) if (s.cli?.short) options[flag(s.name)].short = s.cli.short;
+  for (const arg of argv) {
+    const old = /^--([a-z-]+)(?:=|$)/.exec(arg)?.[1]?.replace(/-/g, '_');
+    if (old && old in RENAMED) {
+      throw new MddError('MDD-122', `--${flag(old)} is now --${RENAMED[old].replace(/_/g, '-').replace(': ', ' ')}`);
+    }
+  }
   try {
     return parseArgs({ args: argv, options, strict: true, allowPositionals: false }).values;
   } catch (e) {
@@ -116,6 +128,7 @@ function readConfigFile(file) {
     if (SECRET_KEYS.has(key)) {
       throw new MddError('MDD-116', `${key} must not be stored in a config file — use ssh-agent, --identity or MYDEVIL_SSH_KEY`);
     }
+    if (key in RENAMED) throw new MddError('MDD-122', `${key} in ${file} is now ${RENAMED[key]}`);
     if (!CONFIG_KEYS.has(key)) throw new MddError('MDD-115', `Unknown setting in ${file}: ${key}`);
   }
   return data;

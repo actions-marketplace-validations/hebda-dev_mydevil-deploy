@@ -253,10 +253,10 @@ test('atomicSwapScript: swaps, keeps .prev, and restores the live dir if the swa
   }
 });
 
-test('validateWarmupUrl', () => {
-  assert.equal(lib.validateWarmupUrl('https://example.com'), 'https://example.com/');
+test('validateHealthUrl', () => {
+  assert.equal(lib.validateHealthUrl('https://example.com'), 'https://example.com/');
   for (const bad of ['ftp://x.pl', 'file:///etc/passwd', 'https://u:p@x.pl/', 'not a url']) {
-    assert.throws(() => lib.validateWarmupUrl(bad), bad);
+    assert.throws(() => lib.validateHealthUrl(bad), bad);
   }
 });
 
@@ -330,4 +330,20 @@ test('atomic carry-over: allowed pattern characters and generated filters', () =
   assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs/);
   assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.next\//);
   assert.doesNotMatch(script, /--link-dest/, 'carried-over files must be copies, not hard links');
+});
+
+test('validateHealthExpect: a status code or range, or one line of text', () => {
+  assert.deepEqual(lib.validateHealthExpect(''), { min: 200, max: 399, text: '' });
+  assert.deepEqual(lib.validateHealthExpect('200'), { min: 200, max: 200, text: '' });
+  assert.deepEqual(lib.validateHealthExpect('200-299'), { min: 200, max: 299, text: '' });
+  assert.deepEqual(lib.validateHealthExpect('Welcome'), { min: 200, max: 399, text: 'Welcome' });
+  for (const bad of ['399-200', '700', 'a\nb', 'x'.repeat(201)]) {
+    assert.throws(() => lib.validateHealthExpect(bad), /MDD-110/, bad);
+  }
+});
+
+test('validateStrategy: atomic or sync, sync by default', () => {
+  assert.equal(lib.validateStrategy(''), 'sync');
+  assert.equal(lib.validateStrategy('ATOMIC'), 'atomic');
+  assert.throws(() => lib.validateStrategy('blue-green'), /MDD-123/);
 });

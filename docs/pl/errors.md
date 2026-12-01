@@ -43,7 +43,7 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 ### MDD-110
 
-**Nieprawidłowy warmup_url.** Podaj adres http(s) bez loginu i hasła.
+**Nieprawidłowe ustawienia health checku.** health_url: adres http(s) bez loginu i hasła; health_expect: kod lub zakres kodów albo jedna linia tekstu.
 
 ### MDD-111
 
@@ -91,6 +91,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 ## Klucze, SSH i programy lokalne (2xx)
 
+### MDD-122
+
+**Ustawienie ma nową nazwę.** Użyj nowej nazwy podanej w komunikacie (zob. dokumentację parametrów albo CLI).
+
+### MDD-123
+
+**Nieprawidłowa strategia.** Użyj strategy atomic albo sync; delete działa tylko z sync.
+
 ### MDD-201
 
 **To nie jest klucz prywatny.** Przekaż cały klucz prywatny, razem z liniami BEGIN i END.
@@ -125,7 +133,7 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 ### MDD-403
 
-**Żądanie rozgrzewające się nie powiodło.** Ustaw warmup_url na stronę, która zwraca 200, i sprawdź logi aplikacji na serwerze.
+**Health check się nie powiódł.** Ustaw health_url na stronę, która odpowiada tak, jak mówi health_expect, i sprawdź logi aplikacji na serwerze.
 
 ## Bazy danych (5xx)
 

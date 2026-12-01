@@ -86,7 +86,7 @@ jobs:
           # Overrides the default excludes: .git must still never be uploaded.
           exclude: .github/
           # Simulates a compromised server printing a workflow command, plus a canary for verify-logs.
-          post_deploy_command: printf '::%s title=IT_INJECTED_7f3a::remote-output\n' warning; echo IT_CANARY_REMOTE_OK
+          prepare_command: printf '::%s title=IT_INJECTED_7f3a::remote-output\n' warning; echo IT_CANARY_REMOTE_OK
           restart_domain: it.example.test
 
       - name: Verify default-mode deployment
@@ -125,7 +125,7 @@ jobs:
           known_hosts: ${{ steps.server.outputs.known_hosts }}
           source: it-site
           target: domains/it.example.test/public_html
-          atomic: true
+          strategy: atomic
           preserve: |
             .env
             uploads

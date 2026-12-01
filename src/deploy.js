@@ -2,7 +2,7 @@
 // Nothing in here knows where the settings came from or how output is reported: every validation
 // rule lives in readConfig(), every step in deploy(), so the two front ends cannot drift apart.
 import path from 'node:path';
-import { validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateWarmupUrl } from './validate.js';
+import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
 import { atomicCarryOverScript, atomicPaths, atomicPrepareScript, atomicPreserveScript, atomicSwapScript, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
@@ -13,7 +13,7 @@ const DEFAULT_EXCLUDES = ['.github/'];
 
 /**
  * Validates all deployment settings. `get` reads settings by their action input name
- * (e.g. "post_deploy_command"): get.str(name, { required }), get.bool(name), get.list(name).
+ * (e.g. "prepare_command"): get.str(name, { required }), get.bool(name), get.list(name).
  * get.list returns null when the setting was not given at all (the default exclude list applies).
  * Does not touch the file system or the server; SSH credentials and the source directory are
  * resolved by the caller.
@@ -24,17 +24,23 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const user = validateUsername(get.str('username', { required: true }));
   const del = get.bool('delete');
   const dryRun = get.bool('dry_run');
-  const atomic = get.bool('atomic');
+  const strategy = validateStrategy(get.str('strategy'));
+  const atomic = strategy === 'atomic';
+  if (atomic && del) {
+    throw new MddError('MDD-123', 'delete works only with strategy: sync; with strategy: atomic the new release replaces the old one anyway');
+  }
   // Atomic mode always replaces the whole directory, so it gets the same depth guard as delete.
   const target = validateTarget(get.str('target', { required: true }), { allowDelete: del || atomic });
   const excludes = validateExcludes(get.list('exclude') ?? DEFAULT_EXCLUDES);
   const preserve = validatePreserve(get.list('preserve') ?? []);
-  if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with atomic: true');
-  const postCmd = get.str('post_deploy_command');
+  if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
+  const prepareCmd = get.str('prepare_command');
+  const afterCmd = get.str('after_activate_command');
   const restartRaw = get.str('restart_domain');
   const restartDomain = restartRaw ? validateDomain(restartRaw) : '';
-  const warmupRaw = get.str('warmup_url');
-  const warmupUrl = warmupRaw ? validateWarmupUrl(warmupRaw) : '';
+  const healthRaw = get.str('health_url');
+  const healthUrl = healthRaw ? validateHealthUrl(healthRaw) : '';
+  const healthExpect = validateHealthExpect(get.str('health_expect'));
 
   // Migrations: any tool, run on the server. Optional database backup right before them.
   const migrateCmd = get.str('migrate_command');
@@ -43,7 +49,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const paths = atomic ? atomicPaths(target) : null;
   if (paths) {
     validateAtomicExcludes(excludes);
-    for (const [name, cmd] of [['post_deploy_command', postCmd], ['migrate_command', migrateCmd]]) {
+    for (const [name, cmd] of [['prepare_command', prepareCmd], ['migrate_command', migrateCmd]]) {
       if (cmd && refersToLiveDir(cmd, paths)) {
         throw new MddError('MDD-113', 
           `${name} refers to the live directory ${paths.live}. In atomic mode it already runs inside ` +
@@ -68,8 +74,8 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   return {
-    host, port, user, target, del, dryRun, atomic, paths, excludes, preserve,
-    postCmd, migrateCmd, db, restartDomain, warmupUrl,
+    host, port, user, target, del, dryRun, strategy, atomic, paths, excludes, preserve,
+    prepareCmd, migrateCmd, afterCmd, db, restartDomain, healthUrl, healthExpect,
   };
 }
 
@@ -83,7 +89,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
  *               without `event`, steps are reported as plain lines through `info`
  */
 async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
-  const { host, user, target, del, dryRun, atomic, paths, excludes, preserve, postCmd, migrateCmd, db } = cfg;
+  const { host, user, target, del, dryRun, atomic, paths, excludes, preserve, prepareCmd, migrateCmd, afterCmd, db } = cfg;
   const remote = `${user}@${host}`;
   const emit = io.event ?? stepLogger(io.info, { groups: false });
 
@@ -107,7 +113,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
         }),
         ...['shared', 'prepare', 'migrate', 'activate', 'after_activate', 'restart', 'health'].map((n) => step(n, null, skipped)),
         step('cleanup', async () => {
-          io.info('Dry run — nothing was changed; post-deploy command, database backup, migrations, restart and warm-up skipped.');
+          io.info('Dry run — nothing was changed; commands, database backup, migrations, restart and health check skipped.');
         }),
       ],
       emit,
@@ -142,22 +148,22 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
               await ssh(preserveScript);
             }
           }),
-        'only in atomic mode',
+        'only with strategy: atomic',
       ),
       step(
         'prepare',
-        postCmd &&
+        prepareCmd &&
           (async () => {
             if (atomic) {
               // Runs inside the new release, before it goes live (e.g. npm ci does not touch the running app).
-              io.info(`Running post_deploy_command in ${paths.next}/ ...`);
-              await ssh(`cd ${paths.next} && ${postCmd}`);
+              io.info(`Running prepare_command in ${paths.next}/ ...`);
+              await ssh(`cd ${paths.next} && ${prepareCmd}`);
             } else {
-              io.info('Running post_deploy_command on the server...');
-              await ssh(postCmd);
+              io.info('Running prepare_command on the server...');
+              await ssh(prepareCmd);
             }
           }),
-        'post_deploy_command not set',
+        'prepare_command not set',
       ),
       step(
         'migrate',
@@ -174,9 +180,22 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
             io.info(`Swapping releases (previous one kept in ${paths.prev}/)`);
             await ssh(atomicSwapScript(paths));
           }),
-        'files are live after the upload (no atomic mode)',
+        'files are live after the upload (strategy: sync)',
       ),
-      step('after_activate', null, 'not configured'),
+      step(
+        'after_activate',
+        afterCmd &&
+          (async () => {
+            if (atomic) {
+              io.info(`Running after_activate_command in ${paths.live}/ ...`);
+              await ssh(`cd ${paths.live} && ${afterCmd}`);
+            } else {
+              io.info('Running after_activate_command on the server...');
+              await ssh(afterCmd);
+            }
+          }),
+        'after_activate_command not set',
+      ),
       step(
         'restart',
         cfg.restartDomain &&
@@ -186,7 +205,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io }) {
           }),
         'restart_domain not set',
       ),
-      step('health', cfg.warmupUrl && (() => warmup(io, cfg.warmupUrl)), 'warmup_url not set'),
+      step('health', cfg.healthUrl && (() => healthCheck(io, cfg.healthUrl, cfg.healthExpect)), 'health_url not set'),
       step('cleanup', async () => {
         io.info('Deployment finished successfully.');
       }),
@@ -229,29 +248,34 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir) {
 }
 
 /**
- * Requests the site once so the first visitor does not pay for the application's cold start, and as a
- * smoke test of the new release. Success means a final 2xx/3xx response (redirects are followed).
- * 5xx and network errors are retried (the app may still be starting); 4xx fails at once, because it
- * will not fix itself (e.g. a 404 on every page after a broken deployment).
+ * Health check: requests the site after deployment, which also spares the first visitor the application's
+ * cold start. Redirects are followed; the final response must match `expect` (a status range, and a text the
+ * body must contain when one is set). 5xx and network errors are retried, since the app may still be starting;
+ * any other mismatch fails at once, because it will not fix itself (e.g. a 404 after a broken deployment).
  */
-async function warmup(io, url, { attempts = 3, timeoutMs = 60000, delayMs = 3000 } = {}) {
+async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, delayMs = 3000 } = {}) {
+  const wanted = expect.min === expect.max ? `HTTP ${expect.min}` : `HTTP ${expect.min}-${expect.max}`;
   for (let i = 1; i <= attempts; i++) {
-    io.info(`Warm-up ${i}/${attempts}: GET ${url}`);
+    io.info(`Health check ${i}/${attempts}: GET ${url}`);
     try {
       const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
-      await res.body?.cancel();
-      io.info(`Warm-up response: HTTP ${res.status}`);
-      if (res.status < 400) return;
+      const body = expect.text ? await res.text() : (await res.body?.cancel(), '');
+      io.info(`Health check response: HTTP ${res.status}`);
+      const statusOk = res.status >= expect.min && res.status <= expect.max;
+      if (statusOk && (!expect.text || body.includes(expect.text))) return;
+      if (statusOk) {
+        throw new MddError('MDD-403', `Health check failed: ${url} answered HTTP ${res.status} without the text "${expect.text}"`);
+      }
       if (res.status < 500) {
-        throw new MddError('MDD-403', `Warm-up failed: ${url} answered HTTP ${res.status}. Point warmup_url at a page that should return 200.`);
+        throw new MddError('MDD-403', `Health check failed: ${url} answered HTTP ${res.status}, expected ${wanted}. Point health_url at a page that should answer that.`);
       }
     } catch (e) {
       if (e instanceof MddError && e.code === 'MDD-403') throw e;
-      io.info(`Warm-up request failed: ${e.message}`);
+      io.info(`Health check request failed: ${e.message}`);
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, delayMs));
   }
-  throw new MddError('MDD-403', `Warm-up failed: ${url} did not answer with 2xx/3xx after ${attempts} attempts`);
+  throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts`);
 }
 
 export { readConfig, deploy, DEFAULT_EXCLUDES };

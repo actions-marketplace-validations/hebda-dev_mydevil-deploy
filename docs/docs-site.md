@@ -14,7 +14,7 @@ docs/*.md, docs/site.json                        .github/workflows/docs.yml
 scripts/build-docs.js  ◄── checked out at the ── uses: hebda-dev/mydevil-deploy@<full-commit-sha>
                            same commit as the       │
                            pinned action            ├─ build:  docs → HTML (no secrets)
-                                                    └─ deploy: HTML → MyDevil (atomic: true)
+                                                    └─ deploy: HTML → MyDevil (strategy: atomic)
 ```
 
 - **One version.** The build job reads the SHA the deploy step is pinned to and checks out this repository
@@ -164,8 +164,8 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: site
           target: domains/mydevil-deploy.hebda.dev/public_html
-          atomic: true
-          warmup_url: https://mydevil-deploy.hebda.dev/
+          strategy: atomic
+          health_url: https://mydevil-deploy.hebda.dev/
 ```
 
 After a deployment, `https://mydevil-deploy.hebda.dev/version.txt` shows the commit the site was built from.

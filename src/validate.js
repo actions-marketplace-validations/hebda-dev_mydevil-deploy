@@ -158,16 +158,47 @@ function validateExcludes(patterns) {
  * @param {string} raw
  * @returns {string}
  */
-function validateWarmupUrl(raw) {
+function validateHealthUrl(raw) {
   let u;
   try {
     u = new URL(raw);
   } catch {
-    throw new MddError('MDD-110', `Invalid warmup_url: ${raw}`);
+    throw new MddError('MDD-110', `Invalid health_url: ${raw}`);
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new MddError('MDD-110', 'warmup_url must be an http(s) URL');
-  if (u.username || u.password) throw new MddError('MDD-110', 'warmup_url must not contain credentials');
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new MddError('MDD-110', 'health_url must be an http(s) URL');
+  if (u.username || u.password) throw new MddError('MDD-110', 'health_url must not contain credentials');
   return u.href;
+}
+
+/**
+ * What health_url must answer: a status code or range ("200", "200-399"), or a text the page must contain.
+ *
+ * @param {string} raw
+ * @returns {{ min: number, max: number, text: string }}
+ */
+function validateHealthExpect(raw) {
+  const v = raw.trim() || '200-399';
+  const range = /^(\d{3})(?:-(\d{3}))?$/.exec(v);
+  if (range) {
+    const min = Number(range[1]);
+    const max = Number(range[2] ?? range[1]);
+    if (min < 100 || max > 599 || min > max) throw new MddError('MDD-110', `health_expect is not a valid status range: ${v}`);
+    return { min, max, text: '' };
+  }
+  if (v.length > 200 || /[\0-\x1f]/.test(v)) {
+    throw new MddError('MDD-110', 'health_expect text must be one line of at most 200 characters');
+  }
+  return { min: 200, max: 399, text: v };
+}
+
+/**
+ * @param {string} raw
+ * @returns {'atomic' | 'sync'}
+ */
+function validateStrategy(raw) {
+  const v = raw.trim().toLowerCase() || 'sync';
+  if (v !== 'atomic' && v !== 'sync') throw new MddError('MDD-123', `strategy must be atomic or sync, not "${raw}"`);
+  return v;
 }
 
 export {
@@ -184,5 +215,7 @@ export {
   resolveSource,
   ALWAYS_EXCLUDED,
   validateExcludes,
-  validateWarmupUrl,
+  validateHealthUrl,
+  validateHealthExpect,
+  validateStrategy,
 };

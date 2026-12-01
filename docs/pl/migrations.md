@@ -34,17 +34,17 @@ Z `db_backup` akcja zrzuca bazę **tuż przed** `migrate_command`; jeśli zrzut 
           ssh_private_key: ${{ secrets.MYDEVIL_SSH_KEY }}
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           target: domains/example.com/public_nodejs
-          atomic: true
+          strategy: atomic
           preserve: |
             .env
-          post_deploy_command: /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: /usr/local/bin/npm24 ci --omit=dev
           migrate_command: /usr/local/bin/npx24 prisma migrate deploy
           db_backup: mysql
           db_host: mysql1.mydevil.net
           db_name: m1111_app
           db_user: m1111
           restart_domain: example.com
-          warmup_url: https://example.com/
+          health_url: https://example.com/
 ```
 
 Jednorazowa konfiguracja na serwerze — hasło zostaje tam i nigdy nie przechodzi przez GitHuba:
@@ -98,7 +98,7 @@ po wykonaniu kopii znikną z odtworzonych tabel.
   powiodą, nowe wydanie nie jest aktywowane, a poprzednie zostaje na produkcji. Schemat może być jednak
   częściowo zmieniony — MySQL nie wycofuje DDL (`ALTER TABLE`, …) — i do tego służy kopia zapasowa.
 - **Tryb domyślny:** migracje działają po synchronizacji plików, więc nowy kod przez chwilę działa na starym
-  schemacie. Przy migracjach używaj `atomic: true`.
+  schemacie. Przy migracjach używaj `strategy: atomic`.
 - **Pisz migracje zgodne wstecz** (expand → deploy → contract): najpierw dodawaj kolumny i tabele, stare usuwaj
   w kolejnym wydaniu. W trakcie podmiany — i po rollbacku kodu do `.prev` — poprzednia wersja kodu działa na
   nowym schemacie. Rollback kodu nie cofa zmian w bazie.

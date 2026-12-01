@@ -14,7 +14,7 @@ docs/*.md, docs/site.json                          .github/workflows/docs.yml
 scripts/build-docs.js  ◄── checkout tego samego ── uses: hebda-dev/mydevil-deploy@<full-commit-sha>
                            commita, do którego       │
                            przypięta jest akcja      ├─ build:  docs → HTML (bez sekretów)
-                                                     └─ deploy: HTML → MyDevil (atomic: true)
+                                                     └─ deploy: HTML → MyDevil (strategy: atomic)
 ```
 
 - **Jedna wersja.** Job budujący odczytuje SHA, do którego przypięty jest krok z deployem, i pobiera to
@@ -166,8 +166,8 @@ jobs:
           known_hosts: ${{ secrets.MYDEVIL_KNOWN_HOSTS }}
           source: site
           target: domains/mydevil-deploy.hebda.dev/public_html
-          atomic: true
-          warmup_url: https://mydevil-deploy.hebda.dev/
+          strategy: atomic
+          health_url: https://mydevil-deploy.hebda.dev/
 ```
 
 Po deployu `https://mydevil-deploy.hebda.dev/version.txt` pokazuje commit, z którego zbudowano stronę.

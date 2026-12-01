@@ -44,13 +44,13 @@ What you need to do:
 4. Set `permissions: contents: read` and `persist-credentials: false` on checkout.
 5. **Never run the deployment on `pull_request_target`** or for pull requests from forks — code from
    a fork would gain access to the key.
-6. **Never interpolate untrusted data into `post_deploy_command`** (e.g. `${{ github.event.head_commit.message }}`,
+6. **Never interpolate untrusted data into `prepare_command`** (e.g. `${{ github.event.head_commit.message }}`,
    PR titles, branch names) — that is classic *script injection*. It is, by design, a shell command
    executed on the server; treat it as code.
 7. Remember that whatever is in `source` ends up on the server — exclude `.env`, keys, etc.
 8. **Pass the key only as a secret** (`${{ secrets.… }}`), never through a step output or a plain variable:
    the runner prints every step's `with:` inputs, and only secrets are masked automatically.
-9. **Keep application secrets out of `post_deploy_command` and `migrate_command`.** They are masked in the
+9. **Keep application secrets out of `prepare_command` and `migrate_command`.** They are masked in the
    GitHub log, but on a shared server a command line may be visible in the process list. Store them in a
    `.env` file on the server (and list it in `preserve` in atomic mode).
    Everything inside `public_html` can be downloaded over HTTP. MyDevil refuses dotfiles such as `.env`

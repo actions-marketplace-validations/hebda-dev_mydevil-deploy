@@ -84,7 +84,7 @@ jobs:
             .github/
             node_modules/
             .env
-          post_deploy_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
+          prepare_command: cd domains/example.com/public_nodejs && /usr/local/bin/npm24 ci --omit=dev
           restart_domain: example.com
 ```
 

@@ -7,6 +7,7 @@ import { resolveSource } from './validate.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
+import { RENAMED } from './settings.js';
 import { MddError } from './errors.js';
 
 let tmpDir = null;
@@ -67,6 +68,10 @@ async function main() {
   const privateKey = normalizePrivateKey(rawKey);
   const knownHosts = normalizeKnownHosts(getInput('known_hosts', { required: true }));
 
+  // Inputs renamed before 1.0: the runner still passes them (with an "Unexpected input" warning), so say what to use.
+  for (const [old, now] of Object.entries(RENAMED)) {
+    if (getInput(old) !== '') throw new MddError('MDD-122', `Input ${old} is now ${now}`);
+  }
   const cfg = readConfig({
     str: (name, opts) => getInput(name, opts),
     bool: (name) => getBooleanInput(name),

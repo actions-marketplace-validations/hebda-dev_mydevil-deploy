@@ -9,7 +9,7 @@
 
 A Node.js GitHub Action for securely deploying code from your repository to
 [MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) hosting via **rsync over SSH**, with an optional
-post-deploy command and application restart (`devil www restart`).
+commands before and after the new files go live and application restart (`devil www restart`).
 
 **Zero npm dependencies.** The action uses only Node.js built-in modules and the system
 `ssh` and `rsync` binaries available on `ubuntu-*` runners. There is no build step and no
@@ -25,8 +25,8 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
 - **[Database migrations with automatic backup](migrations.md):** works with any migration tool
   (Prisma, Knex, Laravel, Django, Alembic, …). MySQL and PostgreSQL are dumped right before migrations,
   and database passwords never leave the server.
-- **Built for MyDevil:** `devil www restart` for Node.js, Python and Ruby apps, plus a warm-up request,
-  so the first visitor does not hit the cold start.
+- **Built for MyDevil:** `devil www restart` for Node.js, Python and Ruby apps, plus a health check request
+  that also spares the first visitor the cold start.
 - **[Release-based deploys](releases.md):** an example workflow deploys when you
   publish a GitHub release; redeploying an older tag is your rollback.
 - **[Command-line tool](cli.md):** the same deployment via `npx`, from your own machine or another CI

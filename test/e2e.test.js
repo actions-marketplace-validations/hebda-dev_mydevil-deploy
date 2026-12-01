@@ -121,7 +121,7 @@ function runActionAsync(d, inputs) {
   });
 }
 
-test('e2e: rsync + post_deploy_command + restart, key removed', { skip: !hasRsync }, () => {
+test('e2e: rsync + prepare_command + restart, key removed', { skip: !hasRsync }, () => {
   const d = setup();
   try {
     fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl', 'public_html'), { recursive: true });
@@ -129,7 +129,7 @@ test('e2e: rsync + post_deploy_command + restart, key removed', { skip: !hasRsyn
 
     const r = runAction(d, {
       INPUT_DELETE: 'true',
-      INPUT_POST_DEPLOY_COMMAND: 'echo ok > after.txt',
+      INPUT_PREPARE_COMMAND: 'echo ok > after.txt',
       INPUT_RESTART_DOMAIN: 'x.pl',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -163,7 +163,7 @@ test('e2e: rsync + post_deploy_command + restart, key removed', { skip: !hasRsyn
 test('e2e: dry_run changes nothing', { skip: !hasRsync }, () => {
   const d = setup();
   try {
-    const r = runAction(d, { INPUT_DRY_RUN: 'true', INPUT_POST_DEPLOY_COMMAND: 'touch should-not-exist' });
+    const r = runAction(d, { INPUT_DRY_RUN: 'true', INPUT_PREPARE_COMMAND: 'touch should-not-exist' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html', 'index.html')));
     assert.ok(!fs.existsSync(path.join(d.remote, 'should-not-exist')));
@@ -206,7 +206,7 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
         INPUT_SOURCE: 'dist',
         INPUT_TARGET: 'domains/x.pl/public_html',
         // The fake ssh execs the command, so this pid is the pid of the "ssh" child itself.
-        INPUT_POST_DEPLOY_COMMAND: `echo $$ > '${pidFile}'; exec sleep 30`,
+        INPUT_PREPARE_COMMAND: `echo $$ > '${pidFile}'; exec sleep 30`,
       },
       stdio: 'ignore',
     });
@@ -284,9 +284,9 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     fs.writeFileSync(path.join(d.ws, 'dist', 'uploads', '.gitkeep'), '');
 
     const r = runAction(d, {
-      INPUT_ATOMIC: 'true',
+      INPUT_STRATEGY: 'atomic',
       INPUT_PRESERVE: '.env\nuploads/\nmissing-dir',
-      INPUT_POST_DEPLOY_COMMAND: 'pwd > built.txt && test ! -e old.txt',
+      INPUT_PREPARE_COMMAND: 'pwd > built.txt && test ! -e old.txt',
       INPUT_RESTART_DOMAIN: 'x.pl',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -303,7 +303,7 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     assert.equal(fs.readFileSync(path.join(s.live, '.env'), 'utf8'), 'SECRET=server');
     assert.equal(fs.readFileSync(path.join(s.live, 'uploads', 'photo.jpg'), 'utf8'), 'jpg');
     assert.ok(!fs.existsSync(path.join(s.live, 'uploads', '.gitkeep')), 'server copy of uploads/ must win');
-    // post_deploy_command ran inside the new release, before it went live.
+    // prepare_command ran inside the new release, before it went live.
     assert.match(fs.readFileSync(path.join(s.live, 'built.txt'), 'utf8').trim(), /public_html\.next$/);
     // Previous release kept for rollback, no leftovers.
     assert.equal(fs.readFileSync(path.join(s.prev, 'old.txt'), 'utf8'), 'old');
@@ -311,7 +311,7 @@ test('e2e atomic: swap, preserve, post command runs in the new release', { skip:
     assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
 
     // Second deployment: .prev now holds the first atomic release.
-    const r2 = runAction(d, { INPUT_ATOMIC: 'true', INPUT_PRESERVE: '.env' });
+    const r2 = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PRESERVE: '.env' });
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.ok(fs.existsSync(path.join(s.prev, 'built.txt')));
     assert.ok(!fs.existsSync(path.join(s.prev, 'old.txt')));
@@ -326,7 +326,7 @@ test('e2e atomic: first deployment without a live directory', { skip: !hasRsync 
   try {
     const s = siteDirs(d);
     fs.mkdirSync(s.domain, { recursive: true });
-    const r = runAction(d, { INPUT_ATOMIC: 'true' });
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
     assert.ok(!fs.existsSync(s.prev));
@@ -336,13 +336,13 @@ test('e2e atomic: first deployment without a live directory', { skip: !hasRsync 
   }
 });
 
-test('e2e atomic: failing post_deploy_command leaves the live site untouched', { skip: !hasRsync }, () => {
+test('e2e atomic: failing prepare_command leaves the live site untouched', { skip: !hasRsync }, () => {
   const d = setup();
   try {
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
-    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'exit 3', INPUT_RESTART_DOMAIN: 'x.pl' });
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'exit 3', INPUT_RESTART_DOMAIN: 'x.pl' });
     assert.equal(r.status, 1);
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
     assert.ok(!fs.existsSync(path.join(s.live, 'index.html')));
@@ -361,7 +361,7 @@ test('e2e atomic: dry run changes nothing', { skip: !hasRsync }, () => {
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
-    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_DRY_RUN: 'true' });
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_DRY_RUN: 'true' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /deleting\s+old\.txt/);
     assert.deepEqual(fs.readdirSync(s.domain), ['public_html']);
@@ -376,8 +376,8 @@ test('e2e: preserve without atomic and shallow atomic target are rejected', () =
   try {
     const r1 = runAction(d, { INPUT_PRESERVE: '.env' });
     assert.equal(r1.status, 1);
-    assert.match(r1.stdout, /preserve can only be used with atomic/);
-    const r2 = runAction(d, { INPUT_ATOMIC: 'true', INPUT_TARGET: 'domains' });
+    assert.match(r1.stdout, /preserve can only be used with strategy: atomic/);
+    const r2 = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_TARGET: 'domains' });
     assert.equal(r2.status, 1);
     assert.match(r2.stdout, /too shallow/);
     assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
@@ -386,7 +386,7 @@ test('e2e: preserve without atomic and shallow atomic target are rejected', () =
   }
 });
 
-test('e2e: warm-up succeeds on 200, retries 5xx, fails at once on 4xx', { skip: !hasRsync }, async () => {
+test('e2e: health check succeeds on 200, retries 5xx, fails at once on 4xx, checks health_expect', { skip: !hasRsync }, async () => {
   let status = 200;
   let hits = 0;
   const server = http.createServer((req, res) => {
@@ -398,25 +398,38 @@ test('e2e: warm-up succeeds on 200, retries 5xx, fails at once on 4xx', { skip: 
   const d = setup();
   try {
     fs.mkdirSync(siteDirs(d).live, { recursive: true });
-    const ok = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    const ok = await runActionAsync(d, { INPUT_HEALTH_URL: url });
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
     assert.equal(hits, 1);
-    assert.match(ok.stdout, /Warm-up response: HTTP 200/);
+    assert.match(ok.stdout, /Health check response: HTTP 200/);
 
     status = 503;
     hits = 0;
-    const bad = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    const bad = await runActionAsync(d, { INPUT_HEALTH_URL: url });
     assert.equal(bad.status, 1);
     assert.equal(hits, 3, '5xx is retried');
-    assert.match(bad.stdout, /Warm-up failed/);
+    assert.match(bad.stdout, /Health check failed/);
 
     // 4xx will not fix itself: fail at once, without retries.
     status = 404;
     hits = 0;
-    const notFound = await runActionAsync(d, { INPUT_WARMUP_URL: url });
+    const notFound = await runActionAsync(d, { INPUT_HEALTH_URL: url });
     assert.equal(notFound.status, 1);
     assert.equal(hits, 1, '4xx is not retried');
     assert.match(notFound.stdout, /answered HTTP 404/);
+
+    // health_expect: a status range, or a text the body must contain.
+    status = 404;
+    const expected404 = await runActionAsync(d, { INPUT_HEALTH_URL: url, INPUT_HEALTH_EXPECT: '404' });
+    assert.equal(expected404.status, 0, expected404.stdout + expected404.stderr);
+    status = 200;
+    const textOk = await runActionAsync(d, { INPUT_HEALTH_URL: url, INPUT_HEALTH_EXPECT: 'ok' });
+    assert.equal(textOk.status, 0, textOk.stdout + textOk.stderr);
+    hits = 0;
+    const textMissing = await runActionAsync(d, { INPUT_HEALTH_URL: url, INPUT_HEALTH_EXPECT: 'release 42' });
+    assert.equal(textMissing.status, 1);
+    assert.equal(hits, 1, 'a missing text is not retried');
+    assert.match(textMissing.stdout, /MDD-403: Health check failed: .* without the text "release 42"/);
   } finally {
     server.close();
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -451,7 +464,7 @@ test('e2e migrate (atomic): backup first, migrate in .next, then swap', { skip: 
     const r = runAction(d, {
       ...MYSQL_INPUTS,
       GITHUB_OUTPUT: outFile,
-      INPUT_ATOMIC: 'true',
+      INPUT_STRATEGY: 'atomic',
       // Proves the backup exists before migrations run, and that they run in the new release.
       INPUT_MIGRATE_COMMAND: 'ls "$HOME"/mydevil-deploy-backups/m1111_app-*.sql.gz && pwd > migrated.txt',
     });
@@ -481,7 +494,7 @@ test('e2e migrate (atomic): failed migration keeps the old release live', { skip
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
     fs.writeFileSync(path.join(d.remote, '.my.cnf'), '[client]\n', { mode: 0o600 });
-    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_ATOMIC: 'true', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_RESTART_DOMAIN: 'x.pl' });
+    const r = runAction(d, { ...MYSQL_INPUTS, INPUT_STRATEGY: 'atomic', INPUT_MIGRATE_COMMAND: 'exit 7', INPUT_RESTART_DOMAIN: 'x.pl' });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /Migration failed.*NOT activated.*gunzip -c mydevil-deploy-backups\/m1111_app-.*\| mysql/);
     assert.equal(fs.readFileSync(path.join(s.live, 'old.txt'), 'utf8'), 'old');
@@ -522,7 +535,7 @@ for (const [engine, cred, host, ext] of [
         INPUT_DB_NAME: 'm1111_app',
         INPUT_DB_USER: 'm1111',
         INPUT_DB_BACKUP_KEEP: '1',
-        INPUT_ATOMIC: 'true',
+        INPUT_STRATEGY: 'atomic',
         INPUT_MIGRATE_COMMAND: 'touch "$HOME/migrated"',
       };
       const ok = runAction(d, inputs);
@@ -614,7 +627,7 @@ test('e2e atomic: dry run does not report preserved files as deleted', { skip: !
     fs.mkdirSync(s.live, { recursive: true });
     fs.writeFileSync(path.join(s.live, '.env'), 'SECRET=server');
     fs.writeFileSync(path.join(s.live, 'old.txt'), 'old');
-    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_PRESERVE: '.env', INPUT_DRY_RUN: 'true' });
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PRESERVE: '.env', INPUT_DRY_RUN: 'true' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /deleting\s+\.env/);
     assert.match(r.stdout, /deleting\s+old\.txt/);
@@ -626,15 +639,15 @@ test('e2e atomic: dry run does not report preserved files as deleted', { skip: !
 test('e2e atomic: target inside a web root and commands touching the live dir are rejected', () => {
   const d = setup();
   try {
-    const nested = runAction(d, { INPUT_ATOMIC: 'true', INPUT_TARGET: 'domains/x.pl/public_html/app' });
+    const nested = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_TARGET: 'domains/x.pl/public_html/app' });
     assert.equal(nested.status, 1);
     assert.match(nested.stdout, /inside a web root/);
     const live = runAction(d, {
-      INPUT_ATOMIC: 'true',
-      INPUT_POST_DEPLOY_COMMAND: 'cd /usr/home/jan/domains/x.pl/public_html && npm ci',
+      INPUT_STRATEGY: 'atomic',
+      INPUT_PREPARE_COMMAND: 'cd /usr/home/jan/domains/x.pl/public_html && npm ci',
     });
     assert.equal(live.status, 1);
-    assert.match(live.stdout, /post_deploy_command refers to the live directory/);
+    assert.match(live.stdout, /prepare_command refers to the live directory/);
     assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -647,7 +660,7 @@ test('e2e atomic: at most two copies of the site exist during deployment', { ski
     const s = siteDirs(d);
     fs.mkdirSync(s.live, { recursive: true });
     fs.mkdirSync(s.prev); // release from two deployments ago
-    const r = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'ls -a .. > ../dirs-during-deploy.txt' });
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'ls -a .. > ../dirs-during-deploy.txt' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const during = fs.readFileSync(path.join(s.domain, 'dirs-during-deploy.txt'), 'utf8').split('\n').filter((l) => l.startsWith('public_html'));
     assert.deepEqual(during.sort(), ['public_html', 'public_html.next']);
@@ -695,7 +708,7 @@ test('e2e: workflow commands are resumed even if remote output has no trailing n
   const d = setup();
   try {
     fs.mkdirSync(siteDirs(d).live, { recursive: true });
-    const r = runAction(d, { INPUT_POST_DEPLOY_COMMAND: 'printf no-newline' });
+    const r = runAction(d, { INPUT_PREPARE_COMMAND: 'printf no-newline' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const stops = r.stdout.match(/^::stop-commands::([0-9a-f]{32})$/gm) || [];
     const resumes = r.stdout.match(/^::[0-9a-f]{32}::$/gm) || [];
@@ -718,7 +731,7 @@ test('e2e atomic: excluded server data survives repeated deployments', { skip: !
     fs.mkdirSync(path.join(s.live, 'uploads', '2026'), { recursive: true });
     fs.writeFileSync(path.join(s.live, 'uploads', '2026', 'photo.jpg'), 'jpg');
     fs.writeFileSync(path.join(s.live, 'old.php'), 'old');
-    const inputs = { INPUT_ATOMIC: 'true', INPUT_EXCLUDE: 'uploads/' };
+    const inputs = { INPUT_STRATEGY: 'atomic', INPUT_EXCLUDE: 'uploads/' };
 
     const dry = runAction(d, { ...inputs, INPUT_DRY_RUN: 'true' });
     assert.equal(dry.status, 0, dry.stdout + dry.stderr);
@@ -744,9 +757,9 @@ test('e2e atomic: rebuilding a carried-over dir never touches the live release',
     fs.writeFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'v1');
     // Overwrites the carried-over file IN PLACE (like some package managers do), then adds a new one.
     const r = runAction(d, {
-      INPUT_ATOMIC: 'true',
+      INPUT_STRATEGY: 'atomic',
       INPUT_EXCLUDE: 'node_modules/',
-      INPUT_POST_DEPLOY_COMMAND: 'test -f node_modules/pkg/index.js && printf v2 > node_modules/pkg/index.js && touch node_modules/new.js',
+      INPUT_PREPARE_COMMAND: 'test -f node_modules/pkg/index.js && printf v2 > node_modules/pkg/index.js && touch node_modules/new.js',
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(fs.readFileSync(path.join(s.live, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'v2');
@@ -761,13 +774,63 @@ test('e2e atomic: rebuilding a carried-over dir never touches the live release',
 test('e2e atomic: unsafe exclude characters and ../<target> commands are rejected', () => {
   const d = setup();
   try {
-    const bad = runAction(d, { INPUT_ATOMIC: 'true', INPUT_EXCLUDE: 'a"; touch pwned; "' });
+    const bad = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_EXCLUDE: 'a"; touch pwned; "' });
     assert.equal(bad.status, 1);
     assert.match(bad.stdout, /exclude patterns may only contain/);
-    const rel = runAction(d, { INPUT_ATOMIC: 'true', INPUT_POST_DEPLOY_COMMAND: 'cd ../public_html && npm ci' });
+    const rel = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_PREPARE_COMMAND: 'cd ../public_html && npm ci' });
     assert.equal(rel.status, 1);
     assert.match(rel.stdout, /refers to the live directory/);
     assert.ok(!fs.existsSync(d.log), 'ssh must not be called');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: renamed inputs are rejected with the new name', () => {
+  const d = setup();
+  try {
+    for (const [input, hint] of [
+      ['INPUT_POST_DEPLOY_COMMAND', 'post_deploy_command is now prepare_command'],
+      ['INPUT_ATOMIC', 'atomic is now strategy: atomic'],
+      ['INPUT_WARMUP_URL', 'warmup_url is now health_url'],
+    ]) {
+      const r = runAction(d, { [input]: 'true' });
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, new RegExp(`::error::MDD-122: Input ${hint}`));
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e: strategy is atomic or sync; delete works only with sync', () => {
+  const d = setup();
+  try {
+    const bad = runAction(d, { INPUT_STRATEGY: 'blue-green' });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /MDD-123: strategy must be atomic or sync/);
+    const both = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_DELETE: 'true' });
+    assert.equal(both.status, 1);
+    assert.match(both.stdout, /MDD-123: delete works only with strategy: sync/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: after_activate_command runs in the live directory after the swap', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.live, { recursive: true });
+    const r = runAction(d, {
+      INPUT_STRATEGY: 'atomic',
+      INPUT_AFTER_ACTIVATE_COMMAND: 'pwd > activated.txt && test -e index.html && test ! -e ../public_html.next',
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(fs.readFileSync(path.join(s.live, 'activated.txt'), 'utf8'), /public_html\n$/);
+    assert.deepEqual(stepLines(r.stdout).filter((l) => l.startsWith('run')), [
+      'run upload', 'run shared', 'run activate', 'run after_activate', 'run cleanup',
+    ]);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

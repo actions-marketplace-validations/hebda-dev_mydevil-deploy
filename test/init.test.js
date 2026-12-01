@@ -32,22 +32,22 @@ test('init: atomic Node.js app, defaults accepted with Enter, only non-defaults 
   const r = init(dir, [
     's1.mydevil.net', '', 'login', 'dist', // host, port, username, source
     'y', '', '.env', // atomic, exclude, preserve
-    'domains/example.com/public_nodejs', 'npm ci --omit=dev', '', // target, post, migrate
-    '', 'https://example.com/', // restart (default from target), warm-up
+    'domains/example.com/public_nodejs', 'npm ci --omit=dev', '', // target, prepare, migrate
+    '', '', 'https://example.com/', // after_activate, restart (default from target), health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(readCfg(dir), {
     host: 's1.mydevil.net',
     username: 'login',
     source: 'dist',
-    atomic: true,
+    strategy: 'atomic',
     preserve: ['.env'],
     target: 'domains/example.com/public_nodejs',
-    post_deploy_command: 'npm ci --omit=dev',
+    prepare_command: 'npm ci --omit=dev',
     restart_domain: 'example.com',
-    warmup_url: 'https://example.com/',
+    health_url: 'https://example.com/',
   });
-  assert.match(r.stdout, /Atomic deployment\? \(atomic\)\n  Uploads into <target>\.next/);
+  assert.match(r.stdout, /Atomic deployment\? \(strategy: atomic\)\n  Uploads into <target>\.next/);
   assert.match(r.stdout, /mydevil-deploy --config mydevil-deploy\.json --dry-run/);
 });
 
@@ -58,7 +58,7 @@ test('init: invalid answers are explained and asked again', () => {
     'n', 'y', // atomic, delete
     '!.git', 'node_modules/, .env', // exclude
     'domains', 'domains/example.com/public_html', // target: too shallow for delete, then fine
-    '', '', '', '', // post, migrate, restart, warm-up
+    '', '', '', '', '', // prepare, migrate, after_activate, restart, health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /! Invalid host: not a host/);
@@ -82,21 +82,21 @@ test('init: atomic commands must not cd into the live directory; database backup
     's1.mydevil.net', '', 'login', '',
     'y', '-', '', // atomic, no excludes, no preserve
     'domains/example.com/public_nodejs',
-    'cd domains/example.com/public_nodejs && npm ci', 'npm ci', // post: rejected, then fine
+    'cd domains/example.com/public_nodejs && npm ci', 'npm ci', // prepare: rejected, then fine
     'npx prisma migrate deploy',
     'sqlite', 'mysql', 'mysql1.mydevil.net', 'm1234_app', '', '', '5', // db_backup … keep
-    '-', '', // restart: none, warm-up
+    '', '-', '', // after_activate, restart: none, health
   ]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /! In atomic mode post_deploy_command already runs inside domains\/example\.com\/public_nodejs\.next/);
+  assert.match(r.stdout, /! In atomic mode prepare_command already runs inside domains\/example\.com\/public_nodejs\.next/);
   assert.match(r.stdout, /! db_backup must be one of/);
   assert.deepEqual(readCfg(dir), {
     host: 's1.mydevil.net',
     username: 'login',
-    atomic: true,
+    strategy: 'atomic',
     exclude: [],
     target: 'domains/example.com/public_nodejs',
-    post_deploy_command: 'npm ci',
+    prepare_command: 'npm ci',
     migrate_command: 'npx prisma migrate deploy',
     db_backup: 'mysql',
     db_host: 'mysql1.mydevil.net',
@@ -114,7 +114,7 @@ test('init: an existing file is kept unless overwriting is confirmed; --output a
   assert.match(declined.stderr, /Nothing written/);
   assert.equal(fs.readFileSync(file, 'utf8'), '{"keep":"me"}');
 
-  const answers = ['s1.mydevil.net', '', 'login', '', 'n', 'n', '', 'domains/example.com/public_html', '', '', '', ''];
+  const answers = ['s1.mydevil.net', '', 'login', '', 'n', 'n', '', 'domains/example.com/public_html', '', '', '', '', ''];
   const forced = init(dir, answers, ['--force']);
   assert.equal(forced.status, 0, forced.stdout + forced.stderr);
   assert.equal(readCfg(dir).target, 'domains/example.com/public_html');
