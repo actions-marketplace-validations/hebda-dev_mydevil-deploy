@@ -31,6 +31,7 @@ deployment steps are the same everywhere.
 | `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
 | `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |
+| `src/git.js` | `source_git`: the committed state of the source | `git archive` into a fresh `0700` temporary directory, removed at the end and on cancellation; `git` and `tar` run without a shell; uncommitted changes to tracked files stop it |
 | `src/upload-guard.js` | the upload guard | the file list comes from rsync itself (same excludes), never a re-implementation of its patterns; a list longer than the read limit is an error, never a shortened check |
 | `src/report.js` | the job summary and JSON lines | every value in the Markdown summary is escaped (entities), so a file name in an error cannot change the page; JSON lines go to stdout, everything else to stderr |
 | `src/steps.js` | the order of the steps | the fixed list of [steps](steps.md); a step runs or is skipped with a reason, a failed step stops the rest |

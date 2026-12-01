@@ -53,6 +53,8 @@ ${helpEntry('--known-hosts <file>', ['known_hosts file to verify the server with
 
 What and where:
 ${helpFor('source')}
+${helpFor('source_git')}
+${helpEntry('--allow-dirty', ['With --source-git: upload the last commit even if tracked files have', 'uncommitted changes (they are left out)'])}
 ${helpFor('domain')}
 ${helpFor('target')}
 ${helpFor('strategy')}
@@ -112,6 +114,7 @@ function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
     json: { type: 'boolean' },
+    'allow-dirty': { type: 'boolean' },
     ...(unlock ? { force: { type: 'boolean' } } : {}),
     ...(rollback ? { to: { type: 'string' }, yes: { type: 'boolean', short: 'y' } } : {}),
   };

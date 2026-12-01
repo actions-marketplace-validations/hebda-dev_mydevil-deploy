@@ -50,7 +50,8 @@ What you need to do:
    PR titles, branch names) — that is classic *script injection*. It is, by design, a shell command
    executed on the server; treat it as code.
 7. Remember that whatever is in `source` ends up on the server — exclude `.env`, keys, etc. The
-   [upload guard](#upload-guard) catches the usual names, not every secret.
+   [upload guard](#upload-guard) catches the usual names, not every secret. From your own machine,
+   [`--source-git`](cli.md#uploading-the-last-commit) uploads only what is committed.
 8. **Pass the key only as a secret** (`${{ secrets.… }}`), never through a step output or a plain variable:
    the runner prints every step's `with:` inputs, and only secrets are masked automatically.
 9. **Keep application secrets out of `prepare_command` and `migrate_command`.** They are masked in the

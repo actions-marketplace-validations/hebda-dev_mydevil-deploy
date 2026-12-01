@@ -8,6 +8,7 @@
 | `ssh_private_key`     | tak      |                      | klucz prywatny (bez hasła), z `secrets` |
 | `known_hosts`         | tak      |                      | wpis(y) known_hosts serwera |
 | `source`              | nie      | `.`                  | katalog w workspace; wysyłana jest jego **zawartość** |
+| `source_git`          | nie      | `false`              | wyślij ostatni commit katalogu `source` (`git archive HEAD`) zamiast plików z dysku — zob. [Wysyłka ostatniego commita](cli.md#wysyłka-ostatniego-commita) |
 | `domain`              | nie      |                      | strona tak jak w panelu MyDevil, np. `example.com`; ustala domyślne `target`, `restart` i `health_url` |
 | `target`              | tak albo `domain` |                      | katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony |
 | `strategy`            | nie      | `atomic`             | `atomic`: wysyłka nowego wydania do `<target>.releases/<id>`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |

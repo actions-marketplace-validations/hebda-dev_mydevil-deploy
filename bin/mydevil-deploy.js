@@ -16,6 +16,7 @@ import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, mergeSettings, accessor, localFile } from '../src/cli.js';
 import { runInit } from '../src/init.js';
 import { MddError } from '../src/errors.js';
+import { exportGitSource } from '../src/git.js';
 
 const PKG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
 const IN_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
@@ -26,11 +27,17 @@ const emitJson = jsonLines((text) => process.stdout.write(text));
 const say = JSON_MODE ? (/** @type {string} */ msg) => process.stderr.write(`${msg}\n`) : info;
 
 let tmpDir = null;
+/** The commit exported for --source-git (removed at the end and on cancellation). */
+let gitDir = null;
 let currentChild = null;
 /** ssh arguments that release the server lock while this run holds it. */
 let lockRelease = null;
 
 function cleanup() {
+  if (gitDir) {
+    fs.rmSync(gitDir, { recursive: true, force: true });
+    gitDir = null;
+  }
   if (tmpDir) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
     tmpDir = null;
@@ -109,7 +116,9 @@ async function main() {
   // ~/.ssh/config (and with it a Host alias) only applies in local mode, not with MYDEVIL_SSH_KEY.
   const cfg = readConfig(accessor(settings), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY });
   const cwd = process.cwd();
-  const sourceDir = resolveSource(accessor(settings).str('source') || '.', cwd, 'the current directory');
+  let sourceDir = resolveSource(accessor(settings).str('source') || '.', cwd, 'the current directory');
+  let baseDir = cwd;
+  if (args['allow-dirty'] && !cfg.sourceGit) throw new MddError('MDD-118', '--allow-dirty needs --source-git');
 
   let sshOpts;
   let interactive = false;
@@ -167,10 +176,21 @@ async function main() {
     rollback = { to, confirm: args.yes ? undefined : confirm };
   }
 
+  // --source-git: the committed state (before the upload, so a refusal changes nothing on the server).
+  let commit = '';
+  if (cfg.sourceGit && sub === '') {
+    const exported = await exportGitSource({ sourceDir, run, allowDirty: Boolean(args['allow-dirty']) });
+    gitDir = exported.dir;
+    for (const line of exported.changes) say(`Warning: not uploaded, not committed: ${line.slice(3)}`);
+    say(`source_git: uploading commit ${exported.commit}`);
+    ({ sourceDir, commit } = exported);
+    baseDir = path.join(gitDir, 'tree');
+  }
+
   const result = await deploy({
     cfg,
     sourceDir,
-    baseDir: cwd,
+    baseDir,
     sshOpts,
     io: {
       run,
@@ -188,7 +208,7 @@ async function main() {
         lockRelease = lockArgs;
       },
     },
-    meta: { owner: `cli ${os.hostname()}`, version: PKG.version },
+    meta: { owner: `cli ${os.hostname()}`, version: PKG.version, commit },
     rollback,
   });
   if (result.dbBackupFile) say(`Database backup file: ~/${result.dbBackupFile}`);

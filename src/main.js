@@ -10,14 +10,21 @@ import { stepLogger } from './steps.js';
 import { summaryMarkdown } from './report.js';
 import { RENAMED } from './settings.js';
 import { MddError } from './errors.js';
+import { exportGitSource } from './git.js';
 
 const PKG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
 let tmpDir = null;
+/** The commit exported for source_git (removed at the end and on cancellation). */
+let gitDir = null;
 let currentChild = null;
 /** ssh arguments that release the server lock while this run holds it (see deploy's io.lock). */
 let lockRelease = null;
 
 function cleanup() {
+  if (gitDir) {
+    fs.rmSync(gitDir, { recursive: true, force: true });
+    gitDir = null;
+  }
   if (tmpDir) {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -91,13 +98,25 @@ async function main() {
   if (rollbackTo && command !== 'rollback') throw new MddError('MDD-128', 'rollback_to needs command: rollback');
   if (rollbackTo && !/^[0-9A-Za-z-]{1,64}$/.test(rollbackTo)) throw new MddError('MDD-128', `rollback_to is not a release id: "${rollbackTo}"`);
   const workspace = process.env.GITHUB_WORKSPACE;
-  const sourceDir = resolveSource(getInput('source') || '.', workspace);
+  let sourceDir = resolveSource(getInput('source') || '.', workspace);
+  let baseDir = workspace;
+  let commit = process.env.GITHUB_SHA ?? '';
 
   // --- Temporary key files (0700 / 0600) ------------------------------------
   const base = process.env.RUNNER_TEMP;
   if (!base) throw new MddError('MDD-901', 'RUNNER_TEMP is not set — this action must run on a GitHub Actions runner');
   tmpDir = writeKeyFiles(base, { privateKey, knownHosts });
   saveState('tmp_dir', tmpDir);
+
+  // --- source_git: the committed state, in RUNNER_TEMP ----------------------
+  if (cfg.sourceGit && command === 'deploy') {
+    const exported = await exportGitSource({ sourceDir, run, tmpBase: base });
+    gitDir = exported.dir;
+    if (commit && commit !== exported.commit) info(`source_git: HEAD is ${exported.commit}, not GITHUB_SHA ${commit}; uploading HEAD`);
+    info(`source_git: uploading commit ${exported.commit}`);
+    ({ sourceDir, commit } = exported);
+    baseDir = path.join(gitDir, 'tree');
+  }
 
   const sshOpts = sshOptions({
     keyFile: path.join(tmpDir, 'id_deploy'),
@@ -108,7 +127,7 @@ async function main() {
   await deploy({
     cfg,
     sourceDir,
-    baseDir: workspace,
+    baseDir,
     sshOpts,
     io: {
       run,
@@ -130,7 +149,7 @@ async function main() {
     meta: {
       owner: `github-actions ${process.env.GITHUB_REPOSITORY ?? ''} run ${process.env.GITHUB_RUN_ID ?? '?'}`,
       version: PKG.version,
-      commit: process.env.GITHUB_SHA ?? '',
+      commit,
     },
   });
 }

@@ -31,6 +31,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const user = validateUsername(get.str('username', { required: true }));
   const del = get.bool('delete');
   const dryRun = get.bool('dry_run');
+  const sourceGit = get.bool('source_git');
   const adopt = get.bool('adopt');
   const strategy = validateStrategy(get.str('strategy'));
   const atomic = strategy === 'atomic';
@@ -86,7 +87,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep, rollbackOnFailure,
+    host, port, user, target: '', del, dryRun, sourceGit, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep, rollbackOnFailure,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
