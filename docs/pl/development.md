@@ -15,6 +15,8 @@ Sprawdzany jest każdy plik zaczynający się od `// @ts-check`. Typy są zapisa
 builda, a uruchamiany kod to dokładnie kod z `src/`. `.npmrc` wyłącza skrypty instalacyjne, lockfile przypina
 każdą paczkę hashem, a `test/deps.test.js` nie przepuści niczego więcej.
 
+Mapa modułów i granice zaufania są opisane w [Architekturze](architecture.md).
+
 Testy mają trzy warstwy:
 
 | Warstwa | Gdzie | Co sprawdza |

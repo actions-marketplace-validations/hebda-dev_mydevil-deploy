@@ -2,7 +2,9 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as lib from './lib.js';
+import { getBooleanInput, getInput, getMultilineInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
+import { resolveSource } from './validate.js';
+import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 
 let tmpDir = null;
@@ -32,7 +34,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       }
     }
     cleanup();
-    lib.setFailed(`Deployment cancelled (${sig})`);
+    setFailed(`Deployment cancelled (${sig})`);
     process.exit(1);
   });
 }
@@ -42,7 +44,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
  * so e.g. a malicious file name cannot trigger a runner workflow command.
  */
 function run(cmd, args) {
-  return lib.runProcess(cmd, args, {
+  return runProcess(cmd, args, {
     stopCommands: true,
     onSpawn: (child) => {
       currentChild = child;
@@ -58,26 +60,26 @@ async function main() {
   }
 
   // --- Inputs and validation ----------------------------------------------
-  const rawKey = lib.getInput('ssh_private_key', { required: true });
-  lib.setSecret(rawKey);
-  const privateKey = lib.normalizePrivateKey(rawKey);
-  const knownHosts = lib.normalizeKnownHosts(lib.getInput('known_hosts', { required: true }));
+  const rawKey = getInput('ssh_private_key', { required: true });
+  setSecret(rawKey);
+  const privateKey = normalizePrivateKey(rawKey);
+  const knownHosts = normalizeKnownHosts(getInput('known_hosts', { required: true }));
 
   const cfg = readConfig({
-    str: (name, opts) => lib.getInput(name, opts),
-    bool: (name) => lib.getBooleanInput(name),
-    list: (name) => lib.getMultilineInput(name),
+    str: (name, opts) => getInput(name, opts),
+    bool: (name) => getBooleanInput(name),
+    list: (name) => getMultilineInput(name),
   });
   const workspace = process.env.GITHUB_WORKSPACE;
-  const sourceDir = lib.resolveSource(lib.getInput('source') || '.', workspace);
+  const sourceDir = resolveSource(getInput('source') || '.', workspace);
 
   // --- Temporary key files (0700 / 0600) ------------------------------------
   const base = process.env.RUNNER_TEMP;
   if (!base) throw new Error('RUNNER_TEMP is not set — this action must run on a GitHub Actions runner');
-  tmpDir = lib.writeKeyFiles(base, { privateKey, knownHosts });
-  lib.saveState('tmp_dir', tmpDir);
+  tmpDir = writeKeyFiles(base, { privateKey, knownHosts });
+  saveState('tmp_dir', tmpDir);
 
-  const sshOpts = lib.sshOptions({
+  const sshOpts = sshOptions({
     keyFile: path.join(tmpDir, 'id_deploy'),
     knownHostsFile: path.join(tmpDir, 'known_hosts'),
     port: cfg.port,
@@ -88,10 +90,10 @@ async function main() {
     sourceDir,
     baseDir: workspace,
     sshOpts,
-    io: { run, info: lib.info, setOutput: lib.setOutput },
+    io: { run, info, setOutput },
   });
 }
 
 main()
-  .catch((err) => lib.setFailed(err && err.message ? err.message : String(err)))
+  .catch((err) => setFailed(err && err.message ? err.message : String(err)))
   .finally(cleanup);

@@ -16,13 +16,14 @@ Integration tests (`.github/workflows/integration.yml`) run only in CI. Don't tr
 
 ## Hard rules
 
-- **Zero runtime npm dependencies.** Node.js built-ins only; `src/lib.js` replaces `@actions/core`.
+- **Zero runtime npm dependencies.** Node.js built-ins only; `src/workflow.js` replaces `@actions/core`.
   The only devDependencies are `typescript` and `@types/node` (types of the oldest supported Node.js line),
   pinned exactly, with `package-lock.json` and `ignore-scripts=true`. `test/deps.test.js` fails otherwise.
 - **Types in JSDoc.** New and changed modules start with `// @ts-check`; no `.ts` files.
 - **No build step.** `action.yml` runs `src/main.js` (with `src/post.js` as the post step) directly on `node24`.
   Code must run on Node 22.12+ (`engines`, the CLI) and on the action's `node24`. CI tests on Node 22, 24 and 26.
 - **ESM** (`"type": "module"`).
+- **Module map and trust boundaries** are in `docs/architecture.md`; keep it in sync when moving code.
 - **Pin GitHub Actions to a full commit SHA** with a `# vX.Y.Z` comment, never to a tag.
   `test/readme-pins.test.js` checks that the SHAs in the READMEs and `docs/` examples match the workflows.
 - **Never let secrets reach logs.** Mask generated keys line by line (`::add-mask::`) before use. Never echo

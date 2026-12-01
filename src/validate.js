@@ -1,0 +1,187 @@
+// @ts-check
+// Validation of user input: strict allowlists, nothing is ever passed to a shell.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const HOSTNAME_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+const USERNAME_RE = /^[a-z_][a-z0-9_.-]{0,31}$/i;
+
+const PATH_SEGMENT_RE = /^[A-Za-z0-9._@+-]+$/;
+
+/**
+ * @param {string} host
+ * @returns {string}
+ */
+function validateHost(host) {
+  if (!HOSTNAME_RE.test(host)) throw new Error(`Invalid host: ${host}`);
+  return host.toLowerCase();
+}
+
+// A single-label name (e.g. "mydevil"), as used for a Host alias in ~/.ssh/config.
+const HOST_ALIAS_RE = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/i;
+
+/**
+ * The SSH server. With allowAlias (CLI in local mode, where ~/.ssh/config applies) a single-label
+ * Host alias is accepted too; the action ignores ~/.ssh/config, so there it would only be a typo.
+ */
+/**
+ * @param {string} host
+ * @param {{ allowAlias?: boolean }} [opts]
+ * @returns {string}
+ */
+function validateSshHost(host, { allowAlias = false } = {}) {
+  if (allowAlias && HOST_ALIAS_RE.test(host)) return host.toLowerCase();
+  try {
+    return validateHost(host);
+  } catch (e) {
+    if (allowAlias) throw new Error(`${/** @type {Error} */ (e).message} (expected a host name or a Host alias from ~/.ssh/config)`);
+    throw e;
+  }
+}
+
+/**
+ * @param {string} domain
+ * @returns {string}
+ */
+function validateDomain(domain) {
+  if (!HOSTNAME_RE.test(domain)) throw new Error(`Invalid domain: ${domain}`);
+  return domain.toLowerCase();
+}
+
+/**
+ * @param {string} port
+ * @returns {number}
+ */
+function validatePort(port) {
+  if (!/^\d{1,5}$/.test(port)) throw new Error(`Invalid port: ${port}`);
+  const n = Number(port);
+  if (n < 1 || n > 65535) throw new Error(`Invalid port: ${port}`);
+  return n;
+}
+
+/**
+ * @param {string} user
+ * @returns {string}
+ */
+function validateUsername(user) {
+  if (!USERNAME_RE.test(user)) throw new Error('Invalid username');
+  return user;
+}
+
+/**
+ * Remote target path. Only safe characters are allowed: no "..", no spaces,
+ * no "~", no shell metacharacters. Returns the path with a trailing "/".
+ */
+/**
+ * @param {string} target
+ * @param {{ allowDelete?: boolean }} [opts]
+ * @returns {string}
+ */
+function validateTarget(target, { allowDelete = false } = {}) {
+  if (typeof target !== 'string' || target === '') throw new Error('Input target must not be empty');
+  const absolute = target.startsWith('/');
+  const segments = target.split('/').filter((s) => s !== '');
+  if (segments.length === 0) throw new Error('Input target must not point to the root directory');
+  for (const seg of segments) {
+    if (!PATH_SEGMENT_RE.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-')) {
+      throw new Error(`Disallowed target path segment: "${seg}"`);
+    }
+  }
+  // Safety net: --delete on $HOME or a too shallow directory would wipe the whole account.
+  if (allowDelete) {
+    const minDepth = absolute ? 4 : 2; // e.g. /usr/home/login/x or domains/x
+    if (segments.length < minDepth) {
+      throw new Error(
+        `Refusing delete=true for a too shallow path "${target}". ` +
+          'Point to a specific directory, e.g. domains/example.com/public_html',
+      );
+    }
+  }
+  return `${absolute ? '/' : ''}${segments.join('/')}/`;
+}
+
+/**
+ * The source directory must exist and be located inside the workspace (after resolving symlinks).
+ */
+/**
+ * @param {string} source
+ * @param {string | undefined} workspace
+ * @param {string} [workspaceLabel]
+ * @returns {string}
+ */
+function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
+  if (!workspace) throw new Error(`${workspaceLabel} is not set`);
+  const wsReal = fs.realpathSync(workspace);
+  const candidate = path.resolve(wsReal, source || '.');
+  let real;
+  try {
+    real = fs.realpathSync(candidate);
+  } catch {
+    throw new Error(`Source directory does not exist: ${source}`);
+  }
+  if (real !== wsReal && !real.startsWith(wsReal + path.sep)) {
+    throw new Error(`Source directory must be inside ${workspaceLabel}`);
+  }
+  if (!fs.statSync(real).isDirectory()) throw new Error(`Source is not a directory: ${source}`);
+  return real.endsWith(path.sep) ? real : real + path.sep;
+}
+
+// Always excluded, regardless of the user's `exclude` input — uploading .git to a web root
+// would publicly expose the source code and its whole history.
+const ALWAYS_EXCLUDED = ['.git'];
+
+/**
+ * Validates user patterns and prepends the always-excluded ones (deduplicated).
+ */
+/**
+ * @param {string[]} patterns
+ * @returns {string[]}
+ */
+function validateExcludes(patterns) {
+  for (const p of patterns) {
+    if (/[\0\r\n]/.test(p)) throw new Error('Disallowed characters in exclude pattern');
+    // rsync parses rule syntax even in --exclude: "!" clears the whole list and "+ x" is an INCLUDE
+    // rule, so either could re-include .git. Plain patterns never need to start with these characters.
+    if (/^[!+-]/.test(p)) {
+      throw new Error(`exclude patterns must not start with "!", "+" or "-" (rsync rule syntax): "${p}"`);
+    }
+  }
+  // .git first: rsync uses the first matching rule.
+  return [...new Set([...ALWAYS_EXCLUDED, ...patterns])];
+}
+
+/**
+ * Warm-up URL requested from the runner after deployment (e.g. to trigger the app's cold start).
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function validateWarmupUrl(raw) {
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`Invalid warmup_url: ${raw}`);
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('warmup_url must be an http(s) URL');
+  if (u.username || u.password) throw new Error('warmup_url must not contain credentials');
+  return u.href;
+}
+
+export {
+  HOSTNAME_RE,
+  USERNAME_RE,
+  PATH_SEGMENT_RE,
+  validateHost,
+  HOST_ALIAS_RE,
+  validateSshHost,
+  validateDomain,
+  validatePort,
+  validateUsername,
+  validateTarget,
+  resolveSource,
+  ALWAYS_EXCLUDED,
+  validateExcludes,
+  validateWarmupUrl,
+};

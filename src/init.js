@@ -4,7 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import * as lib from './lib.js';
+import { resolveSource, validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateWarmupUrl } from './validate.js';
+import { atomicPaths, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { DEFAULT_EXCLUDES } from './deploy.js';
 
 /**
@@ -125,19 +127,19 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'The MyDevil server your account is on, e.g. s1.mydevil.net,',
         'or a Host alias from your ~/.ssh/config (local use only, not with MYDEVIL_SSH_KEY).',
       ],
-      check: (v) => lib.validateSshHost(v, { allowAlias: true }),
+      check: (v) => validateSshHost(v, { allowAlias: true }),
     });
     const port = await p.ask({
       title: 'SSH port (port)',
       help: ['Leave 22 unless your server uses a different one.'],
       def: '22',
-      check: (v) => (lib.validatePort(v), v),
+      check: (v) => (validatePort(v), v),
     });
     if (port !== '22') s.port = port;
     s.username = await p.ask({
       title: 'Account login (username)',
       help: ['Your MyDevil login; files are uploaded as this user.'],
-      check: lib.validateUsername,
+      check: validateUsername,
     });
 
     // --- What to upload -------------------------------------------------------------------------
@@ -145,7 +147,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       title: 'Local directory to upload (source)',
       help: ['Its contents are uploaded, relative to this directory, e.g. dist for a built site.'],
       def: '.',
-      check: (v) => (lib.resolveSource(v, cwd, 'the current directory'), v),
+      check: (v) => (resolveSource(v, cwd, 'the current directory'), v),
     });
     if (source !== '.') s.source = source;
 
@@ -173,8 +175,8 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       def: DEFAULT_EXCLUDES.join(', '),
       check: (v) => {
         const list = splitList(v);
-        const all = lib.validateExcludes(list);
-        if (s.atomic) lib.validateAtomicExcludes(all);
+        const all = validateExcludes(list);
+        if (s.atomic) validateAtomicExcludes(all);
         return list;
       },
     });
@@ -184,7 +186,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
       const preserve = await p.ask({
         title: 'Server files that win over the upload (preserve)',
         help: ['Comma-separated paths relative to the target, e.g. .env. Leave empty for none.'],
-        check: (v) => lib.validatePreserve(splitList(v)),
+        check: (v) => validatePreserve(splitList(v)),
       });
       if (preserve.length > 0) s.preserve = preserve;
     }
@@ -197,14 +199,14 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'or domains/example.com/public_nodejs (Node.js). It must already exist.',
       ],
       check: (v) => {
-        lib.validateTarget(v, { allowDelete: Boolean(s.delete || s.atomic) });
-        if (s.atomic) lib.atomicPaths(lib.validateTarget(v));
+        validateTarget(v, { allowDelete: Boolean(s.delete || s.atomic) });
+        if (s.atomic) atomicPaths(validateTarget(v));
         return v;
       },
     });
-    const paths = s.atomic ? lib.atomicPaths(lib.validateTarget(s.target)) : null;
+    const paths = s.atomic ? atomicPaths(validateTarget(s.target)) : null;
     const notLiveDir = (name) => (v) => {
-      if (v && paths && lib.refersToLiveDir(v, paths)) {
+      if (v && paths && refersToLiveDir(v, paths)) {
         throw new Error(`In atomic mode ${name} already runs inside ${paths.next}; do not cd into ${paths.live}`);
       }
       return v;
@@ -235,39 +237,39 @@ async function runInit({ input, output, cwd, file, force, validate }) {
           'none, mysql or postgresql. The password is read on the server from ~/.my.cnf or ~/.pgpass.',
         ],
         def: 'none',
-        check: (v) => lib.validateDbEngine(v) ?? 'none',
+        check: (v) => validateDbEngine(v) ?? 'none',
       });
       if (engine !== 'none') {
         s.db_backup = engine;
         s.db_host = await p.ask({
           title: 'Database host (db_host)',
           help: [`e.g. ${engine === 'mysql' ? 'mysql1.mydevil.net' : 'pgsql1.mydevil.net'}.`],
-          check: lib.validateHost,
+          check: validateHost,
         });
         s.db_name = await p.ask({
           title: 'Database name (db_name)',
           help: ['As shown in the MyDevil panel.'],
-          check: (v) => lib.validateDbIdentifier(v, 'db_name'),
+          check: (v) => validateDbIdentifier(v, 'db_name'),
         });
         const dbUser = await p.ask({
           title: 'Database user (db_user)',
           help: ['Usually the same as the database name.'],
           def: s.db_name,
-          check: (v) => lib.validateDbIdentifier(v, 'db_user'),
+          check: (v) => validateDbIdentifier(v, 'db_user'),
         });
         if (dbUser !== s.db_name) s.db_user = dbUser;
         const dir = await p.ask({
           title: 'Backup directory (db_backup_dir)',
           help: ['Relative to your home directory; never inside a public_* web root.'],
           def: 'mydevil-deploy-backups',
-          check: lib.validateBackupDir,
+          check: validateBackupDir,
         });
         if (dir !== 'mydevil-deploy-backups') s.db_backup_dir = dir;
         const keep = await p.ask({
           title: 'Backups to keep (db_backup_keep)',
           help: ['Older backups of this database are removed.'],
           def: '10',
-          check: (v) => (lib.validateBackupKeep(v), v),
+          check: (v) => (validateBackupKeep(v), v),
         });
         if (keep !== '10') s.db_backup_keep = keep;
       }
@@ -282,7 +284,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'Leave empty for PHP/static sites. "-" for none.',
       ],
       def: appDir ? domain : '',
-      check: (v) => (v === '-' ? '' : v ? lib.validateDomain(v) : ''),
+      check: (v) => (v === '-' ? '' : v ? validateDomain(v) : ''),
     });
     s.warmup_url = await p.ask({
       title: 'URL to request after deploying (warmup_url)',
@@ -290,7 +292,7 @@ async function runInit({ input, output, cwd, file, force, validate }) {
         'Checked for a 2xx/3xx answer; also spares the first visitor the cold start.',
         `e.g. https://${domain || 'example.com'}/. Leave empty to skip.`,
       ],
-      check: (v) => (v ? lib.validateWarmupUrl(v) : ''),
+      check: (v) => (v ? validateWarmupUrl(v) : ''),
     });
 
     // Drop empty and false values: the file holds only what differs from the defaults.

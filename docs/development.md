@@ -15,6 +15,8 @@ They check every file that starts with `// @ts-check`; the types are written in 
 step and the code that runs is the code in `src/`. `.npmrc` turns off install scripts, the lockfile pins
 each package with an integrity hash, and `test/deps.test.js` fails if anything else is added.
 
+The module map and the trust boundaries are described in [Architecture](architecture.md).
+
 The tests come in three layers:
 
 | Layer | Where | What it covers |

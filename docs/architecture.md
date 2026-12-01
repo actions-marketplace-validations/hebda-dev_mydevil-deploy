@@ -1,0 +1,42 @@
+# Architecture
+
+How the code is split, and where each trust boundary sits. Read this before changing anything that touches
+user input, keys, child processes or scripts that run on the server.
+
+## Entry points
+
+| File | Runs as | Does |
+|---|---|---|
+| `src/main.js` | the GitHub Action (`action.yml`, `node24`) | reads the inputs, writes the key to a private temporary directory, deploys |
+| `src/post.js` | the action's post step | removes the temporary key directory, also after a failure or a cancelled run |
+| `bin/mydevil-deploy.js` | the CLI (`npx mydevil-deploy`) | signals, `init`, key handling (ssh-agent or `MYDEVIL_SSH_KEY`), deploys |
+| `src/cli.js` | used by the CLI | command-line options, `--help`, the `--config` file, reading the merged settings |
+| `src/init.js` | `mydevil-deploy init` | the interactive wizard that writes a config file |
+
+Both the action and the CLI call `readConfig` and `deploy` in `src/deploy.js`, so validation and the
+deployment steps are the same everywhere.
+
+## Modules and trust boundaries
+
+| Module | Boundary | Rule |
+|---|---|---|
+| `src/validate.js` | input from the user (action inputs, CLI options, config file) | strict allowlists; a value that does not match is rejected, never cleaned up |
+| `src/workflow.js` | output to the GitHub runner | everything that could be read as a workflow command is escaped; secrets are masked line by line |
+| `src/ssh.js` | private keys and child processes | keys only in `0600` files in a `0700` directory; programs run without a shell, with a minimal environment |
+| `src/rsync.js` | arguments of the upload | argv arrays only; `.git` is always excluded |
+| `src/remote/sh.js` | scripts that run on the server | every path is re-checked against a strict pattern; scripts are wrapped in `sh -c '…'` and refuse quotes |
+| `src/remote/atomic.js` | atomic mode on the server | `.next`/`.prev` next to the target, never inside a web root; swap by two renames |
+| `src/remote/db.js` | database backup on the server | credentials only from `~/.my.cnf` / `~/.pgpass`, never on a command line |
+| `src/deploy.js` | the order of the steps | reads the settings through the validators and runs the steps |
+
+`src/lib.js` only re-exports these modules for the tests during the move; new code imports the modules
+directly.
+
+## Rules for changes
+
+- Runtime code uses Node.js built-in modules only (see [Development](development.md)).
+- New and changed modules start with `// @ts-check`; types are written in JSDoc, there is no build step.
+- A value from the user reaches a shell only inside a remote script, and only after a validator in
+  `src/validate.js` and the path check in `src/remote/sh.js` accepted it.
+- New behaviour comes with a test, preferably in the local end-to-end harness (`test/e2e.test.js`,
+  `test/cli.test.js`), which uses the real `rsync` with a substituted `ssh`.
