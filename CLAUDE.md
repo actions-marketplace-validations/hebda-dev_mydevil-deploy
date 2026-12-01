@@ -18,7 +18,7 @@ Integration tests (`.github/workflows/integration.yml`) run only in CI. Don't tr
 - **Zero npm dependencies.** Node.js built-ins only, no `package-lock.json`. CI fails otherwise.
   `src/lib.js` replaces `@actions/core`.
 - **No build step.** `action.yml` runs `src/main.js` (with `src/post.js` as the post step) directly on `node24`.
-  Code must run on Node 24. CI tests on Node 26.
+  Code must run on Node 22.12+ (`engines`, the CLI) and on the action's `node24`. CI tests on Node 22, 24 and 26.
 - **ESM** (`"type": "module"`).
 - **Pin GitHub Actions to a full commit SHA** with a `# vX.Y.Z` comment, never to a tag.
   `test/readme-pins.test.js` checks that the SHAs in the READMEs and `docs/` examples match the workflows.

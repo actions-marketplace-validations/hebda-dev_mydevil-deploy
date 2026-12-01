@@ -34,7 +34,7 @@ GitHub API; the log download redirect is followed without it.
 
 Runner requirements: Linux/macOS with `ssh` and `rsync` (available on `ubuntu-latest`). Windows is not supported.
 
-CI runs the tests on Node.js 26; the action itself runs on the runner's Node.js 24 runtime. Dependabot keeps the SHA-pinned actions in the
+CI runs the tests on Node.js 22, 24 and 26; the action itself runs on the runner's Node.js 24 runtime. Dependabot keeps the SHA-pinned actions in the
 workflows up to date; there are no npm packages to update. Dependabot cannot edit Markdown, so
 `test/readme-pins.test.js` fails a Dependabot pull request until the examples in the READMEs and in `docs/` use the new SHA —
 update them in the same pull request.

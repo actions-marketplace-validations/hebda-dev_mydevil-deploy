@@ -21,7 +21,9 @@ To pin to a commit instead, run it straight from GitHub:
 
 ## Requirements
 
-- Node.js 24 or newer, plus `ssh` and `rsync` on your `PATH`.
+- Node.js 22.12 or newer, plus `ssh` and `rsync` on your `PATH`. Every Node.js line is supported until its
+  end of life; the first minor release after that raises the minimum (Node.js 22: 30 April 2027), announced in the
+  release notes.
 - Linux or macOS. On Windows, use WSL. macOS ships an old or replacement `rsync`; if it rejects an
   option, install a current one (e.g. `brew install rsync`).
 - The server's host key in `~/.ssh/known_hosts` (or in a file passed with `--known-hosts`). Host key
