@@ -23,7 +23,8 @@ const STEP_NAMES = Object.freeze([
  * @typedef {{ type: 'step_start', step: string, index: number, total: number }
  *   | { type: 'step_end', step: string, ms: number, ok: boolean, code?: string }
  *   | { type: 'step_skip', step: string, reason: string, plan?: string }
- *   | { type: 'warning', message: string, code?: string }} StepEvent
+ *   | { type: 'warning', message: string, code?: string }
+ *   | { type: 'rollback', from: string, to: string, ok: boolean }} StepEvent
  *
  * A dry run reports the steps it does not run as step_skip with reason "dry run" and `plan`: what the step
  * would do in a real deployment.
@@ -109,6 +110,8 @@ function stepLogger(write, { groups }) {
       const secs = (e.ms / 1000).toFixed(1);
       if (groups) write('::endgroup::');
       write(e.ok ? `    ${e.step}: done in ${secs} s` : `    ${e.step}: failed after ${secs} s${e.code ? ` (${e.code})` : ''}`);
+    } else if (e.type === 'rollback') {
+      write(`${groups ? '::warning::' : 'Warning: '}Automatic rollback from release ${e.from} to ${e.to}: ${e.ok ? 'done' : 'not completed'}`);
     } else if (e.type === 'warning') {
       write(groups ? `::warning::${escapeData(e.message)}` : `Warning: ${e.message}`);
     } else if (e.plan) {

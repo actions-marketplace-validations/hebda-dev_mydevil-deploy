@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
 import { buildRsyncArgs } from './rsync.js';
-import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, releasesListScript, parseReleasesList, rollbackTarget, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
+import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, releasesListScript, parseReleasesList, rollbackTarget, markFailedScript, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
@@ -48,6 +48,10 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   const keepRaw = get.str('keep_releases');
   if (keepRaw && !atomic) throw new MddError('MDD-126', 'keep_releases can only be used with strategy: atomic');
   const keep = validateKeepReleases(keepRaw);
+  // rollback_on_failure: empty means true; ignored with strategy sync, which keeps no earlier release.
+  const rofRaw = get.str('rollback_on_failure').toLowerCase();
+  if (!['', 'true', 'false'].includes(rofRaw)) throw new MddError('MDD-102', 'rollback_on_failure must be true or false');
+  const rollbackOnFailure = rofRaw !== 'false';
   const allow = compileAllowFiles(get.list('allow_files') ?? []);
   if (preserve.length > 0 && !atomic) throw new MddError('MDD-111', 'preserve can only be used with strategy: atomic');
   // As given (a trailing "/" marks a directory) for the server script, and without it for everything else.
@@ -82,7 +86,7 @@ function readConfig(get, { allowHostAlias = false } = {}) {
   }
 
   const cfg = {
-    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep,
+    host, port, user, target: '', del, dryRun, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep, rollbackOnFailure,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect,
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
@@ -161,6 +165,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
   let previousId = '';
   /** @type {string} the release a rollback activates */
   let rollbackId = '';
+  /** True once the new release is live: a failure after that is rolled back (rollback_on_failure). */
+  let activated = false;
+  let rolledBackTo = '';
 
   const ssh = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command]);
   const sshCapture = (command) => io.run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
@@ -383,6 +390,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
           const id = rollback ? rollbackId : releaseId;
           const out = await sshCapture(releasesSwapScript({ ...cfg.paths, id }));
           previousId = /^PREVIOUS (\S*)/m.exec(out)?.[1] ?? '';
+          activated = true;
           io.info(`Release ${id} is live${previousId ? `; the previous one is kept in ${cfg.paths.releases}/${previousId}/` : ''}`);
         }),
       'files are live after the upload (strategy: sync)',
@@ -447,8 +455,8 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
   try {
     await runSteps(plan, emit);
   } catch (err) {
-    error = err;
-    throw err;
+    error = activated && !rollback && cfg.rollbackOnFailure ? await autoRollback(err) : err;
+    throw error;
   } finally {
     // A failed step must not leave the lock behind; releasing is best effort.
     await releaseLock().catch((e) => warn(`Could not release the lock: ${detailOf(e)}`));
@@ -460,6 +468,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
       target: cfg.target,
       release_id: dryRun ? '' : rollback ? rollbackId : releaseId,
       previous_release_id: previousId,
+      rolled_back_to: rolledBackTo,
       url: siteUrl(cfg),
       changed_files: changedFiles,
       db_backup_file: backupFile ?? '',
@@ -469,6 +478,47 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
     });
   }
   return { ...(backupFile ? { dbBackupFile: backupFile } : {}), changedFiles, url: siteUrl(cfg) };
+
+  /**
+   * A step after the swap failed (decisions M2-D5, M2-D6): marks the new release failed, swaps the previous one
+   * back in, and runs after_activate_command, the restart and the health check for it, without another
+   * rollback. Returns the error to report: the original code, with what happened appended.
+   */
+  async function autoRollback(err) {
+    const code = typeof err?.code === 'string' && /^MDD-\d{3}$/.test(err.code) ? err.code : 'MDD-401';
+    const detail = detailOf(err);
+    if (!previousId) {
+      warn(`No earlier release to roll back to: release ${releaseId} stays live.`);
+      return err;
+    }
+    const to = previousId;
+    warn(`A step after the swap failed: rolling back to release ${to}.`);
+    let swapped = false;
+    let failure = '';
+    try {
+      await ssh(markFailedScript({ dir: cfg.paths.live }));
+      await sshCapture(releasesSwapScript({ ...cfg.paths, next: `${cfg.paths.releases}/${to}`, id: to }));
+      swapped = true;
+      rolledBackTo = to;
+      io.info(`Release ${to} is live again; ${releaseId} is kept in ${cfg.paths.releases}/ and marked failed`);
+      if (afterCmd) {
+        io.info(`Running after_activate_command in ${cfg.paths.live}/ ...`);
+        await ssh(`cd ${cfg.paths.live} && ${afterCmd}`);
+      }
+      const restart = restartStep.lazy();
+      if (restart.run) await restart.run();
+      if (cfg.healthUrl) health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect) };
+    } catch (e) {
+      failure = detailOf(e);
+    }
+    emit({ type: 'rollback', from: releaseId, to, ok: !failure });
+    const outcome = !swapped
+      ? `The automatic rollback to ${to} failed (${failure}); release ${releaseId} may still be live.`
+      : failure
+        ? `Rolled back to release ${to}, but a step after the rollback failed too (${failure}); check the site.`
+        : `Rolled back: release ${to} is live again.`;
+    return new MddError(code, `${detail.replace(/\.?$/, '.')} ${outcome}`);
+  }
 }
 
 /** The website's address for the url output: https://<domain>/, or the origin of health_url. */

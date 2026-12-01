@@ -12,6 +12,7 @@
 | `target`              | tak albo `domain` |                      | katalog na serwerze, względny do `$HOME` lub absolutny; z `domain` domyślnie katalog publiczny strony |
 | `strategy`            | nie      | `atomic`             | `atomic`: wysyłka nowego wydania do `<target>.releases/<id>`, potem podmiana katalogów — patrz [Deploy atomowy](atomic.md); `sync`: wysyłka prosto do katalogu docelowego |
 | `keep_releases`       | nie      | `2`                  | tylko `strategy: atomic`: liczba poprzednich wydań w `<target>.releases` (1–20); każde to pełna kopia strony |
+| `rollback_on_failure` | nie      | `true`               | tylko `strategy: atomic`: `true` (domyślnie) albo `false` — rollback, gdy krok po podmianie się nie uda; zob. [Automatyczny rollback](rollback.md#automatyczny-rollback) |
 | `adopt`               | nie      | `false`              | zgoda na pierwszy atomowy deploy do katalogu, którego nie utworzyło narzędzie; kopia zostaje w `<target>.pre-mydevil-deploy` |
 | `delete`              | nie      | `false`              | tylko `strategy: sync`: usuń pliki nieobecne w źródle (`--delete-after`) |
 | `exclude`             | nie      | `.github/`           | wzorce rsync, po jednym w linii; zastępują domyślne. `.git` jest wykluczany **zawsze**; wzorce zaczynające się od `!`, `+` lub `-` (składnia reguł rsync) są odrzucane |

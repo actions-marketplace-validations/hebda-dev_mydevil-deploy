@@ -1312,3 +1312,73 @@ test('e2e rollback (action): an earlier release goes live again without an uploa
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('e2e auto-rollback: a failed step after the swap brings the previous release back', { skip: !hasRsync }, async () => {
+  const d = setup();
+  // The "site": 404 while the second version is live, 200 otherwise.
+  const s = siteDirs(d);
+  const server = http.createServer((req, res) => {
+    const live = fs.existsSync(path.join(s.live, 'index.html')) ? fs.readFileSync(path.join(s.live, 'index.html'), 'utf8') : '';
+    res.writeHead(live === 'v2' ? 404 : 200).end(live);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    fs.mkdirSync(s.domain, { recursive: true });
+    const summary = path.join(d.root, 'summary.md');
+    const run = (inputs) => {
+      fs.writeFileSync(summary, '');
+      return runActionAsync(d, { INPUT_STRATEGY: 'atomic', INPUT_HEALTH_URL: url, GITHUB_STEP_SUMMARY: summary, ...inputs });
+    };
+    const liveId = () => JSON.parse(fs.readFileSync(path.join(s.live, '.mydevil-deploy', 'release.json'), 'utf8')).id;
+
+    // The first deployment has nothing to go back to: it stays live and the job fails.
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'v2');
+    const first = await run({});
+    assert.equal(first.status, 1);
+    assert.match(first.stdout, /::warning::No earlier release to roll back to: release \S+ stays live\./);
+    assert.match(first.stdout, /::error::MDD-403: Health check failed/);
+    const v0 = liveId();
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'hello');
+    const ok = await run({});
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    const v1 = liveId();
+
+    // A failing health check: the previous release is live again, checked again, and the job still fails.
+    fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), 'v2');
+    const bad = await run({ INPUT_AFTER_ACTIVATE_COMMAND: 'cat index.html >> ../after.log; echo >> ../after.log' });
+    assert.equal(bad.status, 1);
+    assert.equal(liveId(), v1);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'hello');
+    assert.match(bad.stdout, new RegExp(`::error::MDD-403: Health check failed: .* Rolled back: release ${v1} is live again\\.`));
+    assert.match(bad.stdout, new RegExp(`::warning::Automatic rollback from release \\S+ to ${v1}: done`));
+    assert.match(bad.stdout, /Health check response: HTTP 404[\s\S]*Health check response: HTTP 200/);
+    assert.equal(fs.readFileSync(path.join(s.domain, 'after.log'), 'utf8'), 'v2\nhello\n', 'after_activate_command ran for both');
+    const failed = releaseIds(s).find((id) => fs.existsSync(path.join(s.releases, id, '.mydevil-deploy', 'failed')));
+    assert.ok(failed, 'the failed release is kept and marked');
+    assert.equal(fs.readFileSync(path.join(s.releases, failed, 'index.html'), 'utf8'), 'v2');
+    assert.match(fs.readFileSync(summary, 'utf8'), new RegExp(`\\| Rolled back to \\| ${v1} \\|`));
+    // A plain rollback skips the failed release: its default target is the older v0 (never rolled back, so not marked).
+    const plain = await run({ INPUT_COMMAND: 'rollback', INPUT_HEALTH_URL: 'off', INPUT_DRY_RUN: 'true' });
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+    assert.match(plain.stdout, new RegExp(`Rollback: domains/x\\.pl/public_html from release ${v1} to ${v0}`));
+
+    // A failing after_activate_command, also after the rollback: reported, but no second rollback.
+    const twice = await run({ INPUT_AFTER_ACTIVATE_COMMAND: 'exit 3', INPUT_HEALTH_URL: 'off' });
+    assert.equal(twice.status, 1);
+    assert.equal(liveId(), v1);
+    assert.match(twice.stdout, new RegExp(`MDD-401: ssh exited with 3\\. Rolled back to release ${v1}, but a step after the rollback failed too \\(ssh exited with 3\\); check the site\\.`));
+    assert.match(twice.stdout, /Automatic rollback from release \S+ to \S+: not completed/);
+
+    // rollback_on_failure: false keeps the new release live.
+    const off = await run({ INPUT_ROLLBACK_ON_FAILURE: 'false' });
+    assert.equal(off.status, 1);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v2');
+    assert.doesNotMatch(off.stdout, /Automatic rollback/);
+    const invalid = await run({ INPUT_ROLLBACK_ON_FAILURE: 'maybe' });
+    assert.match(invalid.stdout, /MDD-102: rollback_on_failure must be true or false/);
+  } finally {
+    server.close();
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

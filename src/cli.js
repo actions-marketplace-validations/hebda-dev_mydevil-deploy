@@ -57,6 +57,7 @@ ${helpFor('domain')}
 ${helpFor('target')}
 ${helpFor('strategy')}
 ${helpFor('keep_releases')}
+${helpFor('rollback_on_failure')}
 ${helpFor('adopt')}
 ${helpFor('exclude')}
 ${helpFor('allow_files')}

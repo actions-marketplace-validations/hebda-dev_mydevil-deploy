@@ -52,6 +52,7 @@ Drop `--dry-run` to deploy for real. Options use the [input](inputs.md) names in
 | `--exclude <pattern>` | `exclude`. Repeat the option for several patterns. Giving it replaces the default (`.github/`) |
 | `--strategy`, `--adopt`, `--delete`, `--dry-run` (`-n`) | `strategy` (`atomic`, the default, or `sync`), `adopt`, `delete`, `dry_run` |
 | `--keep-releases <n>` | `keep_releases` |
+| `--rollback-on-failure <true\|false>` | `rollback_on_failure` |
 | `--allow-files <pattern>` | `allow_files`, repeatable |
 | `--shared <path>` | `shared`, repeatable |
 | `--preserve <path>` | `preserve`, repeatable |
@@ -79,7 +80,8 @@ For scripts and agents, `--json` prints one JSON object per line on **stdout**. 
 | `step_end` | `step`, `ms`, `ok`, and `code` when the step failed |
 | `step_skip` | `step`, `reason`; in a dry run a step that would run has `reason: "dry run"` and `plan` |
 | `warning` | `message`, and `code` when a dry run reports a check that would stop the deployment |
-| `summary` | `ok`, `dry_run`, `strategy`, `target`, `release_id`, `previous_release_id`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (each with `step`, `status`: `done`, `failed`, `skipped`, `planned` or `not_run`, and `ms`, `reason` or `plan`), and `error` after a failure |
+| `rollback` | `from`, `to`, `ok`: an [automatic rollback](rollback.md#automatic-rollback) after a failed step |
+| `summary` | `ok`, `dry_run`, `strategy`, `target`, `release_id`, `previous_release_id`, `rolled_back_to`, `url`, `changed_files`, `db_backup_file`, `health` (`url`, `status`), `steps` (each with `step`, `status`: `done`, `failed`, `skipped`, `planned` or `not_run`, and `ms`, `reason` or `plan`), and `error` after a failure |
 | `error` | `code`, `message`; the last line when the command fails, also for an invalid option |
 
 ```text

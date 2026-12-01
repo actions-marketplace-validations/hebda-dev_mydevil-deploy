@@ -24,6 +24,9 @@ What and where:
   --strategy <atomic|sync>     atomic: upload a release to <target>.releases/<id> and swap it in (earlier
                                ones kept there); sync: upload into the target (default atomic)
   --keep-releases <n>          strategy atomic: earlier releases kept for a rollback (default 2)
+  --rollback-on-failure <true|false>
+                               strategy atomic: roll back when a step after the swap fails
+                               (default true)
   --adopt                      Allow the first atomic deployment into an existing directory
                                (a copy is kept in <target>.pre-mydevil-deploy)
   --exclude <pattern>          rsync --exclude pattern; repeatable. Replaces the default (.github/);
