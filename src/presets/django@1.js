@@ -3,7 +3,7 @@
 // the server with the chosen Python: MyDevil's numbered Pythons have no pip, so the venv is made without pip and
 // filled by the server's pip (pip --python). passenger_wsgi.py (from the repository) re-runs itself with that venv,
 // relative to its own location, so a release keeps working after the swap renames its directory (M3-D10).
-// Frozen (D16).
+// Frozen (D16). Verified on a MyDevil server with Django 5.2 and Python 3.13 (m3-config-presets-plan.md §7.2).
 import { definePreset } from './define.js';
 
 export default definePreset({

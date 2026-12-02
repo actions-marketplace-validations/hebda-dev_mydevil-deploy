@@ -179,5 +179,3 @@ In `settings.py`, set `STATIC_ROOT = BASE_DIR / "public" / "static"` and `MEDIA_
 MyDevil serves `public/` directly. Read secrets from `.env` (e.g. with `django-environ`), and put the production
 `.env` on the server at `domains/example.com/public_python.shared/.env` (mode `600`). The local `.env` is never
 uploaded.
-
-`django@1` has not been verified on a MyDevil server yet. Try it on a test subdomain first.

@@ -181,5 +181,3 @@ W `settings.py` ustaw `STATIC_ROOT = BASE_DIR / "public" / "static"` i `MEDIA_RO
 MyDevil serwuje `public/` bezpośrednio. Sekrety czytaj z `.env` (np. przez `django-environ`), a produkcyjny `.env`
 umieść na serwerze w `domains/example.com/public_python.shared/.env` (prawa `600`). Lokalny `.env` nigdy nie jest
 wysyłany.
-
-`django@1` nie został jeszcze zweryfikowany na serwerze MyDevil. Wypróbuj go najpierw na subdomenie testowej.
