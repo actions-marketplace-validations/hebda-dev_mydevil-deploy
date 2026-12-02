@@ -85,6 +85,11 @@ test('resolveSource does not escape the workspace', () => {
     assert.throws(() => lib.resolveSource('link', ws));
     assert.throws(() => lib.resolveSource('file.txt', ws));
     assert.throws(() => lib.resolveSource('nope', ws));
+    // A line break in the path could start a log line the runner reads as a workflow command.
+    fs.mkdirSync(path.join(ws, 'a\n::warning::x'));
+    fs.symlinkSync(path.join(ws, 'a\n::warning::x'), path.join(ws, 'plain'));
+    assert.throws(() => lib.resolveSource('a\n::warning::x', ws), /MDD-107: Source directory must not contain control characters/);
+    assert.throws(() => lib.resolveSource('plain', ws), /MDD-107: Source directory must not contain control characters/);
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -138,6 +143,19 @@ test('validateExcludes always excludes .git', () => {
   assert.throws(() => lib.validateExcludes(['a\nb']));
   for (const bad of ['!', '+ .git', '+ .git/***', '- x', '-x']) assert.throws(() => lib.validateExcludes([bad]), bad);
   assert.deepEqual(lib.validateExcludes(['*.log', 'node_modules/']), ['.git', '/.mydevil-deploy/', '*.log', 'node_modules/']);
+});
+
+test('runProcess with stopCommands: stderr goes into the same stream, inside stop/resume', () => {
+  // A line the program writes to stderr just before it exits must never be read by the runner after the resume line.
+  const code = `import('${path.join(import.meta.dirname, '..', 'src', 'ssh.js')}').then((m) => m.runProcess('sh', ['-c', 'echo out; echo "::warning::from stderr" >&2'], { stopCommands: true }))`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '', 'nothing goes around the stop-commands stream');
+  const lines = r.stdout.split('\n').filter(Boolean);
+  const token = /^::stop-commands::([0-9a-f]{32})$/.exec(lines[0])?.[1];
+  assert.ok(token, r.stdout);
+  assert.equal(lines.at(-1), `::${token}::`);
+  assert.ok(lines.slice(1, -1).includes('::warning::from stderr'), r.stdout);
 });
 
 test('normalizeKnownHosts', () => {
@@ -204,6 +222,12 @@ test('validatePreserve', () => {
   for (const bad of ['/etc/passwd', '../x', 'a/../b', 'a b', '$(id)', '-rf', 'a/./b', '/']) {
     assert.throws(() => lib.validatePreserve([bad]), bad);
   }
+  // The release marker describes one release: preserving or sharing it would mix up releases.
+  for (const marker of ['.mydevil-deploy', '.mydevil-deploy/', '.mydevil-deploy/release.json']) {
+    assert.throws(() => lib.validatePreserve([marker]), /MDD-111: preserve must not include ".*": \.mydevil-deploy\/ is the release marker/);
+    assert.throws(() => lib.validateShared([marker]), /MDD-127: shared must not include ".*": \.mydevil-deploy\/ is the release marker/);
+  }
+  assert.deepEqual(lib.validatePreserve(['app/.mydevil-deploy']), ['app/.mydevil-deploy'], 'only the marker at the release root');
 });
 
 test('remoteSh / assertSafeRemotePath reject shell syntax', () => {
@@ -388,7 +412,8 @@ test('atomic carry-over: allowed pattern characters and generated filters', () =
   }
   const paths = { ...lib.atomicPaths('d/x.pl/public_html/'), next: 'd/x.pl/public_html.releases/20261201-101500-ab12' };
   const script = lib.atomicCarryOverScript({ ...paths, excludes: ['.git', 'uploads/'] });
-  assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs/);
+  // The release marker describes the live release: it is excluded first, before any include.
+  assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs "--exclude=\/\.mydevil-deploy\/" "--include=\*\/"/);
   assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.releases\/20261201-101500-ab12\//);
   assert.doesNotMatch(script, /--link-dest/, 'carried-over files must be copies, not hard links');
 });
@@ -505,6 +530,20 @@ test('releasesListScript + parseReleasesList: live first, kept releases oldest f
   }
   // A broken marker line is kept with empty fields rather than failing the listing.
   assert.deepEqual(lib.parseReleasesList('REL x 0 {broken\nnoise\n').map((x) => x.id), ['x']);
+  // Markers and names are written on the server: no value may carry a line break (JSON.parse makes one of "\n"),
+  // a carriage return, ESC or another control character into a message.
+  const hostile = JSON.stringify({ id: 'a\n::error::x', time: 't\r::warning::y', commit: '\u001b]0;z\u0007', tool: 'k\u009bm' });
+  const [live, kept] = lib.parseReleasesList(`LIVE ${hostile}\nREL r\u001bx 0 ${hostile}\n`);
+  assert.deepEqual([live.id, live.time, live.commit, live.tool], ['a?::error::x', 't?::warning::y', '?]0;z?', 'k?m']);
+  assert.equal(kept.id, 'r?x');
+  assert.equal(lib.printable('ok: plain text, ł €'), 'ok: plain text, ł €', 'printable text and non-ASCII stay as they are');
+});
+
+test('lockOwner: the owner lines, one printable line, never the token', async () => {
+  const { lockOwner } = await import('../src/deploy.js');
+  assert.equal(lockOwner(['token=secret', 'owner=github-actions o/r run 7', 'since=2026-12-01']), 'owner=github-actions o/r run 7, since=2026-12-01');
+  assert.equal(lockOwner(['owner=x\r::error::y', 'since=\u001b[2J']), 'owner=x?::error::y, since=?[2J');
+  assert.equal(lockOwner([]), 'unknown owner');
 });
 
 test('rollbackTarget: --to, else the newest kept release older than the live one and not failed', () => {

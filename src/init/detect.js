@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { detectPresets } from '../presets/index.js';
+import { toolEnv } from './secrets.js';
 
 /** @typedef {'github' | 'gitlab' | 'forgejo' | 'bitbucket' | 'mydevil' | 'other' | 'none'} Platform */
 
@@ -31,7 +32,7 @@ function platformOf(url) {
 
 /** @param {string} cwd @param {string[]} args */
 function git(cwd, args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, env: toolEnv() });
   return r.status === 0 ? r.stdout.trim() : '';
 }
 

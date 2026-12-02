@@ -8,7 +8,8 @@ każdy deploy to nowe wydanie, przygotowywane obok działającego i podmieniane 
    więc przez sieć idą tylko zmiany.
 2. Wszystko, co pasuje do `exclude` (np. `uploads/`, `node_modules/`, `.env`), jest kopiowane z działającego wydania
    do nowego, więc wykluczone ścieżki należą do serwera dokładnie jak w trybie domyślnym. Ścieżki z `preserve` też są
-   kopiowane, a ich wersja z serwera zastępuje wersję z uploadu.
+   kopiowane, a ich wersja z serwera zastępuje wersję z uploadu. Znacznik wydania (`.mydevil-deploy/`) nigdy nie jest
+   kopiowany: opisuje tylko działające wydanie.
 3. `prepare_command` uruchamia się **wewnątrz nowego wydania**, zanim cokolwiek trafi na produkcję —
    np. `npm ci` nie zmienia już `node_modules` pod działającą aplikacją. Jeśli komenda się nie powiedzie,
    działająca strona pozostaje nietknięta.
@@ -111,6 +112,7 @@ Dane, które muszą przetrwać każdy deploy i nie powinny być za każdym razem
 - Symlinki są bezwzględne i wskazują fizyczną ścieżkę katalogu domowego (`/usr/home/<login>/…`), bo wydanie jest
   przenoszone między `<target>.releases/<id>` a katalogiem docelowym i symlink względny by się zepsuł.
 - Ścieżki wspólne nie są przenoszone jak ścieżki wykluczone, a ta sama ścieżka nie może być w `shared` i w `preserve`.
+  Żadne z nich nie może obejmować znacznika wydania `.mydevil-deploy/`, który należy tylko do jednego wydania.
 - **Strony PHP** czytają pliki tylko z katalogów, które wymienia opcja `php_openbasedir`; domyślnie to sam katalog
   WWW. Deploy, który zakłada `<target>.shared`, wypisuje polecenie dodające go do listy, na przykład:
 

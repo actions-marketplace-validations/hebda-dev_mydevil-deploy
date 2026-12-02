@@ -211,6 +211,10 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **The website type does not match the preset.** Choose the preset made for this website type, or change the type in the MyDevil panel (e.g. a Node.js website for node@1).
 
+### MDD-411
+
+**The lock cannot be created next to the target.** The directory that holds target (e.g. domains/example.com) must exist on the server and take new files: check target for a typo, add the website in the MyDevil panel first, or free some space if the account is over its quota.
+
 ## Databases (5xx)
 
 ### MDD-501

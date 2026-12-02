@@ -1,5 +1,6 @@
 // @ts-check
-// Building blocks of scripts that run on the server: safe paths and the sh -c wrapper.
+// Building blocks of scripts that run on the server: safe paths and the sh -c wrapper; and `printable`, for the
+// text that comes back from it.
 import { MddError } from '../errors.js';
 
 // Remote paths are built only from validated targets (see validateTarget), but every script
@@ -30,8 +31,22 @@ function remoteSh(script) {
   return `sh -c '${script}'`;
 }
 
+/**
+ * Text read back from the server (a release marker, a lock owner, a file name), made safe to quote in a message:
+ * anything running as the account can write it. Control characters become "?": a line break (also one that
+ * JSON.parse makes of "\n") or a carriage return, at which the runner splits lines too, could start a line it runs
+ * as a workflow command, and ESC could drive the user's terminal.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function printable(text) {
+  return text.replace(/[\0-\x1f\x7f-\x9f]/g, '?');
+}
+
 export {
   SAFE_REMOTE_PATH_RE,
   assertSafeRemotePath,
   remoteSh,
+  printable,
 };

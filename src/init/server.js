@@ -66,7 +66,8 @@ async function knownHostLine({ hostname, port, knownHostsFiles }, run) {
 }
 
 /**
- * A new ed25519 deploy key, without a passphrase (CI cannot type one), in a 0700 directory that `cleanup` removes.
+ * A new ed25519 deploy key, without a passphrase (CI cannot type one), in a 0700 directory that `cleanup` removes,
+ * and the process's exit too if `cleanup` was never reached (cancellation).
  * The private key is returned as text for gh/glab (stdin) or a file the user asked for; it is never printed.
  *
  * @param {{ comment: string, run: Run }} opts
@@ -75,7 +76,13 @@ async function knownHostLine({ hostname, port, knownHostsFiles }, run) {
 async function newDeployKey({ comment, run }) {
   if (!/^mydevil-deploy [A-Za-z0-9._-]+ \d{4}-\d{2}-\d{2}$/.test(comment)) throw new MddError('MDD-902', `Unsafe key comment: ${comment}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-key-'));
-  const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
+  // Also on exit: on Ctrl+C the CLI calls process.exit, which skips the caller's `finally` and would leave the key.
+  const remove = () => fs.rmSync(dir, { recursive: true, force: true });
+  process.on('exit', remove);
+  const cleanup = () => {
+    process.off('exit', remove);
+    remove();
+  };
   try {
     fs.chmodSync(dir, 0o700);
     const file = path.join(dir, 'id_ed25519');

@@ -211,6 +211,10 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Typ strony nie pasuje do presetu.** Wybierz preset dla tego typu strony albo zmień typ w panelu MyDevil (np. strona Node.js dla node@1).
 
+### MDD-411
+
+**Nie da się założyć blokady obok targetu.** Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze i przyjmować nowe pliki: sprawdź, czy w target nie ma literówki, najpierw dodaj stronę w panelu MyDevil albo zwolnij miejsce, jeśli konto przekroczyło limit.
+
 ## Bazy danych (5xx)
 
 ### MDD-501

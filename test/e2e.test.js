@@ -227,6 +227,10 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
   const d = setup();
   try {
     fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl', 'public_html'), { recursive: true });
+    // Every ssh call records its environment: the one that releases the lock on cancellation too.
+    const envLog = path.join(d.root, 'ssh.env');
+    const ssh = path.join(d.bin, 'ssh');
+    fs.writeFileSync(ssh, fs.readFileSync(ssh, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh\nenv >> '${envLog}'\n`));
     const pidFile = path.join(d.remote, 'cmd.pid');
     const stateFile = path.join(d.root, 'state');
     fs.writeFileSync(stateFile, '');
@@ -276,6 +280,9 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
     assert.equal(isAlive(), false, 'remote command still running after cancel');
     assert.deepEqual(fs.readdirSync(d.temp), [], 'key not removed after cancel');
     assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html.lock')), 'lock not released after cancel');
+    const env = fs.readFileSync(envLog, 'utf8');
+    assert.doesNotMatch(env, /INPUT_/, 'no ssh call gets the inputs');
+    assert.ok(!env.includes(FAKE_KEY_BODY), 'no ssh call gets the key (its base64 body, as the variable holds it)');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -411,6 +418,43 @@ test('e2e atomic: failing prepare_command leaves the live site untouched', { ski
     // The failed step closes its log group and names the error code; no later step starts.
     assert.deepEqual(stepLines(r.stdout), ['run preflight', 'run upload', 'run shared', 'run prepare']);
     assert.match(r.stdout, /::endgroup::\n    prepare: failed after [\d.]+ s \(MDD-401\)\n[\s\S]*::error::MDD-401: ssh exited with 3/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e atomic: the release marker is never carried over into a new release', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    fs.mkdirSync(s.domain, { recursive: true });
+    const deploy = (content, extra = {}) => {
+      fs.writeFileSync(path.join(d.ws, 'dist', 'index.html'), content);
+      return runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_HEALTH_URL: 'off', ...extra });
+    };
+    const built = { INPUT_PREPARE_COMMAND: 'echo built > built.txt' };
+    let r = deploy('v1', built);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // A release that fails before activation has no marker of its own: it must not get the live one either.
+    r = deploy('v2-broken', { INPUT_PREPARE_COMMAND: 'exit 3' });
+    assert.equal(r.status, 1);
+    const [broken] = releaseIds(s);
+    assert.ok(broken && !fs.existsSync(path.join(s.releases, broken, '.mydevil-deploy')), 'no copy of the live marker');
+    r = deploy('v3', built);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!releaseIds(s).includes(broken), 'the failed build is removed as a leftover, never kept');
+    // So the default rollback goes back to v1, not to the half-built v2.
+    r = deploy('v4', { INPUT_COMMAND: 'rollback' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v1');
+    assert.ok(fs.existsSync(path.join(s.live, 'built.txt')));
+
+    // A live release marked failed (e.g. made live again with rollback --to) does not pass the mark on.
+    fs.writeFileSync(path.join(s.live, '.mydevil-deploy', 'failed'), '');
+    r = deploy('v5', built);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.readFileSync(path.join(s.live, 'index.html'), 'utf8'), 'v5');
+    assert.ok(!fs.existsSync(path.join(s.live, '.mydevil-deploy', 'failed')), 'the new release is not marked failed');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -578,7 +622,7 @@ test('e2e migrate: missing ~/.my.cnf stops before migrations', { skip: !hasRsync
     markManaged(siteDirs(d).live); // deployed by this tool before
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /\.my\.cnf.*not found/);
+    assert.match(r.stdout, /\.my\.cnf.*not found/, 'server errors are in the stop-commands stream');
     assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')), 'migrations must not run without a backup');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -805,7 +849,7 @@ test('e2e migrate: credentials file readable by others stops the backup', { skip
     fs.chmodSync(path.join(d.remote, '.my.cnf'), 0o644);
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /readable or writable by other users\. Run: chmod 600 ~\/\.my\.cnf/);
+    assert.match(r.stdout, /readable or writable by other users\. Run: chmod 600 ~\/\.my\.cnf/);
     assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')));
     assert.deepEqual(backupFiles(d), []);
   } finally {
@@ -1066,6 +1110,52 @@ test('e2e guards: a held lock stops the deployment; unlock --force removes it', 
   }
 });
 
+test('e2e guards: a lock without an owner file, and a target whose directory is missing', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    // A deployment killed between taking the lock and writing its owner: still MDD-406, with the way out.
+    const lock = path.join(s.domain, 'public_html.lock');
+    fs.mkdirSync(lock, { recursive: true });
+    let r = runAction(d, {});
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /::error::MDD-406: Another deployment holds the lock domains\/x\.pl\/public_html\.lock \(unknown owner\)\. If it is gone, remove the lock with "mydevil-deploy unlock --force"\./);
+    r = runAction(d, { INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-406\): Another deployment holds the lock .*\(unknown owner\)/);
+    fs.rmSync(lock, { recursive: true });
+
+    // A typo in target: its directory does not exist, so the lock cannot be taken. Said so, nothing created.
+    const typo = { INPUT_TARGET: 'domains/x.lp/public_html' };
+    r = runAction(d, typo);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /::error::MDD-411: Cannot take the lock domains\/x\.lp\/public_html\.lock: domains\/x\.lp does not exist on the server\. Check target\./);
+    assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.lp')));
+    r = runAction(d, { ...typo, INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-411\): Cannot take the lock domains\/x\.lp\/public_html\.lock/);
+
+    // The directory exists but takes no new files (no write permission here; a full quota alike): mkdir's own
+    // message, never "another deployment holds the lock". Root writes anyway, so this part needs another user.
+    if (process.getuid?.() !== 0) {
+      fs.chmodSync(s.domain, 0o555);
+      try {
+        r = runAction(d, {});
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /::error::MDD-411: Cannot take the lock domains\/x\.pl\/public_html\.lock: mkdir: .*[Pp]ermission denied/);
+        assert.doesNotMatch(r.stdout, /MDD-406/);
+        r = runAction(d, { INPUT_DRY_RUN: 'true' });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-411\): Cannot take the lock domains\/x\.pl\/public_html\.lock: domains\/x\.pl is not writable\./);
+      } finally {
+        fs.chmodSync(s.domain, 0o755);
+      }
+    }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
 test('e2e guards: sync writes the marker and delete never removes it', { skip: !hasRsync }, () => {
   const d = setup();
   try {
@@ -1249,6 +1339,29 @@ test('e2e shared: seeded once, linked in every release, never copied; PHP gets t
       assert.equal(bad.status, 1);
       assert.match(bad.stdout, msg);
     }
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('e2e rollback (action): a marker written on the server cannot add a workflow command to the log', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    // Anything running as the account (e.g. a compromised website) can write the markers next to the web root.
+    for (const [dir, id, time] of [
+      [s.live, '20261202-100000-aaaa\n::error::from the live marker', '2026-12-02T10:00:00Z'],
+      [path.join(s.releases, '20261201-100000-bbbb'), '20261201-100000-bbbb', '2026-12-01T10:00:00Z\n::warning title=from the server::injected'],
+    ]) {
+      fs.mkdirSync(path.join(dir, '.mydevil-deploy'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), `${JSON.stringify({ id, time })}\n`);
+    }
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_COMMAND: 'rollback', INPUT_HEALTH_URL: 'off', INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^Rollback: domains\/x\.pl\/public_html from release 20261202-100000-aaaa\?::error::from the live marker to 20261201-100000-bbbb \(2026-12-01T10:00:00Z\?::warning title=from the server::injected\)$/m);
+    // The runner splits lines at \n and \r and trims leading space: no such line may start a workflow command.
+    const injected = r.stdout.split(/\r\n|\r|\n/).filter((l) => /^\s*::(error|warning title=from the server)::/.test(l));
+    assert.deepEqual(injected, []);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

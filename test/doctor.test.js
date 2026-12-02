@@ -115,6 +115,10 @@ test('formatFindings: a mark, the check, the code and message, the fix below, an
     '1 ok, 0 warning(s), 1 error(s)',
     '',
   ].join('\n'));
+  // A message that quotes the server (a file name, an error) stays one printable line.
+  const quoted = formatFindings([{ status: 'warning', check: 'target', message: 'holds (a\n::error::x, b\r::warning::y, \u001b[2J)' }], 'en');
+  assert.equal(quoted.split('\n')[0], '[WARN] target   holds (a?::error::x, b?::warning::y, ?[2J)');
+  assert.doesNotMatch(quoted, /[\r\u001b]/);
 });
 
 test('remoteChecks: a fake server answers each read-only command; findings for every state', async () => {
@@ -131,7 +135,7 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
     if (cmd === 'devil www list') return 'Nazwa domeny  Typ  Katalog / Adres docelowy\n\nexample.com  php  /usr/home/login/domains/example.com\n';
     if (cmd.includes('test -x')) return 'yes php84\nyes composer\n';
     if (cmd.includes('UNMANAGED')) return state.target ?? 'MANAGED\n';
-    if (cmd.includes('LOCKED')) return 'FREE\n';
+    if (cmd.includes('LOCKED')) return state.lock ?? 'FREE\n';
     if (cmd.includes('printf "LIVE "')) return state.releases ?? '';
     if (cmd.includes('du -sk')) return cmd.includes('.releases') ? '204800\n' : '102400\n';
     if (cmd.includes('df -k')) return state.free ?? '50000000\n';
@@ -167,6 +171,16 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
   assert.equal(f.find((x) => x.check === 'target').status, 'ok');
   f = await remoteChecks({ cfg: cfg({ atomic: false, shared: [], preset: null }), resolved: { runtime: {} }, capture: server({ target: 'UNMANAGED\nx\n' }), lang: 'en' });
   assert.deepEqual(statuses(f), ['ssh:ok', 'site:ok', 'target:ok', 'lock:ok', 'disk:ok']);
+
+  // The directory of the target missing (a typo in target): a deployment could not even take the lock.
+  f = await remoteChecks({ cfg: cfg(), resolved, capture: server({ target: 'MISSING\n', lock: 'NODIR\n' }), lang: 'en' });
+  const lock = f.find((x) => x.check === 'lock');
+  assert.deepEqual([lock.status, lock.code], ['error', 'MDD-411']);
+  assert.equal(lock.message, 'domains/example.com does not exist on the server: a deployment could not take the lock domains/example.com/public_html.lock');
+  f = await remoteChecks({ cfg: cfg(), resolved, capture: server({ lock: 'NOWRITE\n' }), lang: 'pl' });
+  const ro = f.find((x) => x.check === 'lock');
+  assert.deepEqual([ro.status, ro.code], ['error', 'MDD-411']);
+  assert.equal(ro.message, 'W domains/example.com nie można zapisywać: deploy nie mógłby założyć blokady domains/example.com/public_html.lock');
 
   // A failed connection ends the checks; a strange answer counts as one too.
   f = await remoteChecks({ cfg: cfg(), resolved, capture: async () => { throw new MddError('MDD-401', 'ssh exited with 255'); }, lang: 'en' });

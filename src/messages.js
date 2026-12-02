@@ -44,6 +44,14 @@ const MESSAGES = Object.freeze({
   'target.new': { en: '{target} does not exist yet or is empty; the first deployment fills it', pl: '{target} jeszcze nie istnieje albo jest pusty; pierwszy deploy go wypełni' },
   'target.unmanaged': { en: '{target} holds files that mydevil-deploy did not deploy ({entries})', pl: '{target} zawiera pliki, których nie wdrożył mydevil-deploy ({entries})' },
   'lock.free': { en: 'No deployment holds the lock', pl: 'Żaden deploy nie trzyma blokady' },
+  'lock.nodir': {
+    en: '{dir} does not exist on the server: a deployment could not take the lock {lock}',
+    pl: '{dir} nie istnieje na serwerze: deploy nie mógłby założyć blokady {lock}',
+  },
+  'lock.nowrite': {
+    en: '{dir} is not writable: a deployment could not take the lock {lock}',
+    pl: 'W {dir} nie można zapisywać: deploy nie mógłby założyć blokady {lock}',
+  },
   'lock.held': { en: '{lock} is held ({owner})', pl: 'Blokada {lock} jest zajęta ({owner})' },
   'lock.held.fix': {
     en: 'Wait for that deployment to end; if it was killed, run mydevil-deploy unlock --force.',

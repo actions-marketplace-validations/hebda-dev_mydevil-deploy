@@ -217,8 +217,24 @@ test('CLI CI mode (MYDEVIL_SSH_KEY): isolated ssh, temporary key removed, workfl
   assert.match(log, /IdentityAgent=none/);
   assert.match(r.stdout, /::add-mask::/);
   assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
-  assert.doesNotMatch(fs.readFileSync(d.envLog, 'utf8'), /MYDEVIL_SSH_KEY|FAKE-KEY/);
+  const sshEnv = fs.readFileSync(d.envLog, 'utf8');
+  assert.doesNotMatch(sshEnv, /MYDEVIL_SSH_KEY/);
+  assert.ok(!sshEnv.includes(FAKE_KEY_BODY), 'the key (its base64 body, as the variable holds it) never reaches ssh');
   assert.deepEqual(fs.readdirSync(d.temp).filter((n) => n.startsWith('mydevil-deploy-')), []);
+});
+
+test('CLI --json in GitHub Actions: workflow commands on stderr, stdout only JSON and never the key', { skip: !hasRsync }, () => {
+  const d = setup();
+  const env = { MYDEVIL_SSH_KEY: FAKE_KEY, MYDEVIL_KNOWN_HOSTS: KNOWN_HOSTS, GITHUB_ACTIONS: 'true' };
+  // A failed deployment: the key is masked and the error reported, both where the runner reads them.
+  const r = cli(d, [...BASE, '--source', 'dist', '--json', '--prepare-command', 'exit 3'], env);
+  assert.equal(r.status, 1);
+  for (const line of r.stdout.split('\n').filter(Boolean)) assert.doesNotThrow(() => JSON.parse(line), line);
+  assert.ok(!r.stdout.includes(FAKE_KEY_BODY), 'a workflow that saves the JSON lines must never save the key');
+  assert.match(r.stderr, new RegExp(`::add-mask::${FAKE_KEY_BODY.replace(/[+/]/g, '\\$&')}`));
+  assert.match(r.stderr, /::stop-commands::[0-9a-f]{32}/);
+  assert.match(r.stderr, /::error::MDD-401: ssh exited with 3/);
+  fs.rmSync(d.root, { recursive: true, force: true });
 });
 
 test('CLI never uploads group- or world-writable modes (local umask 002)', { skip: !hasRsync }, () => {

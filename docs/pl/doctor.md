@@ -46,7 +46,7 @@ albo `MYDEVIL_SSH_KEY` w CI) i tylko czyta:
 | `site` | stronę z `domain` w `devil www list` i jej typ względem presetu ([MDD-410](errors.md#mdd-410)) |
 | `runtime` | czy istnieją binarki wersji z runtime, np. `/usr/local/bin/npm24` |
 | `target` | czy mydevil-deploy już wdrożył katalog docelowy, czy pierwszy deploy potrzebuje `adopt` ([MDD-407](errors.md#mdd-407)) |
-| `lock` | czy jakiś deploy trzyma blokadę ([MDD-406](errors.md#mdd-406)) |
+| `lock` | czy jakiś deploy trzyma blokadę ([MDD-406](errors.md#mdd-406)) i czy katalog, w którym leży target, istnieje i można w nim zapisywać, żeby deploy mógł ją założyć ([MDD-411](errors.md#mdd-411)) |
 | `releases` | zachowane wydania, ich rozmiar i nieudane |
 | `disk` | wolne miejsce względem rozmiaru wydania |
 | `key` | klucze wdrożeniowe dodane przez `init`: ostrzeżenie od 14 dni przed wygaśnięciem i po nim |

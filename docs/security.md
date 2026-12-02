@@ -35,8 +35,9 @@ What the action does:
 - **No group- or world-writable files** (`--chmod=go-w`): write permission for the group and others is
   removed from every uploaded file and directory, so a local `umask 002` (775/664) does not let other users
   of the server group modify your site. Execute bits are kept.
-- **Log protection**: `rsync`/`ssh` output is wrapped in `::stop-commands::<random token>`,
-  so e.g. a file named `::add-mask::…` or remote command output cannot trigger a workflow command.
+- **Log protection**: `rsync`/`ssh` output, standard error included, is wrapped in
+  `::stop-commands::<random token>`, so e.g. a file named `::add-mask::…` or remote command output cannot
+  trigger a workflow command. Paths shown in the log (`source`) must not contain control characters.
 
 What you need to do:
 
@@ -70,6 +71,24 @@ What you need to do:
     (one job per runner) self-hosted runners, and never self-hosted runners for public repositories.
 11. Report vulnerabilities privately — see [SECURITY.md](../SECURITY.md).
 
+## Trust boundaries
+
+Where each value comes from, where it is checked, and what someone who controls it can do. The module rules
+behind this table are in [Architecture](architecture.md#modules-and-trust-boundaries).
+
+| Value | Comes from | Checked in | Whoever controls it can |
+|---|---|---|---|
+| The private key | a CI secret (`ssh_private_key`, `MYDEVIL_SSH_KEY`) or your ssh-agent | `src/ssh.js`: format, no passphrase; masked line by line | everything the key allows on the server: with `restrict` it is still a full shell on the account |
+| Settings (`host`, `target`, `exclude`, `shared`, …) | the workflow, CLI options, the config file in the repository, a preset | `src/validate.js`, `src/remote/*.js`: allowlists; every remote path is checked again when a script is built | choose the server and the directories; nothing outside the allowed characters reaches a script |
+| `prepare_command`, `migrate_command`, `after_activate_command` | the same, or a preset | not checked: they are shell commands by design | run any command on the server. Treat them, the workflow and the config file as code |
+| `known_hosts` | the workflow, `MYDEVIL_KNOWN_HOSTS`, the config file, your `known_hosts` | `src/ssh.js`: format; ssh checks the server against it, strictly | point the deployment at another server; the key then logs in there, and your files go there |
+| The files of `source` | the repository or your directory | the [upload guard](#upload-guard), `.git` and the config file never uploaded, `--safe-links` | put any file on the website |
+| Output of the server (`devil`, scripts) | the MyDevil account | `src/remote/devil.js` and `src/remote/atomic.js` parse it by fixed formats; as it is, it appears in the log only inside stop-commands; the tool quotes parts of it (a lock owner, release ids and times, an error of `mkdir`) in its own messages, with control characters replaced, so a quoted value never starts a log line | change what the tool reads about the account; never what runs locally |
+| The health check answer | the website | status and text only | make a deployment pass or roll back |
+
+Anyone who can change the workflow, the config file or the deployed branch controls the hosting account:
+protect them like the key ([Hardening the deploy key](#hardening-the-deploy-key)).
+
 ## Upload guard
 
 Before anything changes on the server, `preflight` lists the files the upload would send (a local
@@ -77,7 +96,7 @@ Before anything changes on the server, `preflight` lists the files the upload wo
 
 | Files | In a public directory | Elsewhere |
 |---|---|---|
-| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` and other SSH private keys, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (also compressed), `*.bak`, `*~` | **error** `MDD-302`, the deployment stops | warning |
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` and other SSH private keys, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, Composer's `auth.json` (next to `composer.json` or in the root of `source`), `*.tfstate`, `*.tfstate.backup`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (also compressed), `*.bak`, `*~`; in any letter case | **error** `MDD-302`, the deployment stops | warning |
 | `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | warning | warning |
 | `*.map` (source maps reveal the source code) | warning | — |
 

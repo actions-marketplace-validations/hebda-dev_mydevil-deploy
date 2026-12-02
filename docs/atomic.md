@@ -8,7 +8,8 @@ every deployment is a new release, prepared next to the live one and swapped in 
    only changed files travel over the network.
 2. Everything matching `exclude` (e.g. `uploads/`, `node_modules/`, `.env`) is copied from the live release into
    the new one, so excluded paths belong to the server exactly as in the default mode. Paths in `preserve` are
-   copied too, and their server copy replaces the uploaded one.
+   copied too, and their server copy replaces the uploaded one. The release marker (`.mydevil-deploy/`) is never
+   copied: it describes the live release only.
 3. `prepare_command` runs **inside the new release**, before anything goes live — e.g. `npm ci`
    no longer modifies `node_modules` under the running application. If it fails, the live site is untouched.
 4. Two renames swap the directories: the live `<target>` moves to `<target>.releases/<its id>`, and the new
@@ -111,6 +112,7 @@ Data that must survive every deployment and should not be copied each time (user
 - The links are absolute and point to the physical path of your home directory (`/usr/home/<login>/…`), because
   a release moves between `<target>.releases/<id>` and the target, and a relative link would break.
 - Shared paths are never carried over as excluded paths, and a path cannot be both in `shared` and in `preserve`.
+  Neither of them may include the release marker `.mydevil-deploy/`, which belongs to one release only.
 - **PHP websites** read files only inside the directories that the `php_openbasedir` option lists, by default the
   web root alone. The deployment that creates `<target>.shared` prints the command that adds it, for example:
 

@@ -45,7 +45,7 @@ on how to fix it. The exit code is 1 when there is an error and 0 otherwise, so 
 | `site` | the website of `domain` in `devil www list`, and its type against the preset ([MDD-410](errors.md#mdd-410)) |
 | `runtime` | that the binaries of the runtime versions exist, e.g. `/usr/local/bin/npm24` |
 | `target` | whether mydevil-deploy deployed the target already, or the first deployment needs `adopt` ([MDD-407](errors.md#mdd-407)) |
-| `lock` | whether a deployment holds the lock ([MDD-406](errors.md#mdd-406)) |
+| `lock` | whether a deployment holds the lock ([MDD-406](errors.md#mdd-406)), and whether the directory of the target exists and is writable, so that a deployment can take it ([MDD-411](errors.md#mdd-411)) |
 | `releases` | the kept releases, their size, and failed ones |
 | `disk` | free space against the size of a release |
 | `key` | the deploy keys `init` added: a warning from 14 days before one expires, and once it has |

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,6 +137,40 @@ test('init with the server: Laravel gets a private .env and php_openbasedir; Git
     assert.equal(fs.readFileSync(env, 'utf8'), 'APP_KEY=mine\n');
     assert.equal(fs.readFileSync(path.join(d.remote, '.ssh', 'authorized_keys'), 'utf8').trim().split('\n').length, 1);
   } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('init with the server: Ctrl+C while gh holds the key leaves no key on disk', { skip: !hasTools }, async () => {
+  const d = setup();
+  const ghPid = path.join(d.root, 'gh.pid');
+  try {
+    // gh stays busy with the key: the seconds in which a user may press Ctrl+C.
+    fs.writeFileSync(path.join(d.bin, 'gh'), `#!/bin/sh
+case "$1 $2" in "secret set") echo $$ > '${ghPid}'; exec sleep 30 ;; esac
+exit 0
+`, { mode: 0o755 });
+    const child = spawn(process.execPath, [CLI, 'init', '--yes', ...ACCOUNT], {
+      cwd: d.project, stdio: 'ignore',
+      env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: d.home, TMPDIR: d.temp },
+    });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    const keyDirs = () => fs.readdirSync(d.temp).filter((n) => n.startsWith('mydevil-deploy-key-'));
+    const deadline = Date.now() + 20000;
+    while (!fs.existsSync(ghPid) || fs.readFileSync(ghPid, 'utf8').trim() === '') {
+      if (Date.now() > deadline) throw new Error('gh secret set did not start');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(keyDirs().length, 1, 'the key is on disk while gh holds it');
+    child.kill('SIGINT');
+    assert.equal(await exited, 1);
+    assert.deepEqual(keyDirs(), [], 'Ctrl+C removes the key directory too');
+  } finally {
+    try {
+      process.kill(Number(fs.readFileSync(ghPid, 'utf8')));
+    } catch {
+      /* gh never started, or is gone */
+    }
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });

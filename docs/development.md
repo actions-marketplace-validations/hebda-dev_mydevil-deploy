@@ -56,6 +56,22 @@ update them in the same pull request.
 
 ## Releasing
 
+Before a release, check the changes since the last one against this list (the M4 review used it first):
+
+- No text from the user, a file or the server reaches a remote script without a validator and
+  `assertSafeRemotePath` / `remoteSh`; `npm test` runs the property tests (`test/property.test.js`) on them.
+- Every program runs through `spawn` without a shell. `ssh` and `rsync` get `childEnv` (no `INPUT_*`, no
+  `MYDEVIL_*`), also when the lock is released on cancellation; the local tools of `init` (`git`, `gh`) get no
+  `MYDEVIL_*`.
+- Keys exist only in `0600` files in a `0700` directory, removed also on cancellation; never in arguments or
+  in the log.
+- In the action, the output of programs (stdout and stderr) is inside `::stop-commands::`, and nothing else
+  printed can start a line with `::`: text read back from the server (markers, a lock owner, file names) goes into
+  messages only through `printable`. The job summary escapes every value. Workflow commands go only to a stream
+  the runner reads (`::add-mask::` carries the secret itself): stdout in the action, stderr with the CLI's `--json`.
+- New workflows pin actions to a full SHA, set minimal `permissions`, never use `pull_request_target`, and give
+  secrets only to jobs that run no outside code.
+
 1. Set `version` in `package.json` and the `npx --yes mydevil-deploy@…` examples in `docs/cli.md` and
    `docs/pl/cli.md` to the new version (`test/package.test.js` checks they match), and wait for green CI on `main`.
 2. Publish a GitHub release with the tag `v<version>` on that commit. For the

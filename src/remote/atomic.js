@@ -1,7 +1,7 @@
 // @ts-check
 // Atomic mode: every deployment is a release in "<target>.releases/<id>", swapped in with two renames; the
 // previous live release moves into "<target>.releases/<its id>" (design: m2-releases-plan.md, M2-D1).
-import { assertSafeRemotePath, remoteSh } from './sh.js';
+import { assertSafeRemotePath, printable, remoteSh } from './sh.js';
 import { PATH_SEGMENT_RE } from '../validate.js';
 import { MddError } from '../errors.js';
 
@@ -48,6 +48,14 @@ function refersToLiveDir(command, { live, name }) {
   );
 }
 
+// The release marker in every release: it describes that release only, so it is never carried
+// over, preserved or shared. A copy would make a release that fails before activation look finished (kept, and
+// picked by rollback), and pass a "failed" mark on to every later release.
+const MARKER_DIR = '.mydevil-deploy';
+
+/** @param {string} what @param {string} raw */
+const markerError = (what, raw) => `${what} must not include "${raw}": ${MARKER_DIR}/ is the release marker of mydevil-deploy`;
+
 // Exclude patterns are reused in a remote script in atomic mode, so they are limited to the characters
 // rsync patterns actually need (no quotes, $, backslashes, spaces or other shell syntax).
 const ATOMIC_PATTERN_RE = /^[A-Za-z0-9._@+*?/[\]-]+$/;
@@ -76,7 +84,7 @@ function validateAtomicExcludes(patterns) {
  */
 /**
  * `skip`: paths (relative to the target) that are never carried over, e.g. shared paths, which the release
- * links to instead.
+ * links to instead. Nor is the release marker (MARKER_DIR, always excluded).
  *
  * @param {{ live: string, next: string, excludes: string[], skip?: string[] }} opts
  * @returns {string}
@@ -84,8 +92,8 @@ function validateAtomicExcludes(patterns) {
 function atomicCarryOverScript({ live, next, excludes, skip = [] }) {
   [live, next].forEach(assertSafeRemotePath);
   validateAtomicExcludes(excludes);
-  // rsync uses the first matching rule, so the skipped paths go first.
-  const filters = [...validateShared(skip).map((p) => `"--exclude=/${p}"`), '"--include=*/"'];
+  // rsync uses the first matching rule, so the marker and the skipped paths go first.
+  const filters = [`"--exclude=/${MARKER_DIR}/"`, ...validateShared(skip).map((p) => `"--exclude=/${p}"`), '"--include=*/"'];
   for (const p of excludes) {
     const base = p.replace(/\/+$/, '');
     filters.push(`"--include=${p}"`, `"--include=${base}/***"`);
@@ -109,6 +117,7 @@ function validatePreserve(paths) {
   return paths.map((raw) => {
     const p = raw.replace(/\/+$/, '');
     if (p === '' || p.startsWith('/')) throw new MddError('MDD-111', `preserve paths must be relative: "${raw}"`);
+    if (p.split('/')[0] === MARKER_DIR) throw new MddError('MDD-111', markerError('preserve', raw));
     for (const seg of p.split('/')) {
       if (!PATH_SEGMENT_RE.test(seg) || seg === '.' || seg === '..' || seg.startsWith('-')) {
         throw new MddError('MDD-111', `Disallowed preserve path segment: "${seg}"`);
@@ -167,6 +176,7 @@ function legacyCheckScript({ live }) {
  */
 function validateShared(raw, preserve = []) {
   const paths = raw.map((p) => {
+    if (p.replace(/^\/+/, '').split('/')[0] === MARKER_DIR) throw new MddError('MDD-127', markerError('shared', p));
     try {
       return validatePreserve([p])[0];
     } catch {
@@ -323,9 +333,10 @@ function parseReleasesList(out) {
     const rel = /^REL (\S+) ([01]) (.*)$/.exec(line);
     const m = liveLine ? marker(liveLine[1]) : rel ? marker(rel[3]) : null;
     if (!m) continue;
-    const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v : '');
+    // Markers and directory names are written on the server: every value is quoted in messages, so printable.
+    const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? printable(v) : '');
     list.push({
-      id: rel ? rel[1] : str(m.id),
+      id: rel ? printable(rel[1]) : str(m.id),
       time: str(m.time),
       commit: str(m.commit),
       strategy: str(m.strategy),
