@@ -227,6 +227,11 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **Invalid answer in the wizard.** Answer as the question says; the wizard asks again.
 
+
+### MDD-603
+
+**init needs more answers.** Pass the flags the message names (e.g. --preset node --host s1.mydevil.net --username login --domain example.com), or run init in a terminal.
+
 ## Environment and internal safety checks (9xx)
 
 ### MDD-901

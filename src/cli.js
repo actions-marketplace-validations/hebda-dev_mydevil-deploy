@@ -81,7 +81,10 @@ ${helpFor('health_url')}
 ${helpFor('health_expect')}
 
 Setup:
-${helpEntry('init', ['Ask for each setting (with a short explanation) and write a config', 'file; --output <file> (default mydevil-deploy.json), --force to overwrite'])}
+${helpEntry('init', ['Detect the project, ask for the rest, write mydevil-deploy.json and a CI', 'workflow (GitHub, GitLab, Forgejo, Bitbucket); changes nothing on the server'])}
+${helpEntry('  --yes, -y', ['Ask nothing: take --preset, --host, --username, --env, --domain (one per', 'environment, comma-separated), --ci; a missing one is an error (also without a terminal)'])}
+${helpEntry('  --dry-run', ['Show the files and their contents, write nothing'])}
+${helpEntry('  --output, -o <file>', ['Config file (default mydevil-deploy.json; an existing one is updated);', '--force replaces it and existing CI files; --lang <en|pl>'])}
 ${helpEntry('unlock --force', ['Remove the server lock left by a deployment that was killed', '(takes the same connection settings and target or domain)'])}
 
 Config file (see https://mydevil-deploy.hebda.dev/config.html):

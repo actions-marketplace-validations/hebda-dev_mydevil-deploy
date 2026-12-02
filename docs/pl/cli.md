@@ -32,9 +32,8 @@ przypięta wersja zawsze uruchamia ten sam kod. Jeśli wolisz przypiąć konkret
 
 ## Użycie
 
-Najszybciej zacząć od interaktywnego polecenia [`init`](#tworzenie-konfiguracji-przez-init). Pyta ono
-o każde ustawienie i zapisuje plik konfiguracyjny. Wszystko można też podać jako opcje. Najpierw podgląd,
-potem deploy:
+Najszybciej zacząć od [`init`](#konfiguracja-projektu-przez-init): wykrywa projekt, pyta o resztę i zapisuje
+plik konfiguracyjny oraz workflow CI. Wszystko można też podać jako opcje. Najpierw podgląd, potem deploy:
 
 ```bash
 npx --yes mydevil-deploy@1.0.0 \
@@ -93,38 +92,47 @@ wyjście `ssh` i `rsync` trafiają na **stderr**. Format może się jeszcze zmie
 {"type":"summary","ok":true,"dry_run":false,"strategy":"atomic","target":"domains/example.com/public_html/",…}
 ```
 
-## Tworzenie konfiguracji przez `init`
+## Konfiguracja projektu przez `init`
 
 ```bash
 npx --yes mydevil-deploy@1.0.0 init
 ```
 
-`init` zadaje jedno pytanie na ustawienie, każde z jedno- lub dwuzdaniowym wyjaśnieniem:
+`init` najpierw przygląda się projektowi i pyta tylko o to, czego nie da się ustalić:
 
-- połączenie (host, port, login),
-- co wysłać (źródło, tryb atomowy albo usuwanie, wykluczenia, preserve),
-- dokąd (target),
-- co uruchomić potem (komenda przygotowania, migracje, kopia bazy, komenda po włączeniu, restart, URL health checku).
+- **Wykrywa:** platformę git (z remote `origin`), [preset](presets.md) (z plików projektu), menedżer pakietów,
+  skrypt budowania i katalog, do którego pisze, oraz istniejący `mydevil-deploy.json`.
+- **Pyta o:** preset (domyślnie wykryty), konto MyDevil w postaci `login@serwer`, środowiska (domyślnie
+  `production`) i stronę każdego z nich oraz platformę CI.
 
-Pytania, które nie mają zastosowania, są pomijane. Na przykład o usuwanie plików pyta tylko bez trybu
-atomowego, a o bazę tylko wtedy, gdy podano komendę migracji. Enter przyjmuje wartość w `[nawiasach]`.
-Elementy list oddziel przecinkami, a `-` oznacza pustą listę.
+Potem pokazuje pliki, które zapisze, i pyta jeszcze raz. Zapisuje `mydevil-deploy.json` (istniejący jest
+aktualizowany: odpowiedzi zastępują tylko to, co ustawiają, a reszta zostaje), plik CI dla platformy (zob.
+[Platformy CI](ci.md)) i, jeśli projekt ma plik `CODEOWNERS`, linie, które przypisują plik konfiguracyjny i plik
+CI tym samym właścicielom co resztę projektu. Istniejący plik CI zostaje, chyba że podasz `--force`. Na serwerze
+nic się nie zmienia, a żaden klucz nie jest ani pobierany, ani zapisywany.
 
-Każda odpowiedź jest od razu sprawdzana tymi samymi walidatorami co deployment, a błędna jest wyjaśniana
-i zadawana ponownie. Przed zapisem całość jest sprawdzana jeszcze raz. Kilka przykładów tego, co zostanie
-wychwycone:
+Bez terminala (skrypty, agenci AI, CI) albo z `--yes` `init` o nic nie pyta i bierze odpowiedzi z flag. Brak
+którejś to błąd z listą potrzebnych flag ([MDD-603](errors.md#mdd-603)), nigdy pytanie, które czeka:
 
-- target zbyt płytki dla `delete`,
-- komenda przygotowania, która przy `strategy: atomic` robi `cd` do działającego katalogu,
-- wzorzec wykluczenia niedozwolony w trybie atomowym.
+```bash
+npx --yes mydevil-deploy@1.0.0 init --yes --preset laravel --host s1.mydevil.net --username login \
+  --env production,staging --domain example.com,staging.example.com --ci github
+```
 
-Część wartości domyślnych wynika z wcześniejszych odpowiedzi. Na przykład domena do restartu jest
-podpowiadana na podstawie targetu `domains/<domena>/public_nodejs`.
+| Flaga | |
+|---|---|
+| `--preset <nazwa>` | `laravel` (najnowsza wersja) albo `laravel@1` |
+| `--host`, `--username` | konto MyDevil |
+| `--env <nazwy>` | środowiska po przecinku; pierwsze wdraża się przy każdym pushu, pozostałe ręcznie |
+| `--domain <domeny>` | strona każdego środowiska, w tej samej kolejności |
+| `--ci <platforma>` | `github`, `gitlab`, `forgejo`, `bitbucket` albo `none` (domyślnie wykryta) |
+| `--dry-run` | pokaż pliki i ich zawartość, nic nie zapisuj |
+| `--output`, `-o <plik>` | plik konfiguracyjny (domyślnie `mydevil-deploy.json`) |
+| `--force` | zacznij konfigurację od nowa i zastąp istniejące pliki CI |
+| `--lang <en\|pl>` | język pytań (domyślnie z `LANG`) |
 
-Plik zawiera tylko wartości różne od domyślnych. Trafia do `mydevil-deploy.json` albo do
-`--output <plik>` (`-o`). Istniejący plik jest zastępowany dopiero po potwierdzeniu albo z `--force`.
-`init` nigdy nie pyta o klucz SSH ani o known_hosts. Ctrl+C albo koniec wejścia przerywa kreator bez
-zapisywania czegokolwiek. Plik można commitować razem z projektem.
+Na koniec `init` wypisuje, co zostało do zrobienia: klucz hosta w pliku konfiguracyjnym, klucz wdrożeniowy jako
+sekret CI i [`doctor`](doctor.md) przed pierwszym deployem.
 
 ## Usuwanie pozostawionej blokady przez `unlock`
 

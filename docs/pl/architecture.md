@@ -11,7 +11,7 @@ dotyka danych od użytkownika, kluczy, procesów potomnych albo skryptów urucha
 | `src/post.js` | krok `post` akcji | usuwa katalog z kluczem, także po błędzie i po anulowaniu |
 | `bin/mydevil-deploy.js` | CLI (`npx mydevil-deploy`) | sygnały, `init`, obsługa klucza (ssh-agent albo `MYDEVIL_SSH_KEY`), wdrożenie |
 | `src/cli.js` | używany przez CLI | opcje wiersza poleceń, `--help`, plik `--config`, odczyt połączonych ustawień |
-| `src/init.js` | `mydevil-deploy init` | interaktywny kreator zapisujący plik konfiguracyjny |
+| `src/init.js`, `src/init/` | `mydevil-deploy init` | wykrywa projekt, pyta (tylko w terminalu), zapisuje plik konfiguracyjny i plik CI; nigdy nie zmienia serwera ani nie zapisuje klucza; każda akcja i obraz w wygenerowanych plikach są przypięte (`src/init/pins.js`, sprawdzane z workflow) |
 
 Akcja i CLI wywołują te same funkcje `readConfig` i `deploy` z `src/deploy.js`, więc walidacja i kroki
 wdrożenia są wszędzie takie same.

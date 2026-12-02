@@ -352,6 +352,13 @@ const CODES = Object.freeze({
     title: { en: 'Invalid answer in the wizard', pl: 'Nieprawidłowa odpowiedź w kreatorze' },
     fix: { en: 'Answer as the question says; the wizard asks again.', pl: 'Odpowiedz tak, jak mówi pytanie; kreator zapyta ponownie.' },
   },
+  'MDD-603': {
+    title: { en: 'init needs more answers', pl: 'init potrzebuje więcej odpowiedzi' },
+    fix: {
+      en: 'Pass the flags the message names (e.g. --preset node --host s1.mydevil.net --username login --domain example.com), or run init in a terminal.',
+      pl: 'Podaj flagi wymienione w komunikacie (np. --preset node --host s1.mydevil.net --username login --domain example.com) albo uruchom init w terminalu.',
+    },
+  },
   'MDD-901': {
     title: { en: 'Not running on a GitHub Actions runner', pl: 'Akcja nie działa na runnerze GitHub Actions' },
     fix: { en: 'Use the action in a GitHub Actions workflow; locally, use the CLI.', pl: 'Używaj akcji w workflow GitHub Actions; lokalnie używaj CLI.' },

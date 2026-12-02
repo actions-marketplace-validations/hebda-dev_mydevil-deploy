@@ -32,8 +32,8 @@ To pin to a commit instead, run it straight from GitHub:
 
 ## Usage
 
-The quickest start is the interactive [`init`](#creating-a-config-with-init) command. It asks for each
-setting and writes a config file. You can also pass everything as options. Preview first, then deploy:
+The quickest start is [`init`](#setting-up-a-project-with-init): it detects the project, asks for the rest and
+writes a config file and a CI workflow. You can also pass everything as options. Preview first, then deploy:
 
 ```bash
 npx --yes mydevil-deploy@1.0.0 \
@@ -92,38 +92,48 @@ For scripts and agents, `--json` prints one JSON object per line on **stdout**. 
 {"type":"summary","ok":true,"dry_run":false,"strategy":"atomic","target":"domains/example.com/public_html/",…}
 ```
 
-## Creating a config with `init`
+## Setting up a project with `init`
 
 ```bash
 npx --yes mydevil-deploy@1.0.0 init
 ```
 
-`init` asks one question per setting, each with a one- or two-line explanation:
+`init` looks at the project first and asks only for what it cannot find out:
 
-- the connection (host, port, login),
-- what to upload (source, atomic mode or delete, exclude, preserve),
-- where to (target),
-- what runs afterwards (prepare command, migrations, database backup, after-activate command, restart, health check URL).
+- **Detected:** the git platform (from the `origin` remote), the [preset](presets.md) (from the project's files),
+  the package manager, the build script and the directory it writes to, and an existing `mydevil-deploy.json`.
+- **Asked:** the preset (the detected one is the default), the MyDevil account as `login@server`, the
+  environments (`production` by default) and the website of each, and the CI platform.
 
-Questions that do not apply are skipped. For example, delete is asked only without atomic mode, and the
-database questions only when there is a migration command. Press Enter to accept the value in `[brackets]`.
-For lists, separate items with commas and type `-` for an empty list.
+Then it shows the files it will write and asks once more. It writes `mydevil-deploy.json` (an existing one is
+updated: the answers replace only what they set, everything else is kept), the CI file for the platform (see
+[CI platforms](ci.md)), and, if the project has a `CODEOWNERS` file, lines that give the config and the CI file
+to the same owners as the rest of the project. An existing CI file is kept unless you pass `--force`. Nothing on
+the server is changed, and no key is asked for or written.
 
-Every answer is checked at once with the same validators as a deployment, and an invalid answer is
-explained and asked again. The whole result is checked once more before anything is written. Some
-examples of what gets caught:
+Without a terminal (scripts, AI agents, CI), or with `--yes`, `init` asks nothing and takes the answers from
+flags. A missing one is an error that lists the flags it needs ([MDD-603](errors.md#mdd-603)), never a prompt
+that waits:
 
-- a target too shallow for `delete`,
-- a prepare command that `cd`s into the live directory with `strategy: atomic`,
-- an exclude pattern that atomic mode does not allow.
+```bash
+npx --yes mydevil-deploy@1.0.0 init --yes --preset laravel --host s1.mydevil.net --username login \
+  --env production,staging --domain example.com,staging.example.com --ci github
+```
 
-Some defaults are derived from earlier answers. For example, the restart domain is suggested from a
-`domains/<domain>/public_nodejs` target.
+| Flag | |
+|---|---|
+| `--preset <name>` | `laravel` (the newest version) or `laravel@1` |
+| `--host`, `--username` | the MyDevil account |
+| `--env <names>` | environments, comma-separated; the first deploys on every push, the others by hand |
+| `--domain <domains>` | the website of each environment, in the same order |
+| `--ci <platform>` | `github`, `gitlab`, `forgejo`, `bitbucket` or `none` (default: detected) |
+| `--dry-run` | show the files and their contents, write nothing |
+| `--output`, `-o <file>` | the config file (default `mydevil-deploy.json`) |
+| `--force` | start the config over and replace existing CI files |
+| `--lang <en\|pl>` | language of the questions (default: from `LANG`) |
 
-The file contains only the values that differ from the defaults. It is written to
-`mydevil-deploy.json`, or to `--output <file>` (`-o`). An existing file is replaced only after you confirm
-it or pass `--force`. `init` never asks for the SSH key or known_hosts. Ctrl+C or the end of input stops
-the wizard without writing anything. The file is meant to be committed with the project.
+When it is done, `init` lists what is left: the host key in the config file, the deploy key as a CI secret, and
+[`doctor`](doctor.md) before the first deployment.
 
 ## Removing a stale lock with `unlock`
 
