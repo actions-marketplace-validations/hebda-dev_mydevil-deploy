@@ -68,11 +68,28 @@ Aplikacja potrzebuje `package-lock.json` (dla `npm ci`). Jeśli wymaga budowania
 ją w workflow i wyślij wynik albo dodaj budowanie do własnego `prepare_command`, np.
 `{npm} ci && {npm} run build && {npm} prune --omit=dev`.
 
+## `wordpress-theme@1` i `wordpress-plugin@1`
+
+Jeden motyw albo wtyczka istniejącej strony WordPress, wysyłane do własnego katalogu. Ten katalog leży w web
+roocie, więc jest synchronizowany na miejscu (`strategy: sync`), a nie podmieniany jako wydanie. `target` jest
+wymagany i musi wskazywać katalog motywu albo wtyczki: domyślny katalog strony byłby całym web rootem.
+
+| Ustawienie | Wartość |
+|---|---|
+| typ strony | `php` |
+| `strategy` | `sync` |
+| `exclude` | `.github/`, `node_modules/` |
+| `target` | wymagany, np. `domains/example.com/public_html/wp-content/themes/<nazwa>` |
+
+`wordpress-plugin@1` ma te same ustawienia, z `target` w rodzaju
+`domains/example.com/public_html/wp-content/plugins/<nazwa>`. Dodaj `delete: true`, żeby usuwać pliki, których
+motyw albo wtyczka już nie ma.
+
 ## Jeszcze niezweryfikowane na serwerze
 
 Poniższe presety przechodzą te same lokalne testy end-to-end co pozostałe, ale ich działanie na prawdziwym
-serwerze MyDevil (cała aplikacja Laravel za przekierowaniem do `public/`, `open_basedir` przy ścieżkach
-wspólnych, motywy na miejscu) nie zostało jeszcze potwierdzone. Wypróbuj je najpierw na subdomenie testowej.
+serwerze MyDevil (cała aplikacja Laravel za przekierowaniem do `public/`, odczyt ścieżek wspólnych przez PHP
+po zmianie `php_openbasedir`) nie zostało jeszcze potwierdzone. Wypróbuj je najpierw na subdomenie testowej.
 
 ## `laravel@1`
 
@@ -117,20 +134,3 @@ Każdy deploy podmienia kod, więc zmiany zrobione w panelu administracyjnym zni
 motywy i wtyczki instaluj i aktualizuj w repozytorium, a aktualizacje z panelu wyłącz w `wp-config.php`:
 `define('DISALLOW_FILE_MODS', true);`. Tak jak przy Laravelu PHP potrzebuje `php_openbasedir` dla katalogu
 wspólnego.
-
-## `wordpress-theme@1` i `wordpress-plugin@1`
-
-Jeden motyw albo wtyczka istniejącej strony WordPress, wysyłane do własnego katalogu. Ten katalog leży w web
-roocie, więc jest synchronizowany na miejscu (`strategy: sync`), a nie podmieniany jako wydanie. `target` jest
-wymagany i musi wskazywać katalog motywu albo wtyczki: domyślny katalog strony byłby całym web rootem.
-
-| Ustawienie | Wartość |
-|---|---|
-| typ strony | `php` |
-| `strategy` | `sync` |
-| `exclude` | `.github/`, `node_modules/` |
-| `target` | wymagany, np. `domains/example.com/public_html/wp-content/themes/<nazwa>` |
-
-`wordpress-plugin@1` ma te same ustawienia, z `target` w rodzaju
-`domains/example.com/public_html/wp-content/plugins/<nazwa>`. Dodaj `delete: true`, żeby usuwać pliki, których
-motyw albo wtyczka już nie ma.

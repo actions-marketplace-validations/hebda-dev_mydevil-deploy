@@ -67,11 +67,28 @@ The application needs a `package-lock.json` (for `npm ci`). If it is built first
 it in the workflow and upload the result, or add the build to your own `prepare_command`, e.g.
 `{npm} ci && {npm} run build && {npm} prune --omit=dev`.
 
+## `wordpress-theme@1` and `wordpress-plugin@1`
+
+One theme or plugin of an existing WordPress site, uploaded into its own directory. That directory is inside the
+web root, so it is synced in place (`strategy: sync`) instead of swapped as a release. `target` is required and
+must be the theme's or plugin's directory: the website's default target would be the whole web root.
+
+| Setting | Value |
+|---|---|
+| website type | `php` |
+| `strategy` | `sync` |
+| `exclude` | `.github/`, `node_modules/` |
+| `target` | required, e.g. `domains/example.com/public_html/wp-content/themes/<name>` |
+
+`wordpress-plugin@1` has the same settings, with `target` like
+`domains/example.com/public_html/wp-content/plugins/<name>`. Add `delete: true` to remove files the theme or
+plugin no longer has.
+
 ## Not yet verified on a server
 
 The presets below pass the same local end-to-end tests as the others, but their behaviour on a real MyDevil
-server (a whole Laravel application behind the rewrite into `public/`, `open_basedir` with shared paths,
-themes in place) has not been confirmed yet. Try them on a test subdomain first.
+server (a whole Laravel application behind the rewrite into `public/`, PHP reading shared paths after the
+`php_openbasedir` change) has not been confirmed yet. Try them on a test subdomain first.
 
 ## `laravel@1`
 
@@ -115,20 +132,3 @@ A first deployment into an existing site (with `adopt`) takes both from it.
 Each deployment replaces the code, so updates made in the admin panel are lost with the next one. Install and
 update WordPress, themes and plugins in the repository, and turn the panel's updates off in `wp-config.php`:
 `define('DISALLOW_FILE_MODS', true);`. As with Laravel, PHP needs `php_openbasedir` for the shared directory.
-
-## `wordpress-theme@1` and `wordpress-plugin@1`
-
-One theme or plugin of an existing WordPress site, uploaded into its own directory. That directory is inside the
-web root, so it is synced in place (`strategy: sync`) instead of swapped as a release. `target` is required and
-must be the theme's or plugin's directory: the website's default target would be the whole web root.
-
-| Setting | Value |
-|---|---|
-| website type | `php` |
-| `strategy` | `sync` |
-| `exclude` | `.github/`, `node_modules/` |
-| `target` | required, e.g. `domains/example.com/public_html/wp-content/themes/<name>` |
-
-`wordpress-plugin@1` has the same settings, with `target` like
-`domains/example.com/public_html/wp-content/plugins/<name>`. Add `delete: true` to remove files the theme or
-plugin no longer has.
