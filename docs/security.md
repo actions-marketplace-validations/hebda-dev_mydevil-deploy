@@ -99,6 +99,11 @@ runs as that same account: **whoever can upload files to your web root can do an
 No server-side restriction fully changes that, so the most effective protection is making sure the key
 cannot leak from GitHub in the first place. The steps below do that, in order of impact.
 
+[`init`](cli.md#setting-up-a-project-with-init) follows them for you: a new key per environment, `restrict` and
+an expiry date in `authorized_keys`, the private key only in an environment secret (handed over on stdin, never
+shown), and [`doctor`](doctor.md) warning before the key expires. The protection rules of the environment are
+still yours to set.
+
 **1. Put the key in an environment, never in repository secrets.**
 Repository secrets are readable by any workflow run on any branch: anyone with write access can push a
 branch with a modified workflow that prints the key. Environment secrets are released only to jobs that

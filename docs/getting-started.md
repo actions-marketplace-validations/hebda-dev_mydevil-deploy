@@ -2,6 +2,30 @@
 
 You need a MyDevil.net account with SSH access. Don't have one yet? [Create an account on MyDevil.net with a 20% discount](https://www.mydevil.net/pp/50Z9OOPPVA).
 
+## The quick way: `init`
+
+1. **Trust the server once.** Connect with `ssh login@s1.mydevil.net` from a network you trust and compare the
+   host key fingerprint with the one MyDevil publishes. `init` copies the key you trusted into the config file;
+   it never fetches one itself.
+2. **Run `init` in your project** (with [`gh`](https://cli.github.com/) or
+   [`glab`](https://gitlab.com/gitlab-org/cli) logged in, it can store the deploy key as a CI secret for you):
+
+   ```bash
+   npx --yes mydevil-deploy@1.0.0 init
+   ```
+
+   It detects the project, asks for your account, environments and websites, reads the server (only reads),
+   and shows what it will do. After your yes it writes `mydevil-deploy.json` and the CI workflow, makes a deploy
+   key that only this project's CI holds (`restrict`, valid for 90 days), adds it to `~/.ssh/authorized_keys`,
+   prepares shared paths (a private `.env`, `php_openbasedir` for PHP), and ends with [`doctor`](doctor.md).
+3. **Commit and push** the files it lists. The push deploys.
+
+The details are in [Setting up a project with `init`](cli.md#setting-up-a-project-with-init) and
+[CI platforms](ci.md). The rest of this page does the same by hand, which helps to understand what `init` does
+or to set up a CI that `init` does not know.
+
+## By hand
+
 ## 1. A deploy-only SSH key
 
 ```bash

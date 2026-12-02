@@ -9,7 +9,7 @@ import { MddError } from './errors.js';
 /**
  * @typedef {{ stopCommands?: boolean, interactive?: boolean, agent?: boolean,
  *   onSpawn?: (child: import('node:child_process').ChildProcess) => void, capture?: boolean,
- *   captureLimit?: number, toStderr?: boolean, onLine?: (line: string) => void }} RunOptions
+ *   captureLimit?: number, toStderr?: boolean, onLine?: (line: string) => void, input?: string }} RunOptions
  */
 
 /**
@@ -163,7 +163,8 @@ function childEnv({ agent = false } = {}) {
  * wrapped in ::stop-commands::, so e.g. a malicious file name cannot trigger a runner workflow
  * command. With interactive, stdin is inherited too (ssh can ask for a key passphrase).
  * toStderr sends the program's output (and the stop-commands lines) to stderr, keeping stdout for
- * JSON lines (CLI --json). onLine also receives each line of the output that is passed through.
+ * JSON lines (CLI --json). onLine also receives each line of the output that is passed through. input is written
+ * to the program's stdin (never to its arguments), for data that must not appear in a process list.
  */
 /**
  * @param {string} cmd
@@ -173,7 +174,7 @@ function childEnv({ agent = false } = {}) {
  */
 function runProcess(cmd, args, {
   stopCommands = false, interactive = false, agent = false, onSpawn, capture = false, captureLimit = 1024 * 1024,
-  toStderr = false, onLine,
+  toStderr = false, onLine, input,
 } = {}) {
   return new Promise((resolve, reject) => {
     /** @type {Buffer[]} */
@@ -185,10 +186,14 @@ function runProcess(cmd, args, {
     const passThrough = !capture && (onLine || toStderr);
     const child = spawn(cmd, args, {
       shell: false,
-      stdio: [interactive ? 'inherit' : 'ignore', capture || onLine ? 'pipe' : toStderr ? 2 : 'inherit', 'inherit'],
+      stdio: [input !== undefined ? 'pipe' : interactive ? 'inherit' : 'ignore', capture || onLine ? 'pipe' : toStderr ? 2 : 'inherit', 'inherit'],
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
+    if (input !== undefined) {
+      child.stdin?.on('error', () => {}); // a program that exits early must not crash the tool with EPIPE
+      child.stdin?.end(input);
+    }
     let partial = '';
     if (passThrough && onLine) {
       child.stdout?.setEncoding('utf8');

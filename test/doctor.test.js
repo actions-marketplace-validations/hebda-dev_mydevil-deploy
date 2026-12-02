@@ -135,6 +135,7 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
     if (cmd.includes('printf "LIVE "')) return state.releases ?? '';
     if (cmd.includes('du -sk')) return cmd.includes('.releases') ? '204800\n' : '102400\n';
     if (cmd.includes('df -k')) return state.free ?? '50000000\n';
+    if (cmd.includes('authorized_keys')) return state.keys ?? '';
     throw new Error(`unexpected command: ${cmd}`);
   };
   const statuses = (findings) => findings.map((f) => `${f.check}:${f.status}`);
@@ -182,3 +183,23 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
   assert.equal(f[1].status, 'error');
   assert.ok(f.length > 3);
 });
+
+test('remoteChecks: deploy keys made by init, by their expiry date', async () => {
+  const { remoteChecks } = await import('../src/doctor.js');
+  const cfg = { host: 'h', user: 'u', domain: '', target: 'domains/x/public_html', paths: { releases: 'domains/x/public_html.releases' }, atomic: false, adopt: false, shared: [], preset: null };
+  const keys = [
+    'restrict,expiry-time="20270302" mydevil-deploy shop 2026-12-02',
+    'restrict,expiry-time="20261210" mydevil-deploy blog 2026-09-11',
+    'restrict,expiry-time="20261101" mydevil-deploy old 2026-08-03',
+    'restrict mydevil-deploy no-expiry 2026-01-01',
+  ].join('\n');
+  const capture = async (cmd) => (cmd === 'echo mydevil-deploy-ok' ? 'mydevil-deploy-ok' : cmd.includes('authorized_keys') ? keys : cmd.includes('UNMANAGED') ? 'MISSING' : cmd.includes('LOCKED') ? 'FREE' : '0');
+  const f = (await remoteChecks({ cfg, resolved: { runtime: {} }, capture, lang: 'en', today: new Date('2026-12-02T12:00:00Z') })).filter((x) => x.check === 'key');
+  assert.deepEqual(f.map((x) => [x.status, x.message]), [
+    ['ok', 'Deploy key "mydevil-deploy shop 2026-12-02" is valid until 2027-03-02'],
+    ['warning', 'Deploy key "mydevil-deploy blog 2026-09-11" expires on 2026-12-10 (in 8 days)'],
+    ['warning', 'Deploy key "mydevil-deploy old 2026-08-03" expired on 2026-11-01'],
+  ]);
+  assert.match(f[1].fix, /Run mydevil-deploy init again for a new key/);
+});
+

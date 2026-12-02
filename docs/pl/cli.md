@@ -105,11 +105,26 @@ npx --yes mydevil-deploy@1.0.0 init
 - **Pyta o:** preset (domyślnie wykryty), konto MyDevil w postaci `login@serwer`, środowiska (domyślnie
   `production`) i stronę każdego z nich oraz platformę CI.
 
-Potem pokazuje pliki, które zapisze, i pyta jeszcze raz. Zapisuje `mydevil-deploy.json` (istniejący jest
-aktualizowany: odpowiedzi zastępują tylko to, co ustawiają, a reszta zostaje), plik CI dla platformy (zob.
-[Platformy CI](ci.md)) i, jeśli projekt ma plik `CODEOWNERS`, linie, które przypisują plik konfiguracyjny i plik
-CI tym samym właścicielom co resztę projektu. Istniejący plik CI zostaje, chyba że podasz `--force`. Na serwerze
-nic się nie zmienia, a żaden klucz nie jest ani pobierany, ani zapisywany.
+Między pytaniami **odczytuje serwer** przez twoją konfigurację ssh (agent, `~/.ssh/config`), niczego nie
+zmieniając: klucz hosta bierze z twojego `known_hosts` (najpierw połącz się raz przez `ssh`; `init` nigdy nie
+uruchamia `ssh-keyscan`, [MDD-604](errors.md#mdd-604)), a każda strona musi istnieć na koncie i mieć typ
+presetu.
+
+Potem pokazuje pliki, które zapisze, i **zmiany na serwerze**, i pyta jeszcze raz:
+
+- `mydevil-deploy.json` z kluczem hosta (istniejący plik jest aktualizowany: odpowiedzi zastępują tylko to, co
+  ustawiają), plik CI dla platformy (zob. [Platformy CI](ci.md)) i linie w istniejącym pliku `CODEOWNERS`.
+  Istniejący plik CI zostaje, chyba że podasz `--force`.
+- **Klucz wdrożeniowy na każde środowisko**: nowy klucz ed25519 tworzony w prywatnym katalogu tymczasowym,
+  przekazywany do `gh` albo `glab` przez stdin (nigdy jako argument, nigdy nie jest wypisywany) jako sekret CI, a
+  dopiero potem dodawany do `~/.ssh/authorized_keys` jako `restrict,expiry-time="<za 90 dni>" … mydevil-deploy
+  <projekt> <data>`. Katalog jest zawsze usuwany. Bez `gh`/`glab` klucz nie powstaje, chyba że `--key-file
+  <plik>` poprosi o niego jako nowy plik 0600. [`doctor`](doctor.md) ostrzega dwa tygodnie przed wygaśnięciem.
+- Dla presetów, które współdzielą `.env` (Laravel, Django): `<target>.shared/.env` (0600), jeśli go nie ma.
+- Dla stron PHP ze ścieżkami wspólnymi: `php_openbasedir` strony ustawione na katalog docelowy i jego katalog
+  wspólny (zastępuje obecną wartość; PHP widzi ją w ciągu około 5 minut).
+
+Każdą zmianę można bezpiecznie powtórzyć. Na koniec `init` uruchamia `doctor`.
 
 Bez terminala (skrypty, agenci AI, CI) albo z `--yes` `init` o nic nie pyta i bierze odpowiedzi z flag. Brak
 którejś to błąd z listą potrzebnych flag ([MDD-603](errors.md#mdd-603)), nigdy pytanie, które czeka:
@@ -126,13 +141,16 @@ npx --yes mydevil-deploy@1.0.0 init --yes --preset laravel --host s1.mydevil.net
 | `--env <nazwy>` | środowiska po przecinku; pierwsze wdraża się przy każdym pushu, pozostałe ręcznie |
 | `--domain <domeny>` | strona każdego środowiska, w tej samej kolejności |
 | `--ci <platforma>` | `github`, `gitlab`, `forgejo`, `bitbucket` albo `none` (domyślnie wykryta) |
-| `--dry-run` | pokaż pliki i ich zawartość, nic nie zapisuj |
+| `--dry-run` | pokaż pliki, ich zawartość i zmiany na serwerze; niczego nie zmieniaj |
+| `--no-server` | nie łącz się: bez klucza hosta, sprawdzenia strony, klucza wdrożeniowego i zmian na serwerze |
+| `--no-deploy-key` | przygotuj serwer, ale nie twórz klucza wdrożeniowego |
+| `--key-file <plik>` | zapisz nowy klucz wdrożeniowy do tego pliku 0600 zamiast do `gh`/`glab` (jedno środowisko) |
 | `--output`, `-o <plik>` | plik konfiguracyjny (domyślnie `mydevil-deploy.json`) |
 | `--force` | zacznij konfigurację od nowa i zastąp istniejące pliki CI |
 | `--lang <en\|pl>` | język pytań (domyślnie z `LANG`) |
 
-Na koniec `init` wypisuje, co zostało do zrobienia: klucz hosta w pliku konfiguracyjnym, klucz wdrożeniowy jako
-sekret CI i [`doctor`](doctor.md) przed pierwszym deployem.
+Na koniec `init` wypisuje, co zostało do zrobienia, np. zapisanie pliku klucza jako sekretu CI, i polecenie `git`
+dla nowych plików.
 
 ## Usuwanie pozostawionej blokady przez `unlock`
 

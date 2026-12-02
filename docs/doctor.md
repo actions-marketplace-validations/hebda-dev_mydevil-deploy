@@ -48,6 +48,7 @@ on how to fix it. The exit code is 1 when there is an error and 0 otherwise, so 
 | `lock` | whether a deployment holds the lock ([MDD-406](errors.md#mdd-406)) |
 | `releases` | the kept releases, their size, and failed ones |
 | `disk` | free space against the size of a release |
+| `key` | the deploy keys `init` added: a warning from 14 days before one expires, and once it has |
 | `shared` | on a PHP website with `shared`: a reminder about `php_openbasedir`, which cannot be read over SSH |
 
 ## Language and JSON

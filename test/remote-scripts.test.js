@@ -21,6 +21,7 @@ import {
 } from '../src/remote/atomic.js';
 import { dbBackupScript } from '../src/remote/db.js';
 import { binariesScript, sizeScript, freeSpaceScript } from '../src/remote/doctor.js';
+import { appendAuthorizedKeyScript, sharedEnvScript, homeScript, deployKeysScript } from '../src/remote/init.js';
 import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from '../src/remote/guard.js';
 
 const REQUIRED = process.env.REQUIRE_SHELL_LINT === '1';
@@ -62,6 +63,7 @@ function scripts() {
     out[`adoption-check-${name}`] = adoptionCheckScript({ live });
     out[`adopt-${name}`] = adoptScript({ live });
     out[`doctor-size-${name}`] = sizeScript({ dir: live });
+    out[`init-shared-env-${name}`] = sharedEnvScript({ live });
     out[`atomic-preserve-${name}`] = /** @type {string} */ (
       atomicPreserveScript({ ...paths, preserve: ['.env', 'storage/app', 'config/local.json'] })
     );
@@ -80,6 +82,9 @@ function scripts() {
   }
   out['doctor-binaries'] = binariesScript({ dir: '/usr/local/bin', names: ['node24', 'npm24', 'php84', 'composer', 'python3.13', 'pip'] });
   out['doctor-free-space'] = freeSpaceScript();
+  out['init-authorized-key'] = appendAuthorizedKeyScript();
+  out['init-home'] = homeScript();
+  out['doctor-deploy-keys'] = deployKeysScript();
   return out;
 }
 
@@ -94,7 +99,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const have = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).error === undefined;
 
 test('remote scripts: generated for every configuration', () => {
-  assert.equal(files.length, 36);
+  assert.equal(files.length, 41);
 });
 
 test('remote scripts: valid POSIX sh syntax (dash -n)', (t) => {

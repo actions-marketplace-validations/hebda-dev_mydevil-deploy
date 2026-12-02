@@ -1,0 +1,196 @@
+// `mydevil-deploy init` with the server step, on a fake server: "ssh" runs the remote command locally (with $HOME
+// set to the "server" directory), ssh-keygen is real (the deploy key and the known_hosts lookup), gh and glab are
+// stubs that record their arguments and stdin. Ends with the quick start: a deployment with the key gh received.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'mydevil-deploy.js');
+const hasTools = ['rsync', 'ssh-keygen', 'git'].every((t) => spawnSync(t, t === 'ssh-keygen' ? ['-?'] : ['--version']).error === undefined);
+const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTestsOnly000000000000000000';
+
+function setup(app = 'node', sites = [['example.com', 'nodejs']]) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'init-srv-'));
+  const d = { root };
+  for (const n of ['project', 'remote', 'home', 'bin', 'temp']) {
+    d[n] = path.join(root, n);
+    fs.mkdirSync(d[n]);
+  }
+  fs.cpSync(path.join(ROOT, 'test', 'fixtures', 'apps', app), d.project, { recursive: true });
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: d.project });
+  spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/shop.git'], { cwd: d.project });
+  // The user connected once before: the host key is in their known_hosts.
+  fs.mkdirSync(path.join(d.home, '.ssh'), { mode: 0o700 });
+  fs.writeFileSync(path.join(d.home, '.ssh', 'known_hosts'), `s1.mydevil.net ${HOST_KEY}\n`);
+  fs.writeFileSync(path.join(d.bin, 'ssh'), `#!/bin/sh
+if [ "$1" = "-G" ]; then
+  printf 'hostname %s\\nport 22\\nuserknownhostsfile %s/.ssh/known_hosts\\n' "$3" "$HOME"
+  exit 0
+fi
+echo "$@" >> '${root}/ssh.log'
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -F|-i|-p|-o|-l) shift 2 ;;
+    -T|--) shift ;;
+    *) break ;;
+  esac
+done
+shift
+cd '${d.remote}' && HOME='${d.remote}' exec sh -c "$(printf '%s' "$*" | sed 's#/usr/local/bin/#${d.bin}/#g')"
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(d.bin, 'devil'), `#!/bin/sh
+if [ "$1 $2" = "www list" ]; then cat '${d.remote}/www-list.txt'; exit 0; fi
+echo "devil $*" >> '${d.remote}/devil.log'
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(d.remote, 'www-list.txt'), [
+    'Nazwa domeny                           Typ      Katalog / Adres docelowy', '',
+    ...sites.map(([dom, type]) => `${dom.padEnd(39)}${type.padEnd(9)}/usr/home/login/domains/${dom}`), '',
+  ].join('\n'));
+  for (const [dom] of sites) fs.mkdirSync(path.join(d.remote, 'domains', dom), { recursive: true });
+  for (const tool of ['gh', 'glab']) {
+    fs.writeFileSync(path.join(d.bin, tool), `#!/bin/sh
+printf '%s\\n' "$*" >> '${root}/${tool}.args'
+case "$1 $2" in "secret set"|"variable set") cat > '${root}/${tool}.stdin' ;; esac
+if [ -e '${root}/${tool}.fail' ] && [ "$1" != "--version" ]; then echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; fi
+exit 0
+`, { mode: 0o755 });
+  }
+  fs.writeFileSync(path.join(d.bin, 'npm24'), '#!/bin/sh\n', { mode: 0o755 });
+  return d;
+}
+
+function cli(d, args, env = {}) {
+  return spawnSync(process.execPath, [CLI, ...args], {
+    cwd: d.project, input: '', encoding: 'utf8',
+    env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: d.home, TMPDIR: d.temp, ...env },
+  });
+}
+
+const ACCOUNT = ['--host', 's1.mydevil.net', '--username', 'login', '--domain', 'example.com'];
+
+test('init with the server: host key from known_hosts, a restricted deploy key via gh stdin, then a deployment with it', { skip: !hasTools }, () => {
+  const d = setup();
+  try {
+    const r = cli(d, ['init', '--yes', ...ACCOUNT]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^Host key of s1\.mydevil\.net from your known_hosts: ssh-ed25519$/m);
+    assert.match(r.stdout, /^Websites on the server: example\.com \(nodejs\)$/m);
+    assert.match(r.stdout, /^ {2}deploy key for production: a line in ~\/\.ssh\/authorized_keys \(restrict, expires \d{4}-\d{2}-\d{2}\); the private key goes to GitHub \(production\)$/m);
+    assert.match(r.stdout, /^ {2}done {4}added: deploy key of production$/m);
+    assert.match(r.stdout, /^Checks \(doctor\):$/m);
+    assert.match(r.stdout, /^\[ OK \] key {6}Deploy key "mydevil-deploy project \d{4}-\d{2}-\d{2}" is valid until/m);
+
+    const cfg = JSON.parse(fs.readFileSync(path.join(d.project, 'mydevil-deploy.json'), 'utf8'));
+    assert.equal(cfg.known_hosts, `s1.mydevil.net ${HOST_KEY}`, 'the host key the user trusts, never ssh-keyscan');
+
+    // The private key went to gh on stdin only; never in an argument, never on the terminal, never left on disk.
+    const key = fs.readFileSync(path.join(d.root, 'gh.stdin'), 'utf8');
+    assert.match(key, /^-----BEGIN OPENSSH PRIVATE KEY-----\n/);
+    const ghArgs = fs.readFileSync(path.join(d.root, 'gh.args'), 'utf8');
+    assert.match(ghArgs, /^api --method PUT repos\/\{owner\}\/\{repo\}\/environments\/production --silent$/m);
+    assert.match(ghArgs, /^secret set MYDEVIL_SSH_KEY --env production$/m);
+    assert.doesNotMatch(ghArgs + r.stdout + r.stderr, /PRIVATE KEY|b3BlbnNzaC1rZXktdjE/);
+    assert.deepEqual(fs.readdirSync(d.temp), [], 'the key directory is removed');
+    assert.doesNotMatch(fs.readFileSync(path.join(d.root, 'ssh.log'), 'utf8'), /PRIVATE KEY|AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{40,} mydevil-deploy/);
+
+    // On the server: one restricted line with an expiry date, for the key gh holds.
+    const ak = fs.readFileSync(path.join(d.remote, '.ssh', 'authorized_keys'), 'utf8').trim().split('\n');
+    assert.equal(ak.length, 1);
+    assert.match(ak[0], /^restrict,expiry-time="\d{8}" ssh-ed25519 \S+ mydevil-deploy project \d{4}-\d{2}-\d{2}$/);
+    const pub = spawnSync('ssh-keygen', ['-y', '-f', '/dev/stdin'], { input: key, encoding: 'utf8' });
+    if (pub.status === 0) assert.ok(ak[0].includes(pub.stdout.trim().split(' ')[1]), 'the line holds the public half of that key');
+    assert.equal(fs.statSync(path.join(d.remote, '.ssh', 'authorized_keys')).mode & 0o777, 0o600);
+
+    // Quick start: the workflow would now run the action with this key; the CLI in CI mode does the same.
+    const deploy = cli(d, ['-c', 'mydevil-deploy.json', '--env', 'production', '--health-url', 'off'], { MYDEVIL_SSH_KEY: key });
+    assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
+    assert.ok(fs.existsSync(path.join(d.remote, 'domains', 'example.com', 'public_nodejs', 'app.js')));
+    assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart example.com');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('init with the server: Laravel gets a private .env and php_openbasedir; GitLab gets a File variable', { skip: !hasTools }, () => {
+  const d = setup('laravel', [['shop.example.com', 'php']]);
+  try {
+    const r = cli(d, ['init', '--yes', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'shop.example.com', '--ci', 'gitlab']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const env = path.join(d.remote, 'domains', 'shop.example.com', 'public_html.shared', '.env');
+    assert.equal(fs.statSync(env).mode & 0o777, 0o600);
+    assert.match(fs.readFileSync(env, 'utf8'), /^# Production settings of this website/);
+    assert.match(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8'),
+      new RegExp(`^devil www options shop\\.example\\.com php_openbasedir ${d.remote}/domains/shop\\.example\\.com/public_html:${d.remote}/domains/shop\\.example\\.com/public_html\\.shared$`, 'm'));
+    assert.match(fs.readFileSync(path.join(d.root, 'glab.args'), 'utf8'), /^variable set MYDEVIL_SSH_KEY_FILE --type file --protected --scope production$/m);
+    assert.match(fs.readFileSync(path.join(d.root, 'glab.stdin'), 'utf8'), /^-----BEGIN OPENSSH PRIVATE KEY-----/);
+
+    // Run again: nothing is added twice, the .env is kept.
+    fs.writeFileSync(env, 'APP_KEY=mine\n');
+    const again = cli(d, ['init', '--yes', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'shop.example.com', '--ci', 'gitlab', '--no-deploy-key']);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.match(again.stdout, /done {4}exists: domains\/shop\.example\.com\/public_html\.shared\/\.env/);
+    assert.equal(fs.readFileSync(env, 'utf8'), 'APP_KEY=mine\n');
+    assert.equal(fs.readFileSync(path.join(d.remote, '.ssh', 'authorized_keys'), 'utf8').trim().split('\n').length, 1);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('init with the server: unknown host key, wrong website, no gh, a failing gh, --key-file, --dry-run', { skip: !hasTools }, () => {
+  const d = setup();
+  try {
+    // The host key is not trusted yet: init never fetches one with ssh-keyscan.
+    fs.writeFileSync(path.join(d.home, '.ssh', 'known_hosts'), '');
+    let r = cli(d, ['init', '--yes', ...ACCOUNT]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /MDD-604: s1\.mydevil\.net is not in your known_hosts/);
+    fs.writeFileSync(path.join(d.home, '.ssh', 'known_hosts'), `s1.mydevil.net ${HOST_KEY}\n`);
+
+    // A website the account does not have, or of another type than the preset.
+    r = cli(d, ['init', '--yes', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'other.com']);
+    assert.match(r.stderr, /MDD-405: No website other\.com on this account/);
+    r = cli(d, ['init', '--yes', '--preset', 'php', ...ACCOUNT]);
+    assert.match(r.stderr, /MDD-410: example\.com is a "nodejs" website, but preset php@1 is made for "php" websites/);
+    assert.ok(!fs.existsSync(path.join(d.project, 'mydevil-deploy.json')), 'nothing written before the answers are valid');
+
+    // --dry-run reads the server and shows the changes, but makes none.
+    r = cli(d, ['init', '--yes', '--dry-run', ...ACCOUNT]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Changes on the server:\n {2}deploy key for production/m);
+    assert.ok(!fs.existsSync(path.join(d.remote, '.ssh')));
+    assert.ok(!fs.existsSync(path.join(d.root, 'gh.stdin')));
+
+    // gh fails: the key is not added to the server (it would be a key nobody holds), and init says so.
+    fs.writeFileSync(path.join(d.root, 'gh.fail'), '');
+    r = cli(d, ['init', '--yes', ...ACCOUNT]);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /failed  deploy key for production: .*gh api --method failed: HTTP 403/);
+    assert.match(r.stderr, /MDD-605: 1 server change\(s\) failed; the files were written/);
+    assert.ok(!fs.existsSync(path.join(d.remote, '.ssh', 'authorized_keys')));
+    assert.deepEqual(fs.readdirSync(d.temp), []);
+
+    // Without gh: no key, and the way to get one. (A stub that is "not installed": the test must never reach a real
+    // gh further down the PATH, which could be logged in to real repositories.)
+    fs.writeFileSync(path.join(d.bin, 'gh'), '#!/bin/sh\nexit 127\n', { mode: 0o755 });
+    r = cli(d, ['init', '--yes', '--force', ...ACCOUNT]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^! No deploy key is made: gh is not installed\. Pass --key-file <file>/m);
+
+    // --key-file: a new 0600 file, never over an existing one; one environment only.
+    r = cli(d, ['init', '--yes', '--force', ...ACCOUNT, '--key-file', 'deploy_key']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fs.statSync(path.join(d.project, 'deploy_key')).mode & 0o777, 0o600);
+    assert.match(r.stdout, /Store the key from deploy_key as the CI secret/);
+    r = cli(d, ['init', '--yes', '--force', ...ACCOUNT, '--key-file', 'deploy_key']);
+    assert.match(r.stdout, /failed  deploy key for production: .*: Cannot write the key file/);
+    r = cli(d, ['init', '--yes', '--force', '--host', 's1.mydevil.net', '--username', 'login', '--env', 'production,staging', '--domain', 'example.com,example.com', '--key-file', 'k2']);
+    assert.match(r.stderr, /MDD-602: --key-file works with one environment/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});

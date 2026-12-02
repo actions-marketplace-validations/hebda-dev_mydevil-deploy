@@ -81,9 +81,12 @@ ${helpFor('health_url')}
 ${helpFor('health_expect')}
 
 Setup:
-${helpEntry('init', ['Detect the project, ask for the rest, write mydevil-deploy.json and a CI', 'workflow (GitHub, GitLab, Forgejo, Bitbucket); changes nothing on the server'])}
+${helpEntry('init', ['Detect the project, ask for the rest, read the server (your ssh), then write', 'mydevil-deploy.json and a CI workflow and, after a yes, make a deploy key and set up the server'])}
 ${helpEntry('  --yes, -y', ['Ask nothing: take --preset, --host, --username, --env, --domain (one per', 'environment, comma-separated), --ci; a missing one is an error (also without a terminal)'])}
-${helpEntry('  --dry-run', ['Show the files and their contents, write nothing'])}
+${helpEntry('  --dry-run', ['Show the files, their contents and the server changes; change nothing'])}
+${helpEntry('  --no-server', ['Do not connect: no host key, website check, deploy key or server changes'])}
+${helpEntry('  --no-deploy-key', ['Connect and set up the server, but make no deploy key'])}
+${helpEntry('  --key-file <file>', ['Write the new deploy key to this 0600 file instead of storing it with', 'gh/glab (one environment; delete the file once the key is in CI)'])}
 ${helpEntry('  --output, -o <file>', ['Config file (default mydevil-deploy.json; an existing one is updated);', '--force replaces it and existing CI files; --lang <en|pl>'])}
 ${helpEntry('unlock --force', ['Remove the server lock left by a deployment that was killed', '(takes the same connection settings and target or domain)'])}
 

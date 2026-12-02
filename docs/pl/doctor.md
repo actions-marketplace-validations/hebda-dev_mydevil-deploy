@@ -49,6 +49,7 @@ albo `MYDEVIL_SSH_KEY` w CI) i tylko czyta:
 | `lock` | czy jakiś deploy trzyma blokadę ([MDD-406](errors.md#mdd-406)) |
 | `releases` | zachowane wydania, ich rozmiar i nieudane |
 | `disk` | wolne miejsce względem rozmiaru wydania |
+| `key` | klucze wdrożeniowe dodane przez `init`: ostrzeżenie od 14 dni przed wygaśnięciem i po nim |
 | `shared` | na stronie PHP z `shared`: przypomnienie o `php_openbasedir`, którego nie da się odczytać przez SSH |
 
 ## Język i JSON

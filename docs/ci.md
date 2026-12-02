@@ -11,7 +11,8 @@ image in it is pinned to a commit or a digest.
 | Forgejo / Gitea Actions (Codeberg) | `.forgejo/workflows/deploy-<env>.yml` | secret `MYDEVIL_SSH_KEY` | not yet verified in CI |
 | Bitbucket Pipelines | `bitbucket-pipelines.yml` | secured deployment variable `MYDEVIL_SSH_KEY_B64` | not yet verified in CI |
 
-The first environment deploys on every push to the default branch; the others run by hand. Pin the server's host
+With `gh` or `glab` logged in, `init` makes the deploy key and stores it as the secret itself. The first
+environment deploys on every push to the default branch; the others run by hand. Pin the server's host
 key in the config file (`known_hosts`, see [Getting started](getting-started.md)), so that CI connects only to
 your server, and run [`doctor`](doctor.md) once before the first deployment.
 

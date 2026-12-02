@@ -232,6 +232,14 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **init potrzebuje więcej odpowiedzi.** Podaj flagi wymienione w komunikacie (np. --preset node --host s1.mydevil.net --username login --domain example.com) albo uruchom init w terminalu.
 
+### MDD-604
+
+**Klucz hosta serwera jest nieznany.** Połącz się raz przez ssh login@serwer i porównaj odcisk z publikowanym przez MyDevil; init kopiuje zaufany klucz z known_hosts. Albo uruchom init z --no-server.
+
+### MDD-605
+
+**Nie udało się przekazać klucza wdrożeniowego.** Sprawdź, czy gh albo glab jest zalogowany do repozytorium (gh auth status, glab auth status), albo podaj --key-file; klucz nie został dodany na serwerze.
+
 ## Środowisko i wewnętrzne zabezpieczenia (9xx)
 
 ### MDD-901
