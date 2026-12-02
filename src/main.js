@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { appendSummary, getInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
 import { resolveSource } from './validate.js';
+import { configHidePatterns } from './rsync.js';
 import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
@@ -119,6 +120,7 @@ async function main() {
   if (rollbackTo && command !== 'rollback') throw new MddError('MDD-128', 'rollback_to needs command: rollback');
   if (rollbackTo && !/^[0-9A-Za-z-]{1,64}$/.test(rollbackTo)) throw new MddError('MDD-128', `rollback_to is not a release id: "${rollbackTo}"`);
   let sourceDir = resolveSource(settings.str('source') || '.', workspace);
+  cfg.hide = configHidePatterns(sourceDir, file);
   let baseDir = workspace;
   let commit = process.env.GITHUB_SHA ?? '';
 

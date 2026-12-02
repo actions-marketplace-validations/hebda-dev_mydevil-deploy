@@ -143,6 +143,35 @@ test('CLI --config file, overridden by the command line; secrets and typos are r
   assert.match(cli(d, ['-c', cfg]).stderr, /Unknown setting in .*: hots/);
 });
 
+test('CLI never uploads the config file (default name and the one in use), and removes a copy with --delete', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const settings = { host: 's1.mydevil.net', username: 'login', target: 'domains/example.com/public_html', strategy: 'sync', delete: true };
+    fs.writeFileSync(path.join(d.project, 'mydevil-deploy.json'), JSON.stringify(settings));
+    fs.mkdirSync(path.join(d.project, 'deploy'));
+    fs.writeFileSync(path.join(d.project, 'deploy', 'prod[1].json'), JSON.stringify(settings));
+    const live = path.join(d.remote, 'domains', 'example.com', 'public_html');
+    fs.mkdirSync(live, { recursive: true });
+    fs.writeFileSync(path.join(live, 'mydevil-deploy.json'), 'uploaded by an earlier version');
+
+    const r = cli(d, ['-c', path.join('deploy', 'prod[1].json')]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(path.join(live, 'dist', 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.existsSync(path.join(live, 'mydevil-deploy.json')), false, 'the default name is hidden and the old copy deleted');
+    assert.equal(fs.existsSync(path.join(live, 'deploy', 'prod[1].json')), false, 'the file in use is hidden');
+
+    // Atomic (the default): not in the release either.
+    fs.writeFileSync(path.join(d.project, 'mydevil-deploy.json'), JSON.stringify({ ...settings, strategy: 'atomic', delete: false, target: 'domains/other.com/public_html' }));
+    const atomic = cli(d, ['-c', 'mydevil-deploy.json']);
+    assert.equal(atomic.status, 0, atomic.stderr);
+    const release = path.join(d.remote, 'domains', 'other.com', 'public_html');
+    assert.equal(fs.readFileSync(path.join(release, 'dist', 'index.html'), 'utf8'), 'hello');
+    assert.equal(fs.existsSync(path.join(release, 'mydevil-deploy.json')), false);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
 test('CLI CI mode (MYDEVIL_SSH_KEY): isolated ssh, temporary key removed, workflow commands blocked', { skip: !hasRsync }, () => {
   const d = setup();
   const noHosts = cli(d, [...BASE], { MYDEVIL_SSH_KEY: FAKE_KEY });

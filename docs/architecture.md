@@ -23,7 +23,7 @@ deployment steps are the same everywhere.
 | `src/validate.js` | input from the user (action inputs, CLI options, config file) | strict allowlists; a value that does not match is rejected, never cleaned up |
 | `src/workflow.js` | output to the GitHub runner | everything that could be read as a workflow command is escaped; secrets are masked line by line |
 | `src/ssh.js` | private keys and child processes | keys only in `0600` files in a `0700` directory; programs run without a shell, with a minimal environment |
-| `src/rsync.js` | arguments of the upload | argv arrays only; `.git` is always excluded |
+| `src/rsync.js` | arguments of the upload | argv arrays only; `.git` is always excluded and the config file always hidden (`configHidePatterns`) |
 | `src/remote/sh.js` | scripts that run on the server | every path is re-checked against a strict pattern; scripts are wrapped in `sh -c '…'` and refuse quotes |
 | `src/remote/atomic.js` | atomic mode on the server | `<target>.releases/<id>` next to the target, never inside a web root; swap by two renames; at most `keep_releases + 1` copies; `shared` paths are absolute symlinks to `<target>.shared`, seeded from real copies only (never through a link) |
 | `src/remote/guard.js` | lock, release marker, adoption on the server | the lock is taken with `mkdir` (atomic) and released only by its owner token; values in the scripts use a strict alphabet |

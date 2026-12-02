@@ -23,7 +23,7 @@ wdrożenia są wszędzie takie same.
 | `src/validate.js` | dane od użytkownika (parametry akcji, opcje CLI, plik konfiguracyjny) | ścisłe listy dozwolonych wartości; wartość, która nie pasuje, jest odrzucana, nigdy „czyszczona” |
 | `src/workflow.js` | wyjście do runnera GitHuba | wszystko, co mogłoby zostać odczytane jako polecenie workflow, jest escapowane; sekrety są maskowane linia po linii |
 | `src/ssh.js` | klucze prywatne i procesy potomne | klucze tylko w plikach `0600` w katalogu `0700`; programy uruchamiane bez powłoki, z minimalnym środowiskiem |
-| `src/rsync.js` | argumenty uploadu | wyłącznie tablice argumentów; `.git` jest zawsze wykluczony |
+| `src/rsync.js` | argumenty uploadu | wyłącznie tablice argumentów; `.git` jest zawsze wykluczony, a plik konfiguracyjny zawsze ukryty (`configHidePatterns`) |
 | `src/remote/sh.js` | skrypty uruchamiane na serwerze | każda ścieżka jest ponownie sprawdzana ścisłym wzorcem; skrypty są opakowane w `sh -c '…'` i odrzucają apostrofy |
 | `src/remote/atomic.js` | tryb atomowy na serwerze | `<target>.releases/<id>` obok katalogu docelowego, nigdy w web roocie; zamiana przez dwie zmiany nazwy; najwyżej `keep_releases + 1` kopii; ścieżki `shared` to bezwzględne symlinki do `<target>.shared`, zasiewane tylko z prawdziwych kopii (nigdy przez symlink) |
 | `src/remote/guard.js` | blokada, znacznik wydania, adopcja na serwerze | blokada przez `mkdir` (atomowe), zwalniana tylko tokenem właściciela; wartości w skryptach ze ścisłego alfabetu |

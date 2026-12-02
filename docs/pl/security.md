@@ -23,6 +23,10 @@ Co robi akcja:
   (np. `domains` czy `/usr/home/login`), żeby literówka nie wyczyściła konta.
 - **`.git` nigdy nie jest wysyłany**, nawet jeśli nadpiszesz `exclude` — katalog `.git` w katalogu WWW
   ujawnia kod źródłowy i całą jego historię.
+- **Plik konfiguracyjny nigdy nie jest wysyłany** (`mydevil-deploy.json` w katalogu głównym `source` oraz plik
+  podany przez `--config` / `config`, jeśli leży w `source`): zawiera login, serwer i domeny. Kopię, która
+  została na serwerze po wcześniejszym wysłaniu, usuwa następne wdrożenie z `delete`, a do nowego wydania
+  atomowego ona nie przechodzi.
 - **Klucze zabezpieczone hasłem są wykrywane** od razu (formaty OpenSSH i PEM), z czytelnym błędem.
 - **Źródło w obrębie workspace**: `source` po rozwiązaniu symlinków musi leżeć w `GITHUB_WORKSPACE`.
 - **`--safe-links`**: symlinki wskazujące poza wysyłane drzewo są pomijane.

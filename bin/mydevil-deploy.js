@@ -11,6 +11,7 @@ import { info, setFailed, setOutput, setSecret } from '../src/workflow.js';
 import { resolveSource } from '../src/validate.js';
 import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
 import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
+import { configHidePatterns } from '../src/rsync.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
@@ -167,6 +168,7 @@ async function main() {
   }
   const cwd = process.cwd();
   let sourceDir = resolveSource(accessor(settings).str('source') || '.', cwd, 'the current directory');
+  cfg.hide = configHidePatterns(sourceDir, typeof args.config === 'string' ? args.config : '');
   let baseDir = cwd;
   if (args['allow-dirty'] && !cfg.sourceGit) throw new MddError('MDD-118', '--allow-dirty needs --source-git');
 

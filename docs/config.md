@@ -30,6 +30,8 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   committed. Action-only inputs (`command`, `rollback_to`) are rejected too: the CLI has commands for them.
 - **`known_hosts` may be in it.** A host key is public, and keeping it in the repository pins the server for
   every deployment. `--known-hosts` and `MYDEVIL_KNOWN_HOSTS` override it.
+- **It is never uploaded**, even with `"source": "."`: the file names your login and domains, so it stays out of
+  the web root (see [Security](security.md)).
 - **`preset`** brings the settings of a common kind of site, e.g. `"preset": "node@1"` — see [Presets](presets.md).
 - **`runtime`** pins the Node.js, PHP and Python versions used by the [placeholders](#runtime-versions-and-placeholders).
 - **`$schema`** points editors at the [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): with it, an
