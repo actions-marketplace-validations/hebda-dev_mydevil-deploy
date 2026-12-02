@@ -65,9 +65,16 @@ const MESSAGES = Object.freeze({
     en: 'PHP reads {dir} only when php_openbasedir lists it; that cannot be read over SSH (see Shared paths)',
     pl: 'PHP czyta {dir} tylko wtedy, gdy obejmuje go php_openbasedir; tego nie da się odczytać przez SSH (zob. Ścieżki wspólne)',
   },
+  'key.ok': { en: 'Deploy key "{name}" is valid until {date}', pl: 'Klucz wdrożeniowy „{name}” jest ważny do {date}' },
+  'key.soon': { en: 'Deploy key "{name}" expires on {date} (in {days} days)', pl: 'Klucz wdrożeniowy „{name}” wygasa {date} (za {days} dni)' },
+  'key.expired': { en: 'Deploy key "{name}" expired on {date}', pl: 'Klucz wdrożeniowy „{name}” wygasł {date}' },
+  'key.fix': {
+    en: 'Run mydevil-deploy init again for a new key, then remove the old line from ~/.ssh/authorized_keys.',
+    pl: 'Uruchom ponownie mydevil-deploy init po nowy klucz, a potem usuń starą linię z ~/.ssh/authorized_keys.',
+  },
   'init.intro': {
-    en: 'Sets up mydevil-deploy for this project: a config file and a CI workflow. Nothing on the server is changed.',
-    pl: 'Konfiguruje mydevil-deploy dla tego projektu: plik konfiguracyjny i workflow CI. Na serwerze nic się nie zmienia.',
+    en: 'Sets up mydevil-deploy for this project: a config file, a CI workflow and, after you agree, the server.',
+    pl: 'Konfiguruje mydevil-deploy dla tego projektu: plik konfiguracyjny, workflow CI i, po twojej zgodzie, serwer.',
   },
   'init.enter': { en: 'Press Enter to accept the value in [brackets].', pl: 'Enter przyjmuje wartość w [nawiasach].' },
   'init.detected': { en: 'Detected: {what}', pl: 'Wykryto: {what}' },
@@ -133,6 +140,35 @@ const MESSAGES = Object.freeze({
     pl: 'Sprawdź wszystko przed pierwszym deployem: mydevil-deploy doctor -c {file} --env {env}',
   },
   'init.next.commit': { en: 'Commit and push: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push', pl: 'Zatwierdź i wypchnij: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push' },
+  'init.server.reading': { en: 'Reading {host} (read only)…', pl: 'Odczyt {host} (tylko do odczytu)…' },
+  'init.server.sites': { en: 'Websites on the server: {list}', pl: 'Strony na serwerze: {list}' },
+  'init.server.known': { en: 'Host key of {host} from your known_hosts: {type}', pl: 'Klucz hosta {host} z twojego known_hosts: {type}' },
+  'init.changes': { en: 'Changes on the server:', pl: 'Zmiany na serwerze:' },
+  'init.change.key': {
+    en: '  deploy key for {env}: a line in ~/.ssh/authorized_keys (restrict, expires {date}); the private key goes to {where}',
+    pl: '  klucz wdrożeniowy dla {env}: linia w ~/.ssh/authorized_keys (restrict, wygasa {date}); klucz prywatny trafia do {where}',
+  },
+  'init.change.env': { en: '  create {file} (0600) for the production settings of {env}', pl: '  utwórz {file} (0600) na produkcyjne ustawienia {env}' },
+  'init.change.openbasedir': {
+    en: '  php_openbasedir of {domain}: {value} (replaces the current value; PHP sees it within about 5 minutes)',
+    pl: '  php_openbasedir dla {domain}: {value} (zastępuje obecną wartość; PHP widzi ją w ciągu około 5 minut)',
+  },
+  'init.q.apply': { en: 'Write the files and make these changes?', pl: 'Zapisać pliki i wprowadzić te zmiany?' },
+  'init.done': { en: '  done    {what}', pl: '  gotowe  {what}' },
+  'init.failed': { en: '  failed  {what}: {error}', pl: '  błąd    {what}: {error}' },
+  'init.key.none': {
+    en: 'No deploy key is made: {reason}. Pass --key-file <file> to get it as a file, or add one by hand (see Getting started).',
+    pl: 'Klucz wdrożeniowy nie powstaje: {reason}. Podaj --key-file <plik>, żeby dostać go jako plik, albo dodaj go ręcznie (zob. Pierwsze kroki).',
+  },
+  'init.key.no_tool': { en: '{tool} is not installed', pl: 'brak narzędzia {tool}' },
+  'init.key.no_cli': { en: '{platform} has no command-line tool for secrets', pl: '{platform} nie ma narzędzia wiersza poleceń do sekretów' },
+  'init.where.file': { en: 'the file {file} (0600)', pl: 'plik {file} (0600)' },
+  'init.next.secret.done': { en: 'The deploy key of {env} is stored: {where}.', pl: 'Klucz wdrożeniowy {env} jest zapisany: {where}.' },
+  'init.next.keyfile': {
+    en: 'Store the key from {file} as the CI secret (see CI platforms), then delete the file.',
+    pl: 'Zapisz klucz z {file} jako sekret CI (zob. Platformy CI), a potem usuń plik.',
+  },
+  'init.doctor': { en: 'Checks (doctor):', pl: 'Sprawdzenia (doctor):' },
 });
 
 /**

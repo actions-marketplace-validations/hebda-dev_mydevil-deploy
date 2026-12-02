@@ -2,6 +2,30 @@
 
 Potrzebujesz konta na MyDevil.net z dostępem SSH. Nie masz jeszcze konta? [Załóż je na MyDevil.net z 20% zniżką](https://www.mydevil.net/pp/50Z9OOPPVA).
 
+## Szybko: `init`
+
+1. **Zaufaj serwerowi raz.** Połącz się przez `ssh login@s1.mydevil.net` z zaufanej sieci i porównaj odcisk
+   klucza hosta z publikowanym przez MyDevil. `init` kopiuje zaufany klucz do pliku konfiguracyjnego; sam nigdy
+   go nie pobiera.
+2. **Uruchom `init` w projekcie** (z zalogowanym [`gh`](https://cli.github.com/) albo
+   [`glab`](https://gitlab.com/gitlab-org/cli) może sam zapisać klucz wdrożeniowy jako sekret CI):
+
+   ```bash
+   npx --yes mydevil-deploy@1.0.0 init
+   ```
+
+   Wykrywa projekt, pyta o konto, środowiska i strony, odczytuje serwer (tylko odczytuje) i pokazuje, co zrobi.
+   Po twoim „tak” zapisuje `mydevil-deploy.json` i workflow CI, tworzy klucz wdrożeniowy, który ma tylko CI tego
+   projektu (`restrict`, ważny 90 dni), dodaje go do `~/.ssh/authorized_keys`, przygotowuje ścieżki wspólne
+   (prywatny `.env`, `php_openbasedir` dla PHP) i kończy wynikiem [`doctor`](doctor.md).
+3. **Zatwierdź i wypchnij** pliki, które wymienia. Push wdraża.
+
+Szczegóły są w [Konfiguracji projektu przez `init`](cli.md#konfiguracja-projektu-przez-init) i
+[Platformach CI](ci.md). Reszta tej strony robi to samo ręcznie: przydaje się, żeby zrozumieć, co robi `init`,
+albo żeby skonfigurować CI, którego `init` nie zna.
+
+## Ręcznie
+
 ## 1. Klucz SSH tylko do deployu
 
 ```bash

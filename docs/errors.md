@@ -232,6 +232,14 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 **init needs more answers.** Pass the flags the message names (e.g. --preset node --host s1.mydevil.net --username login --domain example.com), or run init in a terminal.
 
+### MDD-604
+
+**The host key of the server is not known.** Connect once with ssh login@server and compare the fingerprint with the one MyDevil publishes; init copies the key you trust from known_hosts. Or run init with --no-server.
+
+### MDD-605
+
+**The deploy key could not be handed over.** Check that gh or glab is logged in to the repository (gh auth status, glab auth status), or pass --key-file; the key was not added to the server.
+
 ## Environment and internal safety checks (9xx)
 
 ### MDD-901

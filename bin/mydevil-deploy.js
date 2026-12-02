@@ -88,6 +88,9 @@ async function init(argv) {
         env: { type: 'string' },
         ci: { type: 'string' },
         lang: { type: 'string' },
+        'no-server': { type: 'boolean' },
+        'no-deploy-key': { type: 'boolean' },
+        'key-file': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
@@ -98,6 +101,7 @@ async function init(argv) {
   }
   if (args.help) return void process.stdout.write(HELP);
   if (args.lang !== undefined && args.lang !== 'en' && args.lang !== 'pl') throw new MddError('MDD-118', `--lang must be en or pl, not "${args.lang}"`);
+  const lang = chooseLang(args.lang, process.env);
   await runInit({
     input: process.stdin,
     output: process.stdout,
@@ -107,8 +111,18 @@ async function init(argv) {
     // Questions only in a terminal: without one (scripts, agents, CI) a missing answer is an error, never a wait.
     interactive: !args.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY),
     dryRun: Boolean(args['dry-run']),
-    flags: { preset: args.preset, host: args.host, username: args.username, domain: args.domain, env: args.env, ci: args.ci },
-    lang: chooseLang(args.lang, process.env),
+    flags: {
+      preset: args.preset, host: args.host, username: args.username, domain: args.domain, env: args.env, ci: args.ci,
+      noServer: Boolean(args['no-server']), noDeployKey: Boolean(args['no-deploy-key']), keyFile: args['key-file'],
+    },
+    lang,
+    // ssh and ssh-keygen with the user's own setup (agent, ~/.ssh/config, known_hosts); output is read, not shown.
+    run: (cmd, cmdArgs, opts = {}) => runProcess(cmd, cmdArgs, { ...opts, agent: true }),
+    doctor: async (file, env) => {
+      const { findings, resolved, cfg } = offlineChecks({ load: () => loadSettings({ config: file, env }), where: file, cwd: process.cwd(), today: new Date(), lang });
+      if (resolved && cfg) findings.push(...(await doctorRemote(cfg, resolved, {}, lang)));
+      return formatFindings(findings, lang);
+    },
     version: PKG.version,
     // The config is meant for this CLI, which may run in local mode, so a ~/.ssh/config alias is fine.
     validate: (file, env) => {
@@ -263,6 +277,25 @@ function sshSetup(cfg, args, settings) {
   return { sshOpts, run };
 }
 
+/** The settings of a command line (or of a config file and environment), validated as for a deployment. */
+function loadSettings(args) {
+  const r = resolveArgs(args);
+  return { resolved: r, cfg: readConfig(accessor(r.values), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY, preset: presetInfo(r.preset) }) };
+}
+
+/** doctor's checks on the server, over the deployment's ssh setup; a setup error is one finding. */
+async function doctorRemote(cfg, resolved, args, lang) {
+  try {
+    const { sshOpts, run } = sshSetup(cfg, args, resolved.values);
+    const remote = `${cfg.user}@${cfg.host}`;
+    const capture = (command) => run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
+    return await remoteChecks({ cfg, resolved, capture, lang });
+  } catch (err) {
+    if (!(err instanceof MddError)) throw err;
+    return [{ status: 'error', check: 'ssh', code: err.code, message: err.detail }];
+  }
+}
+
 /**
  * mydevil-deploy check / doctor: findings as text (or one JSON object with --json); exit code 1 on an error.
  */
@@ -270,27 +303,8 @@ async function checks(sub, args) {
   if (args.lang !== undefined && args.lang !== 'en' && args.lang !== 'pl') throw new MddError('MDD-118', `--lang must be en or pl, not "${args.lang}"`);
   const lang = chooseLang(typeof args.lang === 'string' ? args.lang : undefined, process.env);
   const where = typeof args.config === 'string' ? args.config : 'the command line';
-  const { findings, resolved, cfg } = offlineChecks({
-    load: () => {
-      const r = resolveArgs(args);
-      return { resolved: r, cfg: readConfig(accessor(r.values), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY, preset: presetInfo(r.preset) }) };
-    },
-    where,
-    cwd: process.cwd(),
-    today: new Date(),
-    lang,
-  });
-  if (sub === 'doctor' && resolved && cfg) {
-    try {
-      const { sshOpts, run } = sshSetup(cfg, args, resolved.values);
-      const remote = `${cfg.user}@${cfg.host}`;
-      const capture = (command) => run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
-      findings.push(...(await remoteChecks({ cfg, resolved, capture, lang })));
-    } catch (err) {
-      if (!(err instanceof MddError)) throw err;
-      findings.push({ status: 'error', check: 'ssh', code: err.code, message: err.detail });
-    }
-  }
+  const { findings, resolved, cfg } = offlineChecks({ load: () => loadSettings(args), where, cwd: process.cwd(), today: new Date(), lang });
+  if (sub === 'doctor' && resolved && cfg) findings.push(...(await doctorRemote(cfg, resolved, args, lang)));
   const counts = countFindings(findings);
   if (JSON_MODE) emitJson({ type: sub, lang, findings, summary: counts });
   else process.stdout.write(formatFindings(findings, lang));

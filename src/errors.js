@@ -359,6 +359,20 @@ const CODES = Object.freeze({
       pl: 'Podaj flagi wymienione w komunikacie (np. --preset node --host s1.mydevil.net --username login --domain example.com) albo uruchom init w terminalu.',
     },
   },
+  'MDD-604': {
+    title: { en: 'The host key of the server is not known', pl: 'Klucz hosta serwera jest nieznany' },
+    fix: {
+      en: 'Connect once with ssh login@server and compare the fingerprint with the one MyDevil publishes; init copies the key you trust from known_hosts. Or run init with --no-server.',
+      pl: 'Połącz się raz przez ssh login@serwer i porównaj odcisk z publikowanym przez MyDevil; init kopiuje zaufany klucz z known_hosts. Albo uruchom init z --no-server.',
+    },
+  },
+  'MDD-605': {
+    title: { en: 'The deploy key could not be handed over', pl: 'Nie udało się przekazać klucza wdrożeniowego' },
+    fix: {
+      en: 'Check that gh or glab is logged in to the repository (gh auth status, glab auth status), or pass --key-file; the key was not added to the server.',
+      pl: 'Sprawdź, czy gh albo glab jest zalogowany do repozytorium (gh auth status, glab auth status), albo podaj --key-file; klucz nie został dodany na serwerze.',
+    },
+  },
   'MDD-901': {
     title: { en: 'Not running on a GitHub Actions runner', pl: 'Akcja nie działa na runnerze GitHub Actions' },
     fix: { en: 'Use the action in a GitHub Actions workflow; locally, use the CLI.', pl: 'Używaj akcji w workflow GitHub Actions; lokalnie używaj CLI.' },

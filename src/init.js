@@ -9,6 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { validateDomain, validateSshHost, validateUsername } from './validate.js';
+import { localSshOptions } from './ssh.js';
+import { parseWwwList, findSite, defaultTarget } from './remote/devil.js';
+import { appendAuthorizedKeyScript, sharedEnvScript, homeScript } from './remote/init.js';
+import { assertSafeRemotePath } from './remote/sh.js';
+import { KEY_DAYS, sshConfig, knownHostLine, newDeployKey, authorizedKeyLine, keyComment } from './init/server.js';
+import { storeSecret, secretTool, writeKeyFile } from './init/secrets.js';
 import { MddError, detailOf } from './errors.js';
 import { readConfigFile } from './config.js';
 import { PRESETS, presetId } from './presets/index.js';
@@ -144,21 +150,51 @@ function ciArg(v) {
 }
 
 /**
- * @typedef {{ preset?: string, host?: string, username?: string, domain?: string, env?: string, ci?: string }} InitFlags
+ * @typedef {{
+ *   preset?: string, host?: string, username?: string, domain?: string, env?: string, ci?: string,
+ *   noServer?: boolean, noDeployKey?: boolean, keyFile?: string,
+ * }} InitFlags
+ * @typedef {(cmd: string, args: string[], opts?: { capture?: boolean, input?: string }) => Promise<string>} Run
+ * @typedef {{ hostname: string, port: string, knownLine: string, sites: import('./remote/devil.js').Site[],
+ *   capture: (cmd: string, input?: string) => Promise<string> }} Remote
  */
 
 /**
+ * The read-only look at the server: the host and port ssh uses, the host key the user already trusts, a test
+ * connection with the user's own ssh setup, and the websites of the account.
+ *
+ * @param {{ host: string, username: string, run: Run, say: (s?: string) => void, lang: import('./messages.js').Lang }} o
+ * @returns {Promise<Remote>}
+ */
+async function readServer({ host, username, run, say, lang }) {
+  const conf = await sshConfig(host, run);
+  const knownLine = await knownHostLine(conf, run);
+  if (!knownLine) throw new MddError('MDD-604', `${conf.hostname} is not in your known_hosts`);
+  say(t(lang, 'init.server.reading', { host: conf.hostname }));
+  say(t(lang, 'init.server.known', { host: conf.hostname, type: knownLine.split(' ')[1] }));
+  const sshArgs = [...localSshOptions({ port: Number(conf.port) }), '-T', '--', `${username}@${host}`];
+  /** @param {string} cmd @param {string} [input] */
+  const capture = (cmd, input) => run('ssh', [...sshArgs, cmd], { capture: true, input });
+  const sites = parseWwwList(await capture('devil www list'));
+  say(t(lang, 'init.server.sites', { list: sites.map((x) => `${x.domain} (${x.type})`).join(', ') || '-' }));
+  return { hostname: conf.hostname, port: conf.port, knownLine, sites, capture };
+}
+
+/**
  * Runs init. `interactive`: ask questions (a terminal, and no --yes). `validate(file, env)` must throw when the
- * CLI would reject the settings of that environment of the file. Returns the paths it wrote (none in a dry run).
+ * CLI would reject the settings of that environment of the file. `run` runs local programs (ssh, ssh-keygen); with
+ * it and without --no-server, init reads the server and offers the server changes. `doctor(file, env)` returns the
+ * text of mydevil-deploy doctor. Returns the paths it wrote (none in a dry run).
  *
  * @param {{
  *   input: NodeJS.ReadableStream, output: NodeJS.WritableStream, cwd: string, file: string, force: boolean,
  *   interactive: boolean, dryRun: boolean, flags: InitFlags, lang: import('./messages.js').Lang, version: string,
- *   validate: (file: string, env: string) => void,
+ *   validate: (file: string, env: string) => void, run?: Run, doctor?: (file: string, env: string) => Promise<string>,
+ *   today?: Date,
  * }} opts
  * @returns {Promise<string[]>}
  */
-async function runInit({ input, output, cwd, file, force, interactive, dryRun, flags, lang, version, validate }) {
+async function runInit({ input, output, cwd, file, force, interactive, dryRun, flags, lang, version, validate, run, doctor, today = new Date() }) {
   const p = createPrompter(input, output);
   const say = p.say;
   try {
@@ -171,6 +207,7 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
     /** @type {Record<string, any>} */
     const existing = update ? readConfigFile(out) : {};
     const detected = detectProject(cwd);
+    const useServer = Boolean(run) && !flags.noServer;
 
     say(t(lang, 'init.intro'));
     const facts = [
@@ -185,7 +222,6 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
     // Defaults: flags, then the existing file, then what was detected.
     const existingEnvs = Object.keys(existing.environments ?? {});
     const firstEnv = flags.env?.split(',')[0]?.trim() || existingEnvs[0] || 'production';
-    /** @type {Record<string, string>} */
     const defaults = {
       preset: flags.preset ? presetArg(flags.preset) : existing.preset || (detected.presets.length === 1 ? detected.presets[0] : ''),
       server: flags.host && flags.username ? `${flags.username}@${flags.host}`
@@ -198,60 +234,146 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
     const flagEnvs = flags.env ? flags.env.split(',').map((e) => e.trim()) : [firstEnv];
     const domainOf = (/** @type {string} */ env) => flagDomains[flagEnvs.indexOf(env)] || existing.environments?.[env]?.domain || '';
 
-    /** @type {{ preset: string, username: string, host: string, envs: string[], ci: string }} */
-    let a;
-    /** @type {{ name: string, domain: string }[]} */
-    let envs;
+    // 1. The preset and the account.
+    let preset;
+    let account;
     if (interactive) {
       const presetList = [...new Set(PRESETS.map((x) => x.name))].join(', ');
-      const preset = await p.ask({ title: t(lang, 'init.q.preset'), help: [t(lang, 'init.q.preset.help', { list: presetList })], def: defaults.preset, check: presetArg });
-      const server = await p.ask({ title: t(lang, 'init.q.server'), help: [t(lang, 'init.q.server.help')], def: defaults.server, check: serverArg });
-      const names = await p.ask({ title: t(lang, 'init.q.envs'), help: [t(lang, 'init.q.envs.help', { branch: detected.branch })], def: defaults.envs, check: envsArg });
-      envs = [];
-      for (const name of names) {
-        const domain = await p.ask({ title: t(lang, 'init.q.domain', { env: name }), help: [t(lang, 'init.q.domain.help')], def: domainOf(name), check: validateDomain });
-        envs.push({ name, domain });
-      }
-      const ci = await p.ask({ title: t(lang, 'init.q.ci'), help: [t(lang, 'init.q.ci.help')], def: defaults.ci, check: ciArg });
-      a = { preset, ...server, envs: names, ci };
+      preset = await p.ask({ title: t(lang, 'init.q.preset'), help: [t(lang, 'init.q.preset.help', { list: presetList })], def: defaults.preset, check: presetArg });
+      account = await p.ask({ title: t(lang, 'init.q.server'), help: [t(lang, 'init.q.server.help')], def: defaults.server, check: serverArg });
     } else {
-      // Without questions: every answer must come from a flag, the existing file or detection.
-      const server = flags.host
-        ? { host: validateSshHost(flags.host, { allowAlias: true }), username: flags.username ? validateUsername(flags.username) : existing.username ?? '' }
-        : { host: existing.host ?? '', username: flags.username ? validateUsername(flags.username) : existing.username ?? '' };
-      const names = envsArg(defaults.envs);
-      envs = names.map((name) => ({ name, domain: domainOf(name) }));
+      preset = defaults.preset;
+      account = {
+        host: flags.host ? validateSshHost(flags.host, { allowAlias: true }) : existing.host ?? '',
+        username: flags.username ? validateUsername(flags.username) : existing.username ?? '',
+      };
       const missing = [
-        !defaults.preset && `--preset (${detected.presets.length > 1 ? `detected several: ${detected.presets.join(', ')}` : 'nothing detected'})`,
-        !server.host && '--host',
-        !server.username && '--username',
-        envs.some((e) => !e.domain) && '--domain',
+        !preset && `--preset (${detected.presets.length > 1 ? `detected several: ${detected.presets.join(', ')}` : 'nothing detected'})`,
+        !account.host && '--host',
+        !account.username && '--username',
+        envsArg(defaults.envs).some((e) => !domainOf(e)) && '--domain',
       ].filter(Boolean);
       if (missing.length > 0) throw new MddError('MDD-603', `init without questions needs: ${missing.join(', ')}`);
-      for (const e of envs) validateDomain(e.domain);
-      a = { preset: defaults.preset, ...server, envs: names, ci: defaults.ci };
     }
+    const presetData = /** @type {any} */ (PRESETS.find((x) => presetId(x) === preset));
+
+    // 2. The server, read only.
+    /** @type {Remote | null} */
+    const remote = useServer ? await readServer({ host: account.host, username: account.username, run: /** @type {Run} */ (run), say, lang }) : null;
+    /** A domain must be a website of the account, of the preset's type. @param {string} v */
+    const checkDomain = (v) => {
+      const domain = validateDomain(v);
+      if (!remote) return domain;
+      const site = findSite(remote.sites, domain);
+      if (site.type !== presetData.site_type) {
+        throw new MddError('MDD-410', `${domain} is a "${site.type}" website, but preset ${preset} is made for "${presetData.site_type}" websites`);
+      }
+      return domain;
+    };
+
+    // 3. Environments, their websites, the CI platform.
+    /** @type {{ name: string, domain: string }[]} */
+    const envs = [];
+    let ci;
+    if (interactive) {
+      const names = await p.ask({ title: t(lang, 'init.q.envs'), help: [t(lang, 'init.q.envs.help', { branch: detected.branch })], def: defaults.envs, check: envsArg });
+      for (const name of names) {
+        const domain = await p.ask({ title: t(lang, 'init.q.domain', { env: name }), help: [t(lang, 'init.q.domain.help')], def: domainOf(name), check: checkDomain });
+        envs.push({ name, domain });
+      }
+      ci = await p.ask({ title: t(lang, 'init.q.ci'), help: [t(lang, 'init.q.ci.help')], def: defaults.ci, check: ciArg });
+    } else {
+      for (const name of envsArg(defaults.envs)) envs.push({ name, domain: checkDomain(domainOf(name)) });
+      ci = defaults.ci;
+    }
+    if (flags.keyFile && envs.length > 1) throw new MddError('MDD-602', '--key-file works with one environment; run init once per environment');
 
     // static@1 uploads dist/; a build that writes elsewhere sets the source.
-    const source = a.preset.startsWith('static@') && detected.buildDir && detected.buildDir !== 'dist' ? detected.buildDir : undefined;
-    const config = configObject({ preset: a.preset, host: a.host, username: a.username, envs, source, existing });
+    const source = preset.startsWith('static@') && detected.buildDir && detected.buildDir !== 'dist' ? detected.buildDir : undefined;
+    const config = configObject({
+      preset, host: remote && remote.hostname !== account.host ? remote.hostname : account.host, username: account.username,
+      envs, source, knownHosts: remote?.knownLine, existing,
+    });
     const configText = `${JSON.stringify(config, null, 2)}\n`;
     checkConfig(configText, envs, validate);
 
     const { commit } = releaseRef(version);
-    const ci = ciFiles(a.ci, { envs, branch: detected.branch, packageManager: detected.packageManager || 'npm', lockfile: detected.lockfile, build: detected.build, buildDir: detected.buildDir, version, commit });
+    const ciList = ciFiles(ci, { envs, branch: detected.branch, packageManager: detected.packageManager || 'npm', lockfile: detected.lockfile, build: detected.build, buildDir: detected.buildDir, version, commit });
     /** @type {{ path: string, content: string, mode: 'new' | 'update' | 'keep' | 'append' }[]} */
     const plan = [{ path: rel, content: configText, mode: update ? 'update' : 'new' }];
-    for (const f of ci) plan.push({ ...f, mode: fs.existsSync(path.join(cwd, f.path)) && !force ? 'keep' : 'new' });
+    for (const f of ciList) plan.push({ ...f, mode: fs.existsSync(path.join(cwd, f.path)) && !force ? 'keep' : 'new' });
     const owners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].find((f) => fs.existsSync(path.join(cwd, f)));
     if (owners) {
-      const add = codeownersLines(fs.readFileSync(path.join(cwd, owners), 'utf8'), [rel, ...ci.map((f) => f.path)]);
+      const add = codeownersLines(fs.readFileSync(path.join(cwd, owners), 'utf8'), [rel, ...ciList.map((f) => f.path)]);
       if (add) plan.push({ path: owners, content: `${add}\n`, mode: 'append' });
+    }
+
+    // 4. The changes on the server, each shown before it is made.
+    /** @type {{ label: string, apply: () => Promise<string> }[]} */
+    const changes = [];
+    /** @type {Record<string, string>} where each environment's key went */
+    const stored = {};
+    let keyNote = '';
+    if (remote) {
+      const expires = new Date(today.getTime() + KEY_DAYS * 24 * 60 * 60 * 1000);
+      const tool = flags.keyFile ? '' : secretTool(ci);
+      if (!flags.noDeployKey && (tool || flags.keyFile)) {
+        for (const env of envs) {
+          const where = flags.keyFile ? t(lang, 'init.where.file', { file: flags.keyFile }) : ci === 'github' ? `GitHub (${env.name})` : `GitLab (${env.name})`;
+          changes.push({
+            label: t(lang, 'init.change.key', { env: env.name, date: expires.toISOString().slice(0, 10), where }),
+            apply: async () => {
+              const key = await newDeployKey({ comment: keyComment(cwd, today), run: /** @type {Run} */ (run) });
+              try {
+                // The secret first: a key the server accepts but no CI has would only be a risk.
+                stored[env.name] = flags.keyFile
+                  ? (writeKeyFile(path.resolve(cwd, flags.keyFile), key.privateKey), flags.keyFile)
+                  : await storeSecret({ ci, env: env.name, privateKey: key.privateKey, cwd });
+                const answer = await remote.capture(appendAuthorizedKeyScript(), `${authorizedKeyLine(key.publicKey, expires)}\n`);
+                return `${answer.trim() === 'EXISTS' ? 'kept' : 'added'}: deploy key of ${env.name}`;
+              } finally {
+                key.cleanup();
+              }
+            },
+          });
+        }
+      } else if (!flags.noDeployKey) {
+        keyNote = t(lang, 'init.key.none', {
+          reason: ci === 'github' || ci === 'gitlab' ? t(lang, 'init.key.no_tool', { tool: ci === 'github' ? 'gh' : 'glab' }) : t(lang, 'init.key.no_cli', { platform: ci }),
+        });
+      }
+      for (const env of envs) {
+        const site = findSite(remote.sites, env.domain);
+        const live = defaultTarget(site).replace(/\/+$/, '');
+        const shared = /** @type {readonly string[]} */ (presetData.settings.shared ?? []);
+        if (shared.includes('.env')) {
+          changes.push({
+            label: t(lang, 'init.change.env', { file: `${live}.shared/.env`, env: env.name }),
+            apply: async () => `${(await remote.capture(sharedEnvScript({ live }))).trim().toLowerCase()}: ${live}.shared/.env`,
+          });
+        }
+        if (shared.length > 0 && site.type === 'php') {
+          const home = (await remote.capture(homeScript())).trim();
+          assertSafeRemotePath(home);
+          const abs = live.startsWith('/') ? live : `${home}/${live}`;
+          const value = `${abs}:${abs}.shared`;
+          assertSafeRemotePath(abs);
+          changes.push({
+            label: t(lang, 'init.change.openbasedir', { domain: env.domain, value }),
+            apply: async () => `${(await remote.capture(`devil www options ${env.domain} php_openbasedir ${value}`)).trim().split('\n')[0]}`,
+          });
+        }
+      }
     }
 
     say();
     say(t(lang, 'init.files'));
     for (const f of plan) say(t(lang, /** @type {any} */ (`init.file.${f.mode}`), { file: f.path }));
+    if (changes.length > 0) {
+      say(t(lang, 'init.changes'));
+      for (const c of changes) say(c.label);
+    }
+    if (keyNote) say(`! ${keyNote}`);
     if (dryRun) {
       for (const f of plan.filter((x) => x.mode !== 'keep')) {
         say();
@@ -262,7 +384,7 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
       say(t(lang, 'init.dry_run'));
       return [];
     }
-    if (interactive && !(await p.yesNo({ title: t(lang, 'init.q.write'), help: [], def: true }))) {
+    if (interactive && !(await p.yesNo({ title: t(lang, changes.length ? 'init.q.apply' : 'init.q.write'), help: [], def: true }))) {
       throw new MddError('MDD-601', 'Nothing written');
     }
 
@@ -279,20 +401,37 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
       }
       written.push(f.path);
     }
+    let failed = 0;
+    if (changes.length > 0) say();
+    for (const c of changes) {
+      try {
+        say(t(lang, 'init.done', { what: await c.apply() }));
+      } catch (err) {
+        failed++;
+        say(t(lang, 'init.failed', { what: c.label.trim(), error: detailOf(err) }));
+      }
+    }
 
     say();
-    if (!commit && ci.length > 0) say(`! ${t(lang, 'init.no_commit', { placeholder: SHA_PLACEHOLDER })}`);
-    for (const f of ci) if (a.ci === 'forgejo' || a.ci === 'bitbucket') say(`! ${t(lang, 'init.unverified', { file: f.path })}`);
+    if (!commit && ciList.length > 0) say(`! ${t(lang, 'init.no_commit', { placeholder: SHA_PLACEHOLDER })}`);
+    for (const f of ciList) if (ci === 'forgejo' || ci === 'bitbucket') say(`! ${t(lang, 'init.unverified', { file: f.path })}`);
     const env = envs[0].name;
-    const secret = `init.next.secret.${a.ci}`;
     const steps = [
-      t(lang, 'init.next.known_hosts', { file: rel, host: a.host }),
-      t(lang, /** @type {any} */ (secret), { env, file: rel }),
-      t(lang, 'init.next.doctor', { file: rel, env }),
+      ...(remote ? [] : [t(lang, 'init.next.known_hosts', { file: rel, host: account.host })]),
+      ...envs.map((e) => (stored[e.name]
+        ? flags.keyFile ? t(lang, 'init.next.keyfile', { file: flags.keyFile }) : t(lang, 'init.next.secret.done', { env: e.name, where: stored[e.name] })
+        : t(lang, /** @type {any} */ (`init.next.secret.${ci}`), { env: e.name, file: rel }))),
+      ...(doctor && remote ? [] : [t(lang, 'init.next.doctor', { file: rel, env })]),
       ...(written.length ? [t(lang, 'init.next.commit', { files: written.join(' ') })] : []),
     ];
+    if (doctor && remote) {
+      say(t(lang, 'init.doctor'));
+      say((await doctor(out, env)).trimEnd());
+      say();
+    }
     say(t(lang, 'init.next'));
-    steps.forEach((s, i) => say(`  ${i + 1}. ${s}`));
+    [...new Set(steps)].forEach((s, i) => say(`  ${i + 1}. ${s}`));
+    if (failed > 0) throw new MddError('MDD-605', `${failed} server change(s) failed; the files were written`);
     return written;
   } finally {
     p.close();

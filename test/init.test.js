@@ -31,8 +31,9 @@ function project(app, origin = 'git@github.com:acme/site.git') {
   return dir;
 }
 
+/** init without the server step (tested on the fake server below). */
 function init(cwd, args, env = {}) {
-  return spawnSync(process.execPath, [CLI, 'init', ...args], {
+  return spawnSync(process.execPath, [CLI, 'init', '--no-server', ...args], {
     cwd, input: '', encoding: 'utf8', env: { PATH: process.env.PATH, HOME: cwd, ...env },
   });
 }

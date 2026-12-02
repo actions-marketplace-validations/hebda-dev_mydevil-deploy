@@ -23,19 +23,21 @@ const UNVERIFIED = 'not yet verified in CI on this platform: check the first run
  * The config file: the preset, the connection and one entry per environment. Settings of an existing file are kept;
  * the answers replace only what they set.
  *
- * @param {{ preset: string, host: string, username: string, envs: Env[], source?: string, existing?: Record<string, any> }} o
+ * @param {{ preset: string, host: string, username: string, envs: Env[], source?: string, knownHosts?: string, existing?: Record<string, any> }} o
  * @returns {Record<string, unknown>}
  */
-function configObject({ preset, host, username, envs, source, existing = {} }) {
+function configObject({ preset, host, username, envs, source, knownHosts, existing = {} }) {
   /** @type {Record<string, any>} */
   const environments = { ...(existing.environments ?? {}) };
   for (const e of envs) environments[e.name] = { ...(environments[e.name] ?? {}), domain: e.domain };
   const { $schema: _schema, preset: _preset, host: _host, username: _user, environments: _envs, ...rest } = existing;
+  if (knownHosts) delete rest.known_hosts;
   return {
     $schema: SCHEMA_ID,
     preset,
     host,
     username,
+    ...(knownHosts ? { known_hosts: knownHosts } : {}),
     ...(source ? { source } : {}),
     ...rest,
     environments,

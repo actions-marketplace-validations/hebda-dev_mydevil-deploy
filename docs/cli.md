@@ -105,11 +105,26 @@ npx --yes mydevil-deploy@1.0.0 init
 - **Asked:** the preset (the detected one is the default), the MyDevil account as `login@server`, the
   environments (`production` by default) and the website of each, and the CI platform.
 
-Then it shows the files it will write and asks once more. It writes `mydevil-deploy.json` (an existing one is
-updated: the answers replace only what they set, everything else is kept), the CI file for the platform (see
-[CI platforms](ci.md)), and, if the project has a `CODEOWNERS` file, lines that give the config and the CI file
-to the same owners as the rest of the project. An existing CI file is kept unless you pass `--force`. Nothing on
-the server is changed, and no key is asked for or written.
+Between the questions it **reads the server** over your own ssh setup (agent, `~/.ssh/config`), changing
+nothing: the host key comes from your `known_hosts` (connect once with `ssh` first; `init` never runs
+`ssh-keyscan`, [MDD-604](errors.md#mdd-604)), and each website must exist on the account with the preset's
+type.
+
+Then it shows the files it will write and the **changes on the server**, and asks once more:
+
+- `mydevil-deploy.json` with the host key (an existing file is updated: the answers replace only what they set),
+  the CI file for the platform (see [CI platforms](ci.md)), and lines in an existing `CODEOWNERS` file. An
+  existing CI file is kept unless you pass `--force`.
+- **A deploy key per environment**: a new ed25519 key made in a private temporary directory, handed to `gh` or
+  `glab` on stdin (never as an argument, never printed) as the CI secret, and only then added to
+  `~/.ssh/authorized_keys` as `restrict,expiry-time="<in 90 days>" … mydevil-deploy <project> <date>`. The
+  directory is always removed. Without `gh`/`glab` no key is made, unless `--key-file <file>` asks for it as a
+  new 0600 file. [`doctor`](doctor.md) warns two weeks before the key expires.
+- For presets that share `.env` (Laravel, Django): `<target>.shared/.env` (0600), unless it exists.
+- For PHP websites with shared paths: `php_openbasedir` of the website set to the target and its shared
+  directory (it replaces the current value; PHP sees it within about 5 minutes).
+
+Every change can run again safely. At the end `init` runs `doctor`.
 
 Without a terminal (scripts, AI agents, CI), or with `--yes`, `init` asks nothing and takes the answers from
 flags. A missing one is an error that lists the flags it needs ([MDD-603](errors.md#mdd-603)), never a prompt
@@ -127,13 +142,16 @@ npx --yes mydevil-deploy@1.0.0 init --yes --preset laravel --host s1.mydevil.net
 | `--env <names>` | environments, comma-separated; the first deploys on every push, the others by hand |
 | `--domain <domains>` | the website of each environment, in the same order |
 | `--ci <platform>` | `github`, `gitlab`, `forgejo`, `bitbucket` or `none` (default: detected) |
-| `--dry-run` | show the files and their contents, write nothing |
+| `--dry-run` | show the files, their contents and the server changes; change nothing |
+| `--no-server` | do not connect: no host key, website check, deploy key or server changes |
+| `--no-deploy-key` | set up the server, but make no deploy key |
+| `--key-file <file>` | write the new deploy key to this 0600 file instead of `gh`/`glab` (one environment) |
 | `--output`, `-o <file>` | the config file (default `mydevil-deploy.json`) |
 | `--force` | start the config over and replace existing CI files |
 | `--lang <en\|pl>` | language of the questions (default: from `LANG`) |
 
-When it is done, `init` lists what is left: the host key in the config file, the deploy key as a CI secret, and
-[`doctor`](doctor.md) before the first deployment.
+When it is done, `init` lists what is left, e.g. storing a key file as a CI secret, and the `git` command for
+the new files.
 
 ## Removing a stale lock with `unlock`
 

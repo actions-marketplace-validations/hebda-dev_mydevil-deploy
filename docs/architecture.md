@@ -11,7 +11,7 @@ user input, keys, child processes or scripts that run on the server.
 | `src/post.js` | the action's post step | removes the temporary key directory, also after a failure or a cancelled run |
 | `bin/mydevil-deploy.js` | the CLI (`npx mydevil-deploy`) | signals, `init`, key handling (ssh-agent or `MYDEVIL_SSH_KEY`), deploys |
 | `src/cli.js` | used by the CLI | command-line options, `--help`, the `--config` file, reading the merged settings |
-| `src/init.js`, `src/init/` | `mydevil-deploy init` | detects the project, asks (only in a terminal), writes the config file and a CI file; never changes the server or writes a key; every action and image in generated files is pinned (`src/init/pins.js`, checked against the workflows) |
+| `src/init.js`, `src/init/` | `mydevil-deploy init` | detects the project, asks (only in a terminal), reads the server over the user's ssh; server changes only after a yes, each idempotent (`src/remote/init.js`); the host key only from the user's known_hosts, never ssh-keyscan; a deploy key is made in a 0700 directory that is always removed, reaches gh/glab only on stdin, and is added to the server (`restrict`, expiry) only after the CI has it; generated files pin every action and image (`src/init/pins.js`) |
 
 Both the action and the CLI call `readConfig` and `deploy` in `src/deploy.js`, so validation and the
 deployment steps are the same everywhere.

@@ -99,6 +99,11 @@ samo konto: **kto może wgrywać pliki do katalogu strony, może zrobić wszystk
 ograniczenie po stronie serwera tego w pełni nie zmienia, więc najskuteczniejsza ochrona to dopilnowanie,
 żeby klucz w ogóle nie wyciekł z GitHuba. Poniższe kroki to robią, od najważniejszego.
 
+[`init`](cli.md#konfiguracja-projektu-przez-init) stosuje je za ciebie: nowy klucz na każde środowisko, `restrict`
+i termin ważności w `authorized_keys`, klucz prywatny tylko w sekrecie środowiska (przekazany przez stdin, nigdy
+niewyświetlany) i [`doctor`](doctor.md), który ostrzega przed wygaśnięciem klucza. Reguły ochrony środowiska
+nadal ustawiasz sam.
+
 **1. Trzymaj klucz w środowisku (environment), nigdy w sekretach repozytorium.**
 Sekrety repozytorium są dostępne dla każdego uruchomienia workflow na dowolnej gałęzi: każdy z prawem
 zapisu może wypchnąć gałąź ze zmienionym workflow, który wypisze klucz. Sekrety środowiska trafiają tylko do

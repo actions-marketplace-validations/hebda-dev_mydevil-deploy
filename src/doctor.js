@@ -14,6 +14,7 @@ import { parseWwwList, findSite, defaultTarget, PUBLIC_DIR } from './remote/devi
 import { adoptionCheckScript, lockStatusScript } from './remote/guard.js';
 import { releasesListScript, parseReleasesList } from './remote/atomic.js';
 import { binariesScript, sizeScript, freeSpaceScript } from './remote/doctor.js';
+import { deployKeysScript } from './remote/init.js';
 import { setTarget, lockOwner } from './deploy.js';
 
 /**
@@ -24,6 +25,8 @@ import { setTarget, lockOwner } from './deploy.js';
  */
 
 const DAY = 24 * 60 * 60 * 1000;
+/** A deploy key that expires within this many days is a warning. */
+const KEY_WARNING_DAYS = 14;
 /** A runtime that reaches its end of life within this many days is a warning. */
 const EOL_WARNING_DAYS = 90;
 const ACTION_USE_RE = /^\s*-?\s*uses:\s*['"]?hebda-dev\/mydevil-deploy@([^\s'"#]+)/gm;
@@ -133,10 +136,10 @@ function workflowFindings(cwd, lang) {
  * Read-only checks on the server. `capture` runs one command over SSH and returns its output (it throws an
  * MddError when ssh fails). A failed connection ends the checks; any other failure is one error finding.
  *
- * @param {{ cfg: any, resolved: Resolved, capture: (cmd: string) => Promise<string>, lang: Lang }} opts
+ * @param {{ cfg: any, resolved: Resolved, capture: (cmd: string) => Promise<string>, lang: Lang, today?: Date }} opts
  * @returns {Promise<Finding[]>}
  */
-async function remoteChecks({ cfg, resolved, capture, lang }) {
+async function remoteChecks({ cfg, resolved, capture, lang, today = new Date() }) {
   /** @type {Finding[]} */
   const findings = [];
   /** @param {string} check @param {() => Promise<void>} fn */
@@ -226,6 +229,20 @@ async function remoteChecks({ cfg, resolved, capture, lang }) {
     findings.push(freeKb >= needKb
       ? { status: 'ok', check: 'disk', message: t(lang, 'disk.ok', vars) }
       : { status: 'warning', check: 'disk', message: t(lang, 'disk.low', vars), fix: t(lang, 'disk.low.fix') });
+  });
+
+  // Deploy keys made by init carry an expiry date; one that is about to stop working is worth a warning.
+  await guarded('key', async () => {
+    for (const line of (await capture(deployKeysScript())).split('\n')) {
+      const m = /expiry-time="(\d{4})(\d{2})(\d{2})[^"]*".* (mydevil-deploy \S+ \d{4}-\d{2}-\d{2})$/.exec(line.trim());
+      if (!m) continue;
+      const date = `${m[1]}-${m[2]}-${m[3]}`;
+      const days = Math.ceil((Date.parse(`${date}T00:00:00Z`) - today.getTime()) / DAY);
+      const vars = { name: m[4], date, days };
+      findings.push(days < 0 ? { status: 'warning', check: 'key', message: t(lang, 'key.expired', vars), fix: t(lang, 'key.fix') }
+        : days <= KEY_WARNING_DAYS ? { status: 'warning', check: 'key', message: t(lang, 'key.soon', vars), fix: t(lang, 'key.fix') }
+          : { status: 'ok', check: 'key', message: t(lang, 'key.ok', vars) });
+    }
   });
 
   // PHP can read a shared directory only after php_openbasedir lists it, which devil cannot show (M2-D11).

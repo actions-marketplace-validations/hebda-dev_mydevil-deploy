@@ -11,7 +11,8 @@ obraz są w nim przypięte do commita albo skrótu (digest).
 | Forgejo / Gitea Actions (Codeberg) | `.forgejo/workflows/deploy-<env>.yml` | sekret `MYDEVIL_SSH_KEY` | jeszcze niesprawdzone w CI |
 | Bitbucket Pipelines | `bitbucket-pipelines.yml` | zabezpieczona zmienna wdrożenia `MYDEVIL_SSH_KEY_B64` | jeszcze niesprawdzone w CI |
 
-Pierwsze środowisko wdraża się przy każdym pushu do domyślnej gałęzi, pozostałe ręcznie. Przypnij klucz hosta
+Z zalogowanym `gh` albo `glab` `init` sam tworzy klucz wdrożeniowy i zapisuje go jako sekret. Pierwsze
+środowisko wdraża się przy każdym pushu do domyślnej gałęzi, pozostałe ręcznie. Przypnij klucz hosta
 serwera w pliku konfiguracyjnym (`known_hosts`, zob. [Pierwsze kroki](getting-started.md)), żeby CI łączyło się
 tylko z twoim serwerem, i przed pierwszym deployem uruchom raz [`doctor`](doctor.md).
 
