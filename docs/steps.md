@@ -13,7 +13,7 @@ the log shows both: on GitHub each step that runs is a collapsible group, the CL
 | 6 | `activate` | atomic mode: swaps the new release in with two renames | `strategy: sync` (files are live after the upload) |
 | 7 | `after_activate` | runs `after_activate_command` (atomic mode: in the live directory, after the swap) | `after_activate_command` is not set |
 | 8 | `restart` | `devil www restart <domain>`, for Node.js, Python and Ruby websites (`restart: auto`) | no `domain`, `restart: false`, or a website devil cannot restart (PHP, static, proxy) |
-| 9 | `health` | requests `health_url` and checks the answer against `health_expect` (5xx and network errors are retried, any other mismatch fails at once) | no `health_url` and no `domain` (with `domain` it defaults to `https://<domain>/`), or `health_url: off` |
+| 9 | `health` | requests `health_url` and checks the answer against `health_expect` (5xx and network errors are retried, any other mismatch fails at once; on a PHP website it first waits 3 s and retries any mismatch, because PHP answers from the previous files for a moment after they change) | no `health_url` and no `domain` (with `domain` it defaults to `https://<domain>/`), or `health_url: off` |
 | 10 | `cleanup` | releases the lock and reports the result | never |
 
 A [rollback](rollback.md) runs the same steps: `upload`, `shared`, `prepare` and `migrate` are skipped (the

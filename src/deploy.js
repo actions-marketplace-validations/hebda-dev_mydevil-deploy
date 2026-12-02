@@ -194,6 +194,9 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
 
   // preflight: checks before anything changes on the server. Without dry run it also takes the lock.
   let siteType = '';
+  // A PHP website (known from devil www list) answers from its old compiled scripts for a moment after the files
+  // change (opcache; seen on MyDevil 2026-12-02): wait, and retry a wrong answer instead of failing at once.
+  const healthOptions = () => (siteType === 'php' ? { settleMs: PHP_SETTLE_MS, retryMismatch: true } : {});
   /** @type {string | null} the token of the lock this deployment holds */
   let lockToken = null;
   const safe = (v) => String(v ?? '').replace(/[^A-Za-z0-9 ._:@+=,/-]/g, '_').slice(0, 120);
@@ -424,7 +427,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
     step(
       'health',
       cfg.healthUrl && (async () => {
-        health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect) };
+        health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect, healthOptions()) };
       }),
       'health_url not set (or off)',
       () => `request ${cfg.healthUrl} and expect ${expectText(cfg.healthExpect)}`,
@@ -513,7 +516,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
       }
       const restart = restartStep.lazy();
       if (restart.run) await restart.run();
-      if (cfg.healthUrl) health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect) };
+      if (cfg.healthUrl) health = { url: cfg.healthUrl, status: await healthCheck(io, cfg.healthUrl, cfg.healthExpect, healthOptions()) };
     } catch (e) {
       failure = detailOf(e);
     }
@@ -635,15 +638,25 @@ async function backupAndMigrate(ssh, io, db, migrateCmd, releaseDir, onBackup) {
   return backup ? backup.file : null;
 }
 
+// How long PHP may keep answering from the files that were live before (opcache checks a script's timestamp
+// every opcache.revalidate_freq seconds, 2 by default).
+const PHP_SETTLE_MS = 3000;
+
 /**
  * Health check: requests the site after deployment, which also spares the first visitor the application's
  * cold start. Redirects are followed; the final response must match `expect` (a status range, and a text the
  * body must contain when one is set). 5xx and network errors are retried, since the app may still be starting;
- * any other mismatch fails at once, because it will not fix itself (e.g. a 404 after a broken deployment).
+ * any other mismatch fails at once, because it will not fix itself (e.g. a 404 after a broken deployment),
+ * unless `retryMismatch` (PHP websites, whose first answers may still come from the previous files). `settleMs`
+ * waits before the first request.
  */
-async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, delayMs = 3000 } = {}) {
+async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, delayMs = 3000, settleMs = 0, retryMismatch = false } = {}) {
   const wanted = expectText({ ...expect, text: '' });
   let lastError = '';
+  if (settleMs > 0) {
+    io.info(`Waiting ${settleMs / 1000} s for PHP to pick up the new files (opcache)`);
+    await new Promise((r) => setTimeout(r, settleMs));
+  }
   for (let i = 1; i <= attempts; i++) {
     io.info(`Health check ${i}/${attempts}: GET ${url}`);
     try {
@@ -659,7 +672,12 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
         throw new MddError('MDD-403', `Health check failed: ${url} answered HTTP ${res.status}, expected ${wanted}. Point health_url at a page that should answer that.`);
       }
     } catch (e) {
-      if (e instanceof MddError && e.code === 'MDD-403') throw e;
+      if (e instanceof MddError && e.code === 'MDD-403') {
+        if (!retryMismatch || i === attempts) throw e;
+        io.info(`Health check: ${e.detail.replace(/^Health check failed: /, '')}; PHP may still answer from the previous files, trying again`);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
       lastError = `${e.message} ${e.cause?.code ?? ''}`;
       io.info(`Health check request failed: ${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}`);
     }

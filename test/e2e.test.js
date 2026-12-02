@@ -1326,6 +1326,39 @@ test('e2e rollback (action): an earlier release goes live again without an uploa
   }
 });
 
+test('e2e health check on a PHP website: waits for opcache, then retries a wrong answer', { skip: !hasRsync }, async () => {
+  // PHP answers from its previous compiled scripts for a moment after the files change: the first answer is stale.
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    hits++;
+    res.writeHead(200).end(hits === 1 ? 'Demo OK - old' : 'Demo OK - new');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const d = setup();
+  try {
+    siteList(d, [['x.pl', 'php']]);
+    fs.mkdirSync(siteDirs(d).domain, { recursive: true });
+    const started = Date.now();
+    const r = await runActionAsync(d, { INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: url, INPUT_HEALTH_EXPECT: 'new' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Waiting 3 s for PHP to pick up the new files \(opcache\)/);
+    assert.match(r.stdout, /Health check: .*without the text "new"; PHP may still answer from the previous files, trying again/);
+    assert.equal(hits, 2);
+    assert.ok(Date.now() - started >= 6000, 'the wait and one retry delay');
+
+    // Still wrong after every attempt: the error of the last answer.
+    hits = 10;
+    const bad = await runActionAsync(d, { INPUT_DOMAIN: 'x.pl', INPUT_HEALTH_URL: url, INPUT_HEALTH_EXPECT: 'missing' });
+    assert.equal(bad.status, 1);
+    assert.equal(hits, 13, 'three attempts');
+    assert.match(bad.stdout, /::error::MDD-403: Health check failed: .* without the text "missing"/);
+  } finally {
+    server.close();
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
 test('e2e auto-rollback: a failed step after the swap brings the previous release back', { skip: !hasRsync }, async () => {
   const d = setup();
   // The "site": 404 while the second version is live, 200 otherwise.
