@@ -115,6 +115,10 @@ test('formatFindings: a mark, the check, the code and message, the fix below, an
     '1 ok, 0 warning(s), 1 error(s)',
     '',
   ].join('\n'));
+  // A message that quotes the server (a file name, an error) stays one printable line.
+  const quoted = formatFindings([{ status: 'warning', check: 'target', message: 'holds (a\n::error::x, b\r::warning::y, \u001b[2J)' }], 'en');
+  assert.equal(quoted.split('\n')[0], '[WARN] target   holds (a?::error::x, b?::warning::y, ?[2J)');
+  assert.doesNotMatch(quoted, /[\r\u001b]/);
 });
 
 test('remoteChecks: a fake server answers each read-only command; findings for every state', async () => {

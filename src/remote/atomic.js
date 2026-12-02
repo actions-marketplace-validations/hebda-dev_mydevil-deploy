@@ -1,7 +1,7 @@
 // @ts-check
 // Atomic mode: every deployment is a release in "<target>.releases/<id>", swapped in with two renames; the
 // previous live release moves into "<target>.releases/<its id>" (design: m2-releases-plan.md, M2-D1).
-import { assertSafeRemotePath, remoteSh } from './sh.js';
+import { assertSafeRemotePath, printable, remoteSh } from './sh.js';
 import { PATH_SEGMENT_RE } from '../validate.js';
 import { MddError } from '../errors.js';
 
@@ -333,9 +333,10 @@ function parseReleasesList(out) {
     const rel = /^REL (\S+) ([01]) (.*)$/.exec(line);
     const m = liveLine ? marker(liveLine[1]) : rel ? marker(rel[3]) : null;
     if (!m) continue;
-    const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v : '');
+    // Markers and directory names are written on the server: every value is quoted in messages, so printable.
+    const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? printable(v) : '');
     list.push({
-      id: rel ? rel[1] : str(m.id),
+      id: rel ? printable(rel[1]) : str(m.id),
       time: str(m.time),
       commit: str(m.commit),
       strategy: str(m.strategy),

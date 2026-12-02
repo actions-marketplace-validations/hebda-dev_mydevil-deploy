@@ -12,6 +12,7 @@ import { facts, runtimeBinaries } from './runtime.js';
 import { PRESETS, presetId } from './presets/index.js';
 import { parseWwwList, findSite, defaultTarget, PUBLIC_DIR } from './remote/devil.js';
 import { adoptionCheckScript, guardPaths, lockStatusScript } from './remote/guard.js';
+import { printable } from './remote/sh.js';
 import { releasesListScript, parseReleasesList } from './remote/atomic.js';
 import { binariesScript, sizeScript, freeSpaceScript } from './remote/doctor.js';
 import { deployKeysScript } from './remote/init.js';
@@ -191,7 +192,7 @@ async function remoteChecks({ cfg, resolved, capture, lang, today = new Date() }
     if (state === 'MANAGED') {
       findings.push({ status: 'ok', check: 'target', message: t(lang, 'target.managed', { target: live }) });
     } else if (state === 'UNMANAGED' && cfg.atomic && !cfg.adopt) {
-      const list = entries.slice(0, 10).join(', ') + (entries.length > 10 ? ', …' : '');
+      const list = entries.slice(0, 10).map(printable).join(', ') + (entries.length > 10 ? ', …' : '');
       findings.push({ status: 'warning', check: 'target', code: 'MDD-407', message: t(lang, 'target.unmanaged', { target: live, entries: list }), fix: CODES['MDD-407'].fix[lang] });
     } else if (state === 'UNMANAGED') {
       findings.push({ status: 'ok', check: 'target', message: t(lang, 'target.exists', { target: live }) });
@@ -276,7 +277,8 @@ function countFindings(findings) {
 function formatFindings(findings, lang) {
   const mark = { ok: '[ OK ]', warning: '[WARN]', error: '[FAIL]' };
   const lines = findings.flatMap((f) => [
-    `${mark[f.status]} ${f.check.padEnd(8)} ${f.code ? `${f.code}: ` : ''}${f.message}`,
+    // The message may quote the server (an error, a file name): one printable line, whatever it holds.
+    `${mark[f.status]} ${f.check.padEnd(8)} ${f.code ? `${f.code}: ` : ''}${printable(f.message)}`,
     ...(f.fix ? [`${' '.repeat(16)}→ ${f.fix}`] : []),
   ]);
   return `${[...lines, '', t(lang, 'summary', countFindings(findings))].join('\n')}\n`;

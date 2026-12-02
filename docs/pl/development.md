@@ -65,8 +65,9 @@ Przed wydaniem sprawdź zmiany od poprzedniego według tej listy (pierwszy raz u
 - Klucze istnieją tylko w plikach `0600` w katalogu `0700`, usuwane także przy anulowaniu; nigdy w argumentach
   ani w logu.
 - W akcji wyjście programów (stdout i stderr) jest wewnątrz `::stop-commands::`, a nic innego, co wypisujemy, nie
-  może zacząć linii od `::`; podsumowanie joba escapuje każdą wartość. Komendy workflow idą tylko do strumienia,
-  który czyta runner (`::add-mask::` niesie sam sekret): stdout w akcji, stderr w CLI z `--json`.
+  może zacząć linii od `::`: tekst odczytany z serwera (znaczniki, właściciel blokady, nazwy plików) trafia do
+  komunikatów tylko przez `printable`. Podsumowanie joba escapuje każdą wartość. Komendy workflow idą tylko do
+  strumienia, który czyta runner (`::add-mask::` niesie sam sekret): stdout w akcji, stderr w CLI z `--json`.
 - Nowe workflow przypinają akcje do pełnego SHA, mają minimalne `permissions`, nigdy nie używają
   `pull_request_target` i dają sekrety tylko jobom, które nie uruchamiają obcego kodu.
 

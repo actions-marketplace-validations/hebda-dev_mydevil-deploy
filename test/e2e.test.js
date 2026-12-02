@@ -1344,6 +1344,29 @@ test('e2e shared: seeded once, linked in every release, never copied; PHP gets t
   }
 });
 
+test('e2e rollback (action): a marker written on the server cannot add a workflow command to the log', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const s = siteDirs(d);
+    // Anything running as the account (e.g. a compromised website) can write the markers next to the web root.
+    for (const [dir, id, time] of [
+      [s.live, '20261202-100000-aaaa\n::error::from the live marker', '2026-12-02T10:00:00Z'],
+      [path.join(s.releases, '20261201-100000-bbbb'), '20261201-100000-bbbb', '2026-12-01T10:00:00Z\n::warning title=from the server::injected'],
+    ]) {
+      fs.mkdirSync(path.join(dir, '.mydevil-deploy'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.mydevil-deploy', 'release.json'), `${JSON.stringify({ id, time })}\n`);
+    }
+    const r = runAction(d, { INPUT_STRATEGY: 'atomic', INPUT_COMMAND: 'rollback', INPUT_HEALTH_URL: 'off', INPUT_DRY_RUN: 'true' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^Rollback: domains\/x\.pl\/public_html from release 20261202-100000-aaaa\?::error::from the live marker to 20261201-100000-bbbb \(2026-12-01T10:00:00Z\?::warning title=from the server::injected\)$/m);
+    // The runner splits lines at \n and \r and trims leading space: no such line may start a workflow command.
+    const injected = r.stdout.split(/\r\n|\r|\n/).filter((l) => /^\s*::(error|warning title=from the server)::/.test(l));
+    assert.deepEqual(injected, []);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
 test('e2e rollback (action): an earlier release goes live again without an upload, and forward again with rollback_to', { skip: !hasRsync }, () => {
   const d = setup();
   try {

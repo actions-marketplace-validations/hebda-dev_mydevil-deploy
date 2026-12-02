@@ -530,6 +530,20 @@ test('releasesListScript + parseReleasesList: live first, kept releases oldest f
   }
   // A broken marker line is kept with empty fields rather than failing the listing.
   assert.deepEqual(lib.parseReleasesList('REL x 0 {broken\nnoise\n').map((x) => x.id), ['x']);
+  // Markers and names are written on the server: no value may carry a line break (JSON.parse makes one of "\n"),
+  // a carriage return, ESC or another control character into a message.
+  const hostile = JSON.stringify({ id: 'a\n::error::x', time: 't\r::warning::y', commit: '\u001b]0;z\u0007', tool: 'k\u009bm' });
+  const [live, kept] = lib.parseReleasesList(`LIVE ${hostile}\nREL r\u001bx 0 ${hostile}\n`);
+  assert.deepEqual([live.id, live.time, live.commit, live.tool], ['a?::error::x', 't?::warning::y', '?]0;z?', 'k?m']);
+  assert.equal(kept.id, 'r?x');
+  assert.equal(lib.printable('ok: plain text, ł €'), 'ok: plain text, ł €', 'printable text and non-ASCII stay as they are');
+});
+
+test('lockOwner: the owner lines, one printable line, never the token', async () => {
+  const { lockOwner } = await import('../src/deploy.js');
+  assert.equal(lockOwner(['token=secret', 'owner=github-actions o/r run 7', 'since=2026-12-01']), 'owner=github-actions o/r run 7, since=2026-12-01');
+  assert.equal(lockOwner(['owner=x\r::error::y', 'since=\u001b[2J']), 'owner=x?::error::y, since=?[2J');
+  assert.equal(lockOwner([]), 'unknown owner');
 });
 
 test('rollbackTarget: --to, else the newest kept release older than the live one and not failed', () => {
