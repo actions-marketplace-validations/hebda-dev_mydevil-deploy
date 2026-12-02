@@ -133,10 +133,11 @@ Ta akcja jest darmowa i rozwijana w wolnym czasie. Jeśli oszczędza Ci czas, mo
 - **Daj gwiazdkę repozytorium** — dzięki temu inni użytkownicy MyDevil łatwiej ją znajdą.
 - **Załóż konto na MyDevil.net przez [ten link partnerski](https://www.mydevil.net/pp/50Z9OOPPVA).** Dostajesz 20% zniżki na nowe konto,
   a projekt otrzymuje prowizję, bez dodatkowych kosztów dla Ciebie.
-- **Zgłaszaj błędy i pomysły** w [Issues](https://github.com/hebda-dev/mydevil-deploy/issues). Problemy z bezpieczeństwem zgłaszaj
+- **Zgłaszaj błędy i pomysły** w [Issues](https://github.com/hebda-dev/mydevil-deploy/issues), a formularzem
+  **Feedback on 0.x** opowiedz, jak Ci poszło (można po polsku). Problemy z bezpieczeństwem zgłaszaj
   [prywatnie](SECURITY.md).
-- **Współtwórz projekt:** pull requesty są mile widziane. Przed ich otwarciem uruchom `npm test` i nie dodawaj
-  zależności npm.
+- **Współtwórz projekt:** pull requesty są mile widziane; zasady i sposób uruchamiania testów są w
+  [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
 - **Poleć akcję** innym, którzy wdrażają na MyDevil.net.
 
 ## Licencja

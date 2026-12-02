@@ -1,0 +1,46 @@
+name: Feedback on 0.x
+description: How did it go? Before 1.0, settings and defaults can still change, and your experience decides how.
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying mydevil-deploy before 1.0. Short answers are fine, and you can write in English or Polish.
+        Please leave out your MyDevil login, server number and domains.
+  - type: input
+    id: stack
+    attributes:
+      label: What do you deploy?
+      placeholder: Laravel 12 with Vite; a static Astro site; a Node.js API
+    validations:
+      required: true
+  - type: dropdown
+    id: ci
+    attributes:
+      label: Where does it run?
+      multiple: true
+      options:
+        - GitHub Actions
+        - GitLab CI
+        - Forgejo or Gitea Actions
+        - Bitbucket Pipelines
+        - CLI on my computer
+  - type: input
+    id: setup
+    attributes:
+      label: Preset and strategy
+      placeholder: laravel@1, atomic (the default)
+  - type: textarea
+    id: hard
+    attributes:
+      label: What was hard or surprising?
+      description: Setup, a setting's name or default, an error message, the docs.
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing?
+  - type: textarea
+    id: before
+    attributes:
+      label: What did you use before?
+      description: For example FTP, a script with rsync, another action, or git on the server.

@@ -1,0 +1,44 @@
+name: Preset request
+description: Ask for a preset for a kind of site that is not covered yet.
+labels: [preset]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A preset is a published, versioned set of settings (for example `laravel@1`) that never changes once released,
+        so it is added only when it is known to work on MyDevil. You can write in English or Polish.
+  - type: input
+    id: framework
+    attributes:
+      label: Framework or kind of site
+      placeholder: Symfony 7; Next.js (standalone output); Hugo
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Website type in the MyDevil panel
+      options:
+        - php
+        - nodejs
+        - python
+        - ruby
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: Build
+      description: What is built before the upload, and which directory is uploaded.
+  - type: textarea
+    id: server
+    attributes:
+      label: On the server
+      description: Commands after the upload (install, migrations, cache), files the server must keep (`.env`, uploads), runtime versions.
+  - type: textarea
+    id: working
+    attributes:
+      label: A working setup today
+      description: If you deploy it already, your config file or workflow inputs (without secrets).
+      render: json
