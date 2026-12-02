@@ -30,6 +30,8 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
   repozytorium. Odrzucane są też parametry tylko dla akcji (`command`, `rollback_to`): CLI ma na nie polecenia.
 - **`known_hosts` może w nim być.** Klucz hosta jest publiczny, a trzymany w repozytorium przypina serwer dla
   każdego deployu. `--known-hosts` i `MYDEVIL_KNOWN_HOSTS` mają pierwszeństwo.
+- **Nigdy nie jest wysyłany**, także przy `"source": "."`: zawiera login i domeny, więc nie trafia do katalogu
+  strony (zob. [Bezpieczeństwo](security.md)).
 - **`preset`** wnosi ustawienia popularnego rodzaju strony, np. `"preset": "node@1"` — zob. [Presety](presets.md).
 - **`runtime`** przypina wersje Node.js, PHP i Pythona używane przez [placeholdery](#wersje-runtimeów-i-placeholdery).
 - **`$schema`** wskazuje edytorom [JSON Schema](https://mydevil-deploy.hebda.dev/schema/v1.json): edytor podpowiada

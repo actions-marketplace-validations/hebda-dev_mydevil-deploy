@@ -23,6 +23,10 @@ What the action does:
   (e.g. `domains` or `/usr/home/login`), so a typo cannot wipe your account.
 - **`.git` is never uploaded**, even if you override `exclude` — a `.git` directory in a web root exposes
   your source code and its whole history.
+- **The config file is never uploaded** (`mydevil-deploy.json` at the root of `source`, and the file given with
+  `--config` / `config` when it lies inside `source`): it names your login, server and domains. A copy left on
+  the server by an earlier upload is removed by the next deployment with `delete`, and is not carried into a new
+  atomic release.
 - **Passphrase-protected keys are detected** up front (both OpenSSH and PEM formats) with a clear error.
 - **Source confined to the workspace**: after resolving symlinks, `source` must be inside `GITHUB_WORKSPACE`.
 - **`--safe-links`**: symlinks pointing outside the uploaded tree are skipped.

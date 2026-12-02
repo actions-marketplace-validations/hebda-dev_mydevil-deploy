@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { validateDomain, validateExcludes, validateHealthExpect, validateHealthUrl, validateHost, validatePort, validateSshHost, validateStrategy, validateTarget, validateUsername } from './validate.js';
-import { buildRsyncArgs } from './rsync.js';
+import { buildRsyncArgs, configHidePatterns } from './rsync.js';
 import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckScript, sharedLinkScript, validateShared, releasesListScript, parseReleasesList, rollbackTarget, markFailedScript, refersToLiveDir, releasesPrepareScript, releasesSwapScript, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
@@ -89,6 +89,8 @@ function readConfig(get, { allowHostAlias = false, preset = null } = {}) {
   const cfg = {
     host, port, user, target: '', del, dryRun, sourceGit, strategy, atomic, adopt, paths: null, excludes, preserve, shared, sharedRaw, allow, keep, rollbackOnFailure,
     prepareCmd, migrateCmd, afterCmd, db, domain, restart, healthUrl, healthExpect, preset,
+    // Never uploaded (the config file): the caller sets it from the source and the file in use.
+    hide: configHidePatterns('.'),
   };
   // Without target, the target (and everything that depends on it) is set in preflight from the website.
   if (targetRaw) setTarget(cfg, targetRaw);
@@ -175,7 +177,7 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
   // The itemized lines of the upload are counted for the summary (changed_files) while they are shown.
   const rsync = (opts) => {
     changedFiles = 0;
-    return io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, dryRun, ...opts }), {
+    return io.run('rsync', buildRsyncArgs({ sourceDir, user, host, sshOpts, excludes, hide: cfg.hide, dryRun, ...opts }), {
       onLine: (line) => {
         if (isChangedFileLine(line)) changedFiles += 1;
       },
@@ -551,7 +553,7 @@ async function uploadGuard({ cfg, sourceDir, io, stop, warn }) {
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-list-'));
   let out;
   try {
-    out = await io.run('rsync', buildListArgs({ sourceDir, excludes: cfg.excludes, emptyDir }), {
+    out = await io.run('rsync', buildListArgs({ sourceDir, excludes: cfg.excludes, hide: cfg.hide, emptyDir }), {
       capture: true,
       captureLimit: 64 * 1024 * 1024,
     });

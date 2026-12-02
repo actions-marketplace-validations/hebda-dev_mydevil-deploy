@@ -1503,6 +1503,12 @@ test('e2e config file in the action: environments, inputs win, empty inputs neve
     assert.ok(fs.existsSync(path.join(domains, 'input.x.pl', 'public_html', 'index.html')));
     assert.ok(!fs.existsSync(path.join(domains, 'x.pl', 'public_html', 'index.html')));
 
+    // The whole workspace as the source: the config file stays out of the web root.
+    const whole = runAction(d, { ...empty, INPUT_ENV: 'production', INPUT_SOURCE: '.' });
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    assert.equal(fs.readFileSync(path.join(domains, 'x.pl', 'public_html', 'dist', 'index.html'), 'utf8'), 'hello');
+    assert.ok(!fs.existsSync(path.join(domains, 'x.pl', 'public_html', 'mydevil-deploy.json')), 'the config file is never uploaded');
+
     for (const [inputs, msg] of [
       [{ ...empty, INPUT_CONFIG: 'missing.json' }, /MDD-115: Config file not found: missing\.json/],
       [{ ...empty, INPUT_CONFIG: '../outside.json' }, /MDD-115: The config file must be inside the workspace: \.\.\/outside\.json/],

@@ -109,12 +109,12 @@ function checkUpload(files, { target, allow }) {
 
 /**
  * rsync arguments that list the files an upload of `sourceDir` would send, by a local dry run into an empty
- * directory: one name per line (directories end with "/"), with the upload's exclude and symlink rules.
+ * directory: one name per line (directories end with "/"), with the upload's hide, exclude and symlink rules.
  *
- * @param {{ sourceDir: string, excludes: string[], emptyDir: string }} opts
+ * @param {{ sourceDir: string, excludes: string[], hide?: string[], emptyDir: string }} opts
  * @returns {string[]}
  */
-function buildListArgs({ sourceDir, excludes, emptyDir }) {
+function buildListArgs({ sourceDir, excludes, hide = [], emptyDir }) {
   return [
     '--recursive',
     '--links',
@@ -122,6 +122,7 @@ function buildListArgs({ sourceDir, excludes, emptyDir }) {
     '--dry-run',
     '--8-bit-output',
     '--out-format=%n',
+    ...hide.map((p) => `--filter=H ${p}`),
     ...excludes.map((p) => `--exclude=${p}`),
     '--',
     sourceDir,
