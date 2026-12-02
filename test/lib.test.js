@@ -85,6 +85,11 @@ test('resolveSource does not escape the workspace', () => {
     assert.throws(() => lib.resolveSource('link', ws));
     assert.throws(() => lib.resolveSource('file.txt', ws));
     assert.throws(() => lib.resolveSource('nope', ws));
+    // A line break in the path could start a log line the runner reads as a workflow command.
+    fs.mkdirSync(path.join(ws, 'a\n::warning::x'));
+    fs.symlinkSync(path.join(ws, 'a\n::warning::x'), path.join(ws, 'plain'));
+    assert.throws(() => lib.resolveSource('a\n::warning::x', ws), /MDD-107: Source directory must not contain control characters/);
+    assert.throws(() => lib.resolveSource('plain', ws), /MDD-107: Source directory must not contain control characters/);
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -138,6 +143,19 @@ test('validateExcludes always excludes .git', () => {
   assert.throws(() => lib.validateExcludes(['a\nb']));
   for (const bad of ['!', '+ .git', '+ .git/***', '- x', '-x']) assert.throws(() => lib.validateExcludes([bad]), bad);
   assert.deepEqual(lib.validateExcludes(['*.log', 'node_modules/']), ['.git', '/.mydevil-deploy/', '*.log', 'node_modules/']);
+});
+
+test('runProcess with stopCommands: stderr goes into the same stream, inside stop/resume', () => {
+  // A line the program writes to stderr just before it exits must never be read by the runner after the resume line.
+  const code = `import('${path.join(import.meta.dirname, '..', 'src', 'ssh.js')}').then((m) => m.runProcess('sh', ['-c', 'echo out; echo "::warning::from stderr" >&2'], { stopCommands: true }))`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '', 'nothing goes around the stop-commands stream');
+  const lines = r.stdout.split('\n').filter(Boolean);
+  const token = /^::stop-commands::([0-9a-f]{32})$/.exec(lines[0])?.[1];
+  assert.ok(token, r.stdout);
+  assert.equal(lines.at(-1), `::${token}::`);
+  assert.ok(lines.slice(1, -1).includes('::warning::from stderr'), r.stdout);
 });
 
 test('normalizeKnownHosts', () => {

@@ -113,6 +113,8 @@ function validateTarget(target, { allowDelete = false } = {}) {
  */
 function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
   if (!workspace) throw new MddError('MDD-901', `${workspaceLabel} is not set`);
+  // The path is shown in the log: a line break in it could start a line the runner reads as a workflow command.
+  if (/[\0-\x1f\x7f]/.test(source ?? '')) throw new MddError('MDD-107', 'Source directory must not contain control characters');
   const wsReal = fs.realpathSync(workspace);
   const candidate = path.resolve(wsReal, source || '.');
   let real;
@@ -124,6 +126,8 @@ function resolveSource(source, workspace, workspaceLabel = 'GITHUB_WORKSPACE') {
   if (real !== wsReal && !real.startsWith(wsReal + path.sep)) {
     throw new MddError('MDD-107', `Source directory must be inside ${workspaceLabel}`);
   }
+  // Also a symlinked source that resolves to such a name.
+  if (/[\0-\x1f\x7f]/.test(path.relative(wsReal, real))) throw new MddError('MDD-107', 'Source directory must not contain control characters');
   if (!fs.statSync(real).isDirectory()) throw new MddError('MDD-107', `Source is not a directory: ${source}`);
   return real.endsWith(path.sep) ? real : real + path.sep;
 }

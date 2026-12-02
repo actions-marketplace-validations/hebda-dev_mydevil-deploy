@@ -56,6 +56,18 @@ zaktualizuj je w tym samym pull requeście.
 
 ## Wydawanie
 
+Przed wydaniem sprawdź zmiany od poprzedniego według tej listy (pierwszy raz użyto jej w przeglądzie M4):
+
+- Żaden tekst od użytkownika, z pliku ani z serwera nie trafia do skryptu zdalnego bez walidatora i
+  `assertSafeRemotePath` / `remoteSh`; `npm test` sprawdza je testami właściwości (`test/property.test.js`).
+- Każdy program działa przez `spawn` bez powłoki, z `childEnv` (bez `INPUT_*` i `MYDEVIL_*`).
+- Klucze istnieją tylko w plikach `0600` w katalogu `0700`, usuwane także przy anulowaniu; nigdy w argumentach
+  ani w logu.
+- W akcji wyjście programów (stdout i stderr) jest wewnątrz `::stop-commands::`, a nic innego, co wypisujemy, nie
+  może zacząć linii od `::`; podsumowanie joba escapuje każdą wartość.
+- Nowe workflow przypinają akcje do pełnego SHA, mają minimalne `permissions`, nigdy nie używają
+  `pull_request_target` i dają sekrety tylko jobom, które nie uruchamiają obcego kodu.
+
 1. Ustaw `version` w `package.json` oraz przykłady `npx --yes mydevil-deploy@…` w `docs/cli.md` i
    `docs/pl/cli.md` na nową wersję (`test/package.test.js` sprawdza, czy się zgadzają) i poczekaj na zielone CI na `main`.
 2. Opublikuj wydanie na GitHubie z tagiem `v<wersja>` na tym commicie. Żeby trafiło do

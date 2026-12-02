@@ -186,10 +186,14 @@ function runProcess(cmd, args, {
     const passThrough = !capture && (onLine || toStderr);
     const child = spawn(cmd, args, {
       shell: false,
-      stdio: [input !== undefined ? 'pipe' : interactive ? 'inherit' : 'ignore', capture || onLine ? 'pipe' : toStderr ? 2 : 'inherit', 'inherit'],
+      // With stopCommands the program's stderr goes through this process, into the same stream as the
+      // stop/resume lines: the runner reads stdout and stderr separately, so a line written straight to stderr
+      // just before the program exits could otherwise be read after the resume line and run as a command.
+      stdio: [input !== undefined ? 'pipe' : interactive ? 'inherit' : 'ignore', capture || onLine ? 'pipe' : toStderr ? 2 : 'inherit', token ? 'pipe' : 'inherit'],
       env: childEnv({ agent }),
     });
     if (onSpawn) onSpawn(child);
+    if (token) child.stderr?.on('data', (/** @type {Buffer} */ b) => sink.write(b));
     if (input !== undefined) {
       child.stdin?.on('error', () => {}); // a program that exits early must not crash the tool with EPIPE
       child.stdin?.end(input);

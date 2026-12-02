@@ -578,7 +578,7 @@ test('e2e migrate: missing ~/.my.cnf stops before migrations', { skip: !hasRsync
     markManaged(siteDirs(d).live); // deployed by this tool before
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /\.my\.cnf.*not found/);
+    assert.match(r.stdout, /\.my\.cnf.*not found/, 'server errors are in the stop-commands stream');
     assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')), 'migrations must not run without a backup');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
@@ -805,7 +805,7 @@ test('e2e migrate: credentials file readable by others stops the backup', { skip
     fs.chmodSync(path.join(d.remote, '.my.cnf'), 0o644);
     const r = runAction(d, { ...MYSQL_INPUTS, INPUT_MIGRATE_COMMAND: 'touch migrated.txt' });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /readable or writable by other users\. Run: chmod 600 ~\/\.my\.cnf/);
+    assert.match(r.stdout, /readable or writable by other users\. Run: chmod 600 ~\/\.my\.cnf/);
     assert.ok(!fs.existsSync(path.join(d.remote, 'migrated.txt')));
     assert.deepEqual(backupFiles(d), []);
   } finally {

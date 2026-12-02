@@ -35,8 +35,9 @@ Co robi akcja:
 - **Żadnych plików zapisywalnych dla grupy i innych** (`--chmod=go-w`): każdy wysyłany plik i katalog traci
   prawo zapisu dla grupy i pozostałych. Lokalny `umask 002` (775/664) nie pozwoli więc innym użytkownikom
   z grupy na serwerze zmieniać Twojej strony. Prawa wykonywania zostają.
-- **Ochrona logów**: wyjście `rsync`/`ssh` jest otoczone `::stop-commands::<losowy token>`,
-  więc np. plik nazwany `::add-mask::…` lub wynik zdalnej komendy nie wykona komendy workflow.
+- **Ochrona logów**: wyjście `rsync`/`ssh`, także wyjście błędów, jest otoczone
+  `::stop-commands::<losowy token>`, więc np. plik nazwany `::add-mask::…` lub wynik zdalnej komendy nie wykona
+  komendy workflow. Ścieżki pokazywane w logu (`source`) nie mogą zawierać znaków sterujących.
 
 Co musisz zrobić Ty:
 
@@ -71,6 +72,24 @@ Co musisz zrobić Ty:
     jednorazowych (ephemeral) runnerów self-hosted i nigdy runnerów self-hosted dla publicznych repozytoriów.
 11. Podatności zgłaszaj prywatnie — patrz [SECURITY.md](../../SECURITY.md).
 
+## Granice zaufania
+
+Skąd pochodzi każda wartość, gdzie jest sprawdzana i co może zrobić ktoś, kto ją kontroluje. Zasady modułów
+stojące za tą tabelą są w [Architekturze](architecture.md#moduły-i-granice-zaufania).
+
+| Wartość | Skąd pochodzi | Gdzie jest sprawdzana | Kto ją kontroluje, może |
+|---|---|---|---|
+| Klucz prywatny | sekret CI (`ssh_private_key`, `MYDEVIL_SSH_KEY`) albo Twój ssh-agent | `src/ssh.js`: format, brak hasła; maskowany linia po linii | wszystko, na co klucz pozwala na serwerze: nawet z `restrict` to pełna powłoka na koncie |
+| Ustawienia (`host`, `target`, `exclude`, `shared`, …) | workflow, opcje CLI, plik konfiguracyjny w repozytorium, preset | `src/validate.js`, `src/remote/*.js`: listy dozwolonych znaków; każda ścieżka zdalna jest sprawdzana ponownie przy budowaniu skryptu | wybrać serwer i katalogi; nic spoza dozwolonych znaków nie trafia do skryptu |
+| `prepare_command`, `migrate_command`, `after_activate_command` | to samo albo preset | niesprawdzane: to z założenia komendy powłoki | uruchomić dowolną komendę na serwerze. Traktuj je, workflow i plik konfiguracyjny jak kod |
+| `known_hosts` | workflow, `MYDEVIL_KNOWN_HOSTS`, plik konfiguracyjny, Twój `known_hosts` | `src/ssh.js`: format; ssh ściśle sprawdza według niego serwer | skierować deploy na inny serwer; klucz loguje się wtedy tam i tam trafiają Twoje pliki |
+| Pliki z `source` | repozytorium albo Twój katalog | [strażnik uploadu](#strażnik-uploadu), `.git` i plik konfiguracyjny nigdy niewysyłane, `--safe-links` | umieścić dowolny plik na stronie |
+| Wyjście serwera (`devil`, skrypty) | konto MyDevil | `src/remote/devil.js` czyta je kolumnami; w logu tylko wewnątrz stop-commands | zmienić to, co narzędzie wie o koncie; nigdy to, co uruchamia się lokalnie |
+| Odpowiedź health checka | strona | tylko status i tekst | przepuścić deploy albo wywołać rollback |
+
+Kto może zmienić workflow, plik konfiguracyjny albo wdrażaną gałąź, ten kontroluje konto hostingowe: chroń je
+jak klucz ([Utwardzanie klucza do deployu](#utwardzanie-klucza-do-deployu)).
+
 ## Strażnik uploadu
 
 Zanim cokolwiek zmieni się na serwerze, `preflight` ustala listę plików, które poszłyby na serwer (lokalny
@@ -78,7 +97,7 @@ Zanim cokolwiek zmieni się na serwerze, `preflight` ustala listę plików, któ
 
 | Pliki | W katalogu publicznym | Gdzie indziej |
 |---|---|---|
-| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa` i inne prywatne klucze SSH, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (także spakowane), `*.bak`, `*~` | **błąd** `MDD-302`, deploy się zatrzymuje | ostrzeżenie |
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` i inne prywatne klucze SSH, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, `auth.json` (Composer), `*.tfstate`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (także spakowane), `*.bak`, `*~`; bez względu na wielkość liter | **błąd** `MDD-302`, deploy się zatrzymuje | ostrzeżenie |
 | `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | ostrzeżenie | ostrzeżenie |
 | `*.map` (mapy źródeł ujawniają kod) | ostrzeżenie | — |
 

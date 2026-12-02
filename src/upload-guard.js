@@ -13,17 +13,20 @@ import { MddError } from './errors.js';
  *
  * @type {readonly { re: RegExp, what: string }[]}
  */
+// Case-insensitive: the web server serves .ENV or KEY.PEM as readily as their lowercase names.
 const SECRET_RULES = Object.freeze([
-  { re: /^\.env(\..*)?$|\.env$/, what: 'environment file' },
-  { re: /\.(pem|key|p12|pfx)$/, what: 'key or certificate' },
-  { re: /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/, what: 'SSH private key' },
-  { re: /^\.(npmrc|pypirc|netrc|pgpass|my\.cnf)$/, what: 'credentials file' },
-  { re: /\.(sql|sqlite|sqlite3|dump)(\.(gz|bz2|xz|zst|zip))?$/, what: 'database dump or file' },
-  { re: /\.bak$|~$/, what: 'backup copy' },
+  { re: /^\.env(\..*)?$|\.env$/i, what: 'environment file' },
+  { re: /\.(pem|key|p12|pfx|kdbx)$/i, what: 'key or certificate' },
+  { re: /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/i, what: 'SSH private key' },
+  { re: /^\.(npmrc|pypirc|netrc|pgpass|my\.cnf|git-credentials|dockercfg)$/i, what: 'credentials file' },
+  // Composer's auth.json holds repository tokens; Terraform state holds every secret it manages.
+  { re: /^auth\.json$|\.tfstate(\.backup)?$/i, what: 'credentials file' },
+  { re: /\.(sql|sqlite|sqlite3|dump)(\.(gz|bz2|xz|zst|zip))?$/i, what: 'database dump or file' },
+  { re: /\.bak$|~$/i, what: 'backup copy' },
 ]);
 
 /** Templates meant to be committed: a warning, not an error, even in a public directory. */
-const TEMPLATE_RE = /^\.env\.(example|sample|dist|template)$/;
+const TEMPLATE_RE = /^\.env\.(example|sample|dist|template)$/i;
 
 /**
  * Which part of the upload the web server serves, judged from the target directory:

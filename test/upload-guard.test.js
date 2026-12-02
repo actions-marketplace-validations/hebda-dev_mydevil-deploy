@@ -38,6 +38,18 @@ test('checkUpload: secrets in a public directory are blocked, elsewhere and temp
   assert.deepEqual(allowed, []);
   assert.equal(blocked[0].what, 'environment file');
 
+  // Other credentials files, and any case: the web server serves .ENV as readily as .env.
+  const more = checkUpload(
+    ['.ENV', 'SITE.PEM', '.git-credentials', 'auth.json', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup',
+      'vault.kdbx', '.dockercfg', '.ENV.EXAMPLE', 'oauth.json', 'auth.js'],
+    { target: 'domains/example.com/public_html', allow: [] },
+  );
+  assert.deepEqual(more.blocked.map((f) => f.path), [
+    '.ENV', 'SITE.PEM', '.git-credentials', 'auth.json', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup',
+    'vault.kdbx', '.dockercfg',
+  ]);
+  assert.deepEqual(more.warned.map((f) => f.path), ['.ENV.EXAMPLE']);
+
   // In an app directory only public/ is served: secrets elsewhere are a warning, maps outside public/ nothing.
   const app = checkUpload(['.env', 'public/.env', 'public/app.js.map', 'dist/app.js.map'], {
     target: 'domains/example.com/public_nodejs', allow: [],
