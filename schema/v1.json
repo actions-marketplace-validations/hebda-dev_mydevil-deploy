@@ -150,7 +150,8 @@
         "laravel@1",
         "wordpress@1",
         "wordpress-theme@1",
-        "wordpress-plugin@1"
+        "wordpress-plugin@1",
+        "django@1"
       ]
     },
     "runtime": {

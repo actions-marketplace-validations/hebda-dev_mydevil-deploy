@@ -79,7 +79,7 @@ test('findPreset: name@version only; a bare name or a typo gets a hint', () => {
 
 test('detectPresets: each mini-app is recognised as its own preset only', () => {
   // A specific preset (laravel, wordpress…) hides the generic ones (php, static, node) that also match.
-  for (const name of ['static', 'php', 'node', 'laravel', 'wordpress', 'wordpress-theme', 'wordpress-plugin']) {
+  for (const name of ['static', 'php', 'node', 'laravel', 'wordpress', 'wordpress-theme', 'wordpress-plugin', 'django']) {
     assert.deepEqual(detectPresets(path.join(APPS, name)), [`${name}@1`], name);
   }
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'preset-empty-'));
@@ -155,5 +155,13 @@ test('docs: the table of every preset matches its data (en, pl)', () => {
         assert.ok(section.includes(code(localized)), `${rel}: ${presetId(p)} does not show ${localized}`);
       }
     }
+  }
+});
+
+test('docs: the passenger_wsgi.py of django@1 is the one in the mini-app (en, pl)', () => {
+  const file = fs.readFileSync(path.join(APPS, 'django', 'passenger_wsgi.py'), 'utf8').replace(/^# The directory.*\n/m, '');
+  for (const rel of ['docs/presets.md', 'docs/pl/presets.md']) {
+    const block = /```python\n([\s\S]*?)```/.exec(fs.readFileSync(path.join(ROOT, rel), 'utf8'))?.[1];
+    assert.equal(block, file, rel);
   }
 });

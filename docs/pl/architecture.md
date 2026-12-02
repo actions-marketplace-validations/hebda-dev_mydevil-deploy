@@ -31,7 +31,7 @@ wdrożenia są wszędzie takie same.
 | `src/remote/db.js` | kopia bazy na serwerze | dane logowania tylko z `~/.my.cnf` / `~/.pgpass`, nigdy w wierszu poleceń |
 | `src/errors.js` | błędy pokazywane użytkownikowi | każdy błąd to `MddError` z kodem z katalogu, opisanym w [Kodach błędów](errors.md) |
 | `src/config.js` | plik konfiguracyjny i jego środowiska | tylko klucze z rejestru oraz `$schema`, `preset`, `runtime` i `environments`; klucz prywatny i parametry tylko dla akcji są odrzucane; przy kilku środowiskach trzeba wybrać jedno |
-| `src/presets/` | presety (`static@1`, `php@1`, `node@1`, `laravel@1`, `wordpress@1`, `wordpress-theme@1`, `wordpress-plugin@1`) | zamrożone dane, jeden plik na wersję; `test/fixtures/presets.lock` przypina hash każdej, więc opublikowana wersja nie może się zmienić; typ strony jest sprawdzany w preflight |
+| `src/presets/` | presety (`static@1`, `php@1`, `node@1`, `laravel@1`, `wordpress@1`, `wordpress-theme@1`, `wordpress-plugin@1`, `django@1`) | zamrożone dane, jeden plik na wersję; `test/fixtures/presets.lock` przypina hash każdej, więc opublikowana wersja nie może się zmienić; typ strony jest sprawdzany w preflight |
 | `src/runtime.js` | `runtime` i placeholdery w poleceniach | wersje sprawdzane z `data/mydevil-facts.json` (publiczne fakty w paczce) przed połączeniem; placeholdery to stałe ścieżki bezwzględne, nieznany placeholder to błąd |
 | `src/schema.js` | JSON Schema pliku konfiguracyjnego | generowany z rejestru; `schema/v1.json` jest z nim porównywany |
 | `src/settings.js` | lista ustawień | każde ustawienie raz: parametr akcji, opcja CLI, krótkie opisy; `action.yml`, `--help` i dokumentacja są z nim porównywane |
