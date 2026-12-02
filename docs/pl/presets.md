@@ -138,3 +138,46 @@ Każdy deploy podmienia kod, więc zmiany zrobione w panelu administracyjnym zni
 motywy i wtyczki instaluj i aktualizuj w repozytorium, a aktualizacje z panelu wyłącz w `wp-config.php`:
 `define('DISALLOW_FILE_MODS', true);`. Tak jak przy Laravelu PHP potrzebuje `php_openbasedir` dla katalogu
 wspólnego.
+
+## `django@1`
+
+Aplikacja Django (strona typu „Python”, w `public_python`). Każde wydanie dostaje własne środowisko wirtualne
+(`venv/`), budowane na serwerze wybranym Pythonem. Numerowane Pythony na MyDevil nie mają pip, więc venv powstaje
+bez niego, a wypełnia go pip serwera (`pip --python`). Pliki statyczne trafiają do `public/static/`, migracje idą
+przed podmianą, a po niej `devil` restartuje aplikację.
+
+| Ustawienie | Wartość |
+|---|---|
+| typ strony | `python` |
+| `runtime` | `python` `3.13` |
+| `exclude` | `.github/`, `venv/`, `.venv/`, `__pycache__/`, `.env`, `public/media/`, `public/static/` |
+| `shared` | `public/media/`, `.env` |
+| `prepare_command` | `if test -f passenger_wsgi.py; then :; else echo 'django@1 needs passenger_wsgi.py in the project root' >&2; exit 1; fi && {python} -m venv --clear --without-pip venv && /usr/local/bin/pip --python venv/bin/python install --no-input --disable-pip-version-check -r requirements.txt && venv/bin/python manage.py collectstatic --noinput` |
+| `migrate_command` | `venv/bin/python manage.py migrate --noinput` |
+
+Trzymaj w katalogu głównym projektu ten `passenger_wsgi.py`, ze swoim modułem ustawień. Uruchamia aplikację w venv
+wydania, znalezionym obok samego pliku, więc wydanie działa także po tym, jak podmiana zmieni nazwę jego katalogu:
+
+```python
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VENV_PYTHON = os.path.join(HERE, "venv", "bin", "python")
+
+# Passenger starts the website's Python; run again with the release's venv (the Python of runtime.python).
+if sys.prefix == sys.base_prefix and os.path.exists(VENV_PYTHON):
+    os.execl(VENV_PYTHON, VENV_PYTHON, *sys.argv)
+
+sys.path.insert(0, HERE)
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "mysite.settings")
+
+from django.core.wsgi import get_wsgi_application  # noqa: E402
+
+application = get_wsgi_application()
+```
+
+W `settings.py` ustaw `STATIC_ROOT = BASE_DIR / "public" / "static"` i `MEDIA_ROOT = BASE_DIR / "public" / "media"`:
+MyDevil serwuje `public/` bezpośrednio. Sekrety czytaj z `.env` (np. przez `django-environ`), a produkcyjny `.env`
+umieść na serwerze w `domains/example.com/public_python.shared/.env` (prawa `600`). Lokalny `.env` nigdy nie jest
+wysyłany.

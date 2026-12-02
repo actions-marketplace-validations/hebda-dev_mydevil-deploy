@@ -57,9 +57,17 @@ cd '${dirs.remote}' && HOME='${dirs.remote}' exec sh -c "$(printf '%s' "$*" | se
     { mode: 0o755 },
   );
   // Recording runtime stubs: "<directory> <arguments>" per call, in $HOME/<tool>.args.
-  for (const tool of ['npm24', 'php84', 'php83', 'python3.13']) {
+  for (const tool of ['npm24', 'php84', 'php83', 'python3.13', 'pip']) {
     fs.writeFileSync(path.join(dirs.bin, tool), `#!/bin/sh\necho "$(basename "$PWD") $*" >> "$HOME/${tool}.args"\n`, { mode: 0o755 });
   }
+  // "python3.13 -m venv … <dir>" also creates <dir>/bin/python, a recording stub like the others.
+  fs.appendFileSync(path.join(dirs.bin, 'python3.13'), `if [ "$1 $2" = "-m venv" ]; then
+  for a in "$@"; do d=$a; done
+  mkdir -p "$d/bin"
+  printf '#!/bin/sh\\necho "$(basename "$PWD") $*" >> "$HOME/venv-python.args"\\n' > "$d/bin/python"
+  chmod 755 "$d/bin/python"
+fi
+`);
   // Fake "devil" CLI on the server: "www list" prints $HOME/devil-www-list.txt (see siteList), the rest is logged.
   fs.writeFileSync(
     path.join(dirs.bin, 'devil'),
@@ -1638,6 +1646,48 @@ test('e2e presets (Laravel, WordPress): shared paths, commands with pinned PHP, 
     } finally {
       fs.rmSync(d.root, { recursive: true, force: true });
     }
+  }
+});
+
+test('e2e preset django@1: a venv per release from the server pip, migrations before the swap, restart', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    fs.rmSync(d.ws, { recursive: true });
+    fs.cpSync(path.join(import.meta.dirname, 'fixtures', 'apps', 'django'), d.ws, { recursive: true });
+    fs.writeFileSync(path.join(d.ws, 'mydevil-deploy.json'), JSON.stringify({ preset: 'django@1', domain: 'x.pl' }));
+    fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl'), { recursive: true });
+    siteList(d, [['x.pl', 'python']]);
+    const empty = {
+      INPUT_SOURCE: '', INPUT_TARGET: '', INPUT_STRATEGY: '', INPUT_EXCLUDE: '', INPUT_DELETE: '', INPUT_DRY_RUN: '',
+      INPUT_HEALTH_URL: 'off',
+    };
+    const r = runAction(d, empty);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const live = path.join(d.remote, 'domains', 'x.pl', 'public_python');
+    const read = (f) => fs.readFileSync(path.join(d.remote, f), 'utf8').trim().split('\n');
+    const release = /^\d{8}-\d{6}-[0-9a-z]{4}$/;
+    // The venv of the release, filled by the server's pip for it, then Django's own commands with its python.
+    const [py] = read('python3.13.args');
+    assert.match(py.split(' ')[0], release);
+    assert.equal(py.replace(/^\S+ /, ''), '-m venv --clear --without-pip venv');
+    const [pip] = read('pip.args');
+    assert.equal(pip.replace(/^\S+ /, ''), '--python venv/bin/python install --no-input --disable-pip-version-check -r requirements.txt');
+    assert.deepEqual(read('venv-python.args').map((l) => l.replace(/^\S+ /, '')), ['manage.py collectstatic --noinput', 'manage.py migrate --noinput']);
+    assert.ok(read('venv-python.args').every((l) => release.test(l.split(' ')[0])), 'both run in the new release, before the swap');
+    assert.ok(fs.existsSync(path.join(live, 'passenger_wsgi.py')));
+    assert.ok(fs.lstatSync(path.join(live, 'public', 'media')).isSymbolicLink());
+    assert.ok(fs.lstatSync(path.join(live, '.env')).isSymbolicLink());
+    assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_python.shared', '.env')), 'the local .env is never uploaded');
+    assert.equal(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8').trim(), 'devil www restart x.pl');
+
+    // Without passenger_wsgi.py the release stops before anything goes live.
+    fs.rmSync(path.join(d.ws, 'passenger_wsgi.py'));
+    const none = runAction(d, empty);
+    assert.equal(none.status, 1);
+    assert.match(none.stdout + none.stderr, /django@1 needs passenger_wsgi\.py in the project root/);
+    assert.ok(fs.existsSync(path.join(live, 'passenger_wsgi.py')), 'the live release is untouched');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
 

@@ -13,11 +13,12 @@ import laravelV1 from './laravel@1.js';
 import wordpressV1 from './wordpress@1.js';
 import wordpressThemeV1 from './wordpress-theme@1.js';
 import wordpressPluginV1 from './wordpress-plugin@1.js';
+import djangoV1 from './django@1.js';
 
 /** @typedef {import('./define.js').Preset} Preset */
 
 /** @type {readonly Readonly<Preset>[]} */
-const PRESETS = Object.freeze([staticV1, phpV1, nodeV1, laravelV1, wordpressV1, wordpressThemeV1, wordpressPluginV1]);
+const PRESETS = Object.freeze([staticV1, phpV1, nodeV1, laravelV1, wordpressV1, wordpressThemeV1, wordpressPluginV1, djangoV1]);
 
 /** Presets for any site of their kind: init offers them only when no specific preset (laravel…) matches. */
 const GENERIC = Object.freeze(['static', 'php', 'node']);
