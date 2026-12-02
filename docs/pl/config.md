@@ -1,6 +1,6 @@
 # Plik konfiguracyjny
 
-Jeden plik, `mydevil-deploy.json`, trzyma ustawienia projektu. CLI czyta go przez `--config` (`-c`), a `init` go
+Jeden plik, `mydevil-deploy.json`, trzyma ustawienia projektu. CLI czyta go z bieżącego katalogu (inny plik przez `--config`, `-c`), a `init` go
 tworzy; czyta go też [akcja](#w-github-actions). Kluczami są [nazwy parametrów](inputs.md) w `snake_case`, a listy mogą być tablicami.
 
 ```json
@@ -21,7 +21,7 @@ tworzy; czyta go też [akcja](#w-github-actions). Kluczami są [nazwy parametró
 ```
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
+npx --yes mydevil-deploy@1.0.0 --env staging --dry-run
 ```
 
 ## Co może się w nim znaleźć
@@ -83,7 +83,7 @@ Od najsilniejszej do najsłabszej:
 `config print --show-origin` pokazuje wynik i źródło każdej wartości:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 config print -c mydevil-deploy.json --env staging --show-origin
+npx --yes mydevil-deploy@1.0.0 config print --env staging --show-origin
 ```
 
 ```text

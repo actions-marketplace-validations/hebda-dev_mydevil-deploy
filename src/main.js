@@ -11,7 +11,7 @@ import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
 import { summaryMarkdown } from './report.js';
 import { RENAMED, SETTINGS } from './settings.js';
-import { resolveSettings, presetInfo } from './config.js';
+import { DEFAULT_CONFIG_FILE, resolveSettings, presetInfo } from './config.js';
 import { accessor } from './cli.js';
 import { MddError } from './errors.js';
 import { exportGitSource } from './git.js';
@@ -185,7 +185,7 @@ async function main() {
  * @returns {string}
  */
 function configFile(workspace, input) {
-  const file = path.resolve(workspace, input || 'mydevil-deploy.json');
+  const file = path.resolve(workspace, input || DEFAULT_CONFIG_FILE);
   const rel = path.relative(workspace, file);
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new MddError('MDD-115', `The config file must be inside the workspace: ${input}`);
   if (fs.existsSync(file)) return file;

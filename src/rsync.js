@@ -2,6 +2,7 @@
 // rsync arguments for the upload.
 import path from 'node:path';
 import { MddError } from './errors.js';
+import { DEFAULT_CONFIG_FILE } from './config.js';
 
 /**
  * @typedef {{ sourceDir: string, target: string, user: string, host: string, sshOpts: string[],
@@ -52,10 +53,6 @@ function buildRsyncArgs({ sourceDir, target, user, host, sshOpts, excludes, hide
   return args;
 }
 
-// The config file holds the account login, the server and the domains: it is never uploaded. The default name
-// is hidden even when another file is used, since it may still lie in the source.
-const CONFIG_FILE_NAME = 'mydevil-deploy.json';
-
 /**
  * rsync filter patterns (anchored at the source) that hide the config file from the upload: the default name,
  * and `configFile` when it lies inside the source. Wildcard characters in the name are escaped.
@@ -65,7 +62,9 @@ const CONFIG_FILE_NAME = 'mydevil-deploy.json';
  * @returns {string[]}
  */
 function configHidePatterns(sourceDir, configFile = '') {
-  const patterns = [`/${CONFIG_FILE_NAME}`];
+  // The config file holds the account login, the server and the domains: it is never uploaded. The default name
+  // is hidden even when another file is used, since it may still lie in the source.
+  const patterns = [`/${DEFAULT_CONFIG_FILE}`];
   if (configFile) {
     const rel = path.relative(sourceDir, path.resolve(configFile));
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {

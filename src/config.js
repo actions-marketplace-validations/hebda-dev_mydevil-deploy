@@ -10,6 +10,8 @@ import { COMMAND_SETTINGS, expandPlaceholders, validateRuntime } from './runtime
 import { findPreset, presetId, checkRequired } from './presets/index.js';
 
 /** Keys of the file that are not settings. */
+// The file the action and the CLI read when none is named (if it exists), and that init writes.
+const DEFAULT_CONFIG_FILE = 'mydevil-deploy.json';
 const STRUCTURAL_KEYS = Object.freeze(['$schema', 'preset', 'runtime', 'environments']);
 const ENV_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -168,4 +170,4 @@ function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-export { STRUCTURAL_KEYS, readConfigFile, chooseEnvironment, resolveSettings, describeSettings, presetInfo };
+export { DEFAULT_CONFIG_FILE, STRUCTURAL_KEYS, readConfigFile, chooseEnvironment, resolveSettings, describeSettings, presetInfo };

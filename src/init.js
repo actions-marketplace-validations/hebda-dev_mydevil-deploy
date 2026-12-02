@@ -16,7 +16,7 @@ import { assertSafeRemotePath } from './remote/sh.js';
 import { KEY_DAYS, sshConfig, knownHostLine, newDeployKey, authorizedKeyLine, keyComment } from './init/server.js';
 import { storeSecret, secretTool, writeKeyFile } from './init/secrets.js';
 import { MddError, detailOf } from './errors.js';
-import { readConfigFile } from './config.js';
+import { DEFAULT_CONFIG_FILE, readConfigFile } from './config.js';
 import { PRESETS, presetId } from './presets/index.js';
 import { detectProject, CI_PLATFORMS } from './init/detect.js';
 import { SHA_PLACEHOLDER, configObject, ciFiles, codeownersLines } from './init/files.js';
@@ -448,7 +448,7 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
 function checkConfig(text, envs, validate) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-init-'));
   try {
-    const file = path.join(dir, 'mydevil-deploy.json');
+    const file = path.join(dir, DEFAULT_CONFIG_FILE);
     fs.writeFileSync(file, text, { mode: 0o600 });
     for (const e of envs) {
       try {
