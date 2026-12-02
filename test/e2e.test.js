@@ -280,7 +280,9 @@ test('e2e: cancelling the job stops the running remote command', { skip: !hasRsy
     assert.equal(isAlive(), false, 'remote command still running after cancel');
     assert.deepEqual(fs.readdirSync(d.temp), [], 'key not removed after cancel');
     assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html.lock')), 'lock not released after cancel');
-    assert.doesNotMatch(fs.readFileSync(envLog, 'utf8'), /INPUT_|FAKE-KEY/, 'no ssh call gets the inputs or the key');
+    const env = fs.readFileSync(envLog, 'utf8');
+    assert.doesNotMatch(env, /INPUT_/, 'no ssh call gets the inputs');
+    assert.ok(!env.includes(FAKE_KEY_BODY), 'no ssh call gets the key (its base64 body, as the variable holds it)');
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }
@@ -1132,6 +1134,23 @@ test('e2e guards: a lock without an owner file, and a target whose directory is 
     r = runAction(d, { ...typo, INPUT_DRY_RUN: 'true' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-411\): Cannot take the lock domains\/x\.lp\/public_html\.lock/);
+
+    // The directory exists but takes no new files (no write permission here; a full quota alike): mkdir's own
+    // message, never "another deployment holds the lock". Root writes anyway, so this part needs another user.
+    if (process.getuid?.() !== 0) {
+      fs.chmodSync(s.domain, 0o555);
+      try {
+        r = runAction(d, {});
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /::error::MDD-411: Cannot take the lock domains\/x\.pl\/public_html\.lock: mkdir: .*[Pp]ermission denied/);
+        assert.doesNotMatch(r.stdout, /MDD-406/);
+        r = runAction(d, { INPUT_DRY_RUN: 'true' });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.match(r.stdout, /::warning::The deployment would stop here \(MDD-411\): Cannot take the lock domains\/x\.pl\/public_html\.lock: domains\/x\.pl is not writable\./);
+      } finally {
+        fs.chmodSync(s.domain, 0o755);
+      }
+    }
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });
   }

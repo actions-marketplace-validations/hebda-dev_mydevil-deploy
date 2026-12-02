@@ -217,7 +217,9 @@ test('CLI CI mode (MYDEVIL_SSH_KEY): isolated ssh, temporary key removed, workfl
   assert.match(log, /IdentityAgent=none/);
   assert.match(r.stdout, /::add-mask::/);
   assert.match(r.stdout, /::stop-commands::[0-9a-f]{32}/);
-  assert.doesNotMatch(fs.readFileSync(d.envLog, 'utf8'), /MYDEVIL_SSH_KEY|FAKE-KEY/);
+  const sshEnv = fs.readFileSync(d.envLog, 'utf8');
+  assert.doesNotMatch(sshEnv, /MYDEVIL_SSH_KEY/);
+  assert.ok(!sshEnv.includes(FAKE_KEY_BODY), 'the key (its base64 body, as the variable holds it) never reaches ssh');
   assert.deepEqual(fs.readdirSync(d.temp).filter((n) => n.startsWith('mydevil-deploy-')), []);
 });
 

@@ -335,10 +335,10 @@ const CODES = Object.freeze({
     },
   },
   'MDD-411': {
-    title: { en: 'The directory of the target is missing', pl: 'Brak katalogu, w którym leży target' },
+    title: { en: 'The lock cannot be created next to the target', pl: 'Nie da się założyć blokady obok targetu' },
     fix: {
-      en: 'The directory that holds target (e.g. domains/example.com) must exist on the server: check target for a typo, or add the website in the MyDevil panel first.',
-      pl: 'Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze: sprawdź, czy w target nie ma literówki, albo najpierw dodaj stronę w panelu MyDevil.',
+      en: 'The directory that holds target (e.g. domains/example.com) must exist on the server and take new files: check target for a typo, add the website in the MyDevil panel first, or free some space if the account is over its quota.',
+      pl: 'Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze i przyjmować nowe pliki: sprawdź, czy w target nie ma literówki, najpierw dodaj stronę w panelu MyDevil albo zwolnij miejsce, jeśli konto przekroczyło limit.',
     },
   },
   'MDD-501': {

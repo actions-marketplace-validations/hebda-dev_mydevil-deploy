@@ -213,7 +213,7 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 ### MDD-411
 
-**Brak katalogu, w którym leży target.** Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze: sprawdź, czy w target nie ma literówki, albo najpierw dodaj stronę w panelu MyDevil.
+**Nie da się założyć blokady obok targetu.** Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze i przyjmować nowe pliki: sprawdź, czy w target nie ma literówki, najpierw dodaj stronę w panelu MyDevil albo zwolnij miejsce, jeśli konto przekroczyło limit.
 
 ## Bazy danych (5xx)
 

@@ -213,7 +213,7 @@ below: each entry says what went wrong and how to fix it. A code never changes i
 
 ### MDD-411
 
-**The directory of the target is missing.** The directory that holds target (e.g. domains/example.com) must exist on the server: check target for a typo, or add the website in the MyDevil panel first.
+**The lock cannot be created next to the target.** The directory that holds target (e.g. domains/example.com) must exist on the server and take new files: check target for a typo, add the website in the MyDevil panel first, or free some space if the account is over its quota.
 
 ## Databases (5xx)
 

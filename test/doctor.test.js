@@ -173,6 +173,10 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
   const lock = f.find((x) => x.check === 'lock');
   assert.deepEqual([lock.status, lock.code], ['error', 'MDD-411']);
   assert.equal(lock.message, 'domains/example.com does not exist on the server: a deployment could not take the lock domains/example.com/public_html.lock');
+  f = await remoteChecks({ cfg: cfg(), resolved, capture: server({ lock: 'NOWRITE\n' }), lang: 'pl' });
+  const ro = f.find((x) => x.check === 'lock');
+  assert.deepEqual([ro.status, ro.code], ['error', 'MDD-411']);
+  assert.equal(ro.message, 'W domains/example.com nie można zapisywać: deploy nie mógłby założyć blokady domains/example.com/public_html.lock');
 
   // A failed connection ends the checks; a strange answer counts as one too.
   f = await remoteChecks({ cfg: cfg(), resolved, capture: async () => { throw new MddError('MDD-401', 'ssh exited with 255'); }, lang: 'en' });

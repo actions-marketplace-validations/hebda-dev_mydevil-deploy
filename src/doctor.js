@@ -204,8 +204,8 @@ async function remoteChecks({ cfg, resolved, capture, lang, today = new Date() }
     const [state, ...owner] = (await capture(lockStatusScript({ live }))).trim().split('\n');
     findings.push(state === 'LOCKED'
       ? { status: 'warning', check: 'lock', code: 'MDD-406', message: t(lang, 'lock.held', { lock: `${live}.lock`, owner: lockOwner(owner) }), fix: t(lang, 'lock.held.fix') }
-      : state === 'NODIR'
-        ? { status: 'error', check: 'lock', code: 'MDD-411', message: t(lang, 'lock.nodir', { dir: guardPaths(live).parent, lock: `${live}.lock` }), fix: CODES['MDD-411'].fix[lang] }
+      : state === 'NODIR' || state === 'NOWRITE'
+        ? { status: 'error', check: 'lock', code: 'MDD-411', message: t(lang, state === 'NODIR' ? 'lock.nodir' : 'lock.nowrite', { dir: guardPaths(live).parent, lock: `${live}.lock` }), fix: CODES['MDD-411'].fix[lang] }
         : { status: 'ok', check: 'lock', message: t(lang, 'lock.free') });
   });
 

@@ -222,6 +222,12 @@ test('validatePreserve', () => {
   for (const bad of ['/etc/passwd', '../x', 'a/../b', 'a b', '$(id)', '-rf', 'a/./b', '/']) {
     assert.throws(() => lib.validatePreserve([bad]), bad);
   }
+  // The release marker describes one release: preserving or sharing it would mix up releases.
+  for (const marker of ['.mydevil-deploy', '.mydevil-deploy/', '.mydevil-deploy/release.json']) {
+    assert.throws(() => lib.validatePreserve([marker]), /MDD-111: preserve must not include ".*": \.mydevil-deploy\/ is the release marker/);
+    assert.throws(() => lib.validateShared([marker]), /MDD-127: shared must not include ".*": \.mydevil-deploy\/ is the release marker/);
+  }
+  assert.deepEqual(lib.validatePreserve(['app/.mydevil-deploy']), ['app/.mydevil-deploy'], 'only the marker at the release root');
 });
 
 test('remoteSh / assertSafeRemotePath reject shell syntax', () => {

@@ -112,6 +112,7 @@ Data that must survive every deployment and should not be copied each time (user
 - The links are absolute and point to the physical path of your home directory (`/usr/home/<login>/…`), because
   a release moves between `<target>.releases/<id>` and the target, and a relative link would break.
 - Shared paths are never carried over as excluded paths, and a path cannot be both in `shared` and in `preserve`.
+  Neither of them may include the release marker `.mydevil-deploy/`, which belongs to one release only.
 - **PHP websites** read files only inside the directories that the `php_openbasedir` option lists, by default the
   web root alone. The deployment that creates `<target>.shared` prints the command that adds it, for example:
 
