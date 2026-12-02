@@ -4,8 +4,8 @@ Dwa polecenia szukają problemów, zanim trafi na nie deploy. Żadne niczego nie
 serwerze.
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 check -c mydevil-deploy.json
-npx --yes mydevil-deploy@1.0.0 doctor -c mydevil-deploy.json --env production
+npx --yes mydevil-deploy@1.0.0 check
+npx --yes mydevil-deploy@1.0.0 doctor --env production
 ```
 
 ```text

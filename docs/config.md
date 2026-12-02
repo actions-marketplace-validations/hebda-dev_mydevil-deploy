@@ -1,6 +1,6 @@
 # Config file
 
-One file, `mydevil-deploy.json`, holds the settings of a project. The CLI reads it with `--config` (`-c`), and
+One file, `mydevil-deploy.json`, holds the settings of a project. The CLI reads it from the current directory (another file with `--config`, `-c`), and
 `init` writes it; the [action](#in-github-actions) reads it too. Its keys are the [input names](inputs.md), in `snake_case`, and lists can be arrays.
 
 ```json
@@ -21,7 +21,7 @@ One file, `mydevil-deploy.json`, holds the settings of a project. The CLI reads 
 ```
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --env staging --dry-run
+npx --yes mydevil-deploy@1.0.0 --env staging --dry-run
 ```
 
 ## What may be in it
@@ -83,7 +83,7 @@ From strongest to weakest:
 `config print --show-origin` shows the result and where each value comes from:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 config print -c mydevil-deploy.json --env staging --show-origin
+npx --yes mydevil-deploy@1.0.0 config print --env staging --show-origin
 ```
 
 ```text

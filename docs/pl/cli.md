@@ -159,7 +159,7 @@ i usuwa ją na końcu, po błędzie i po anulowaniu. Jeśli deploy został tward
 zatrzyma się z `MDD-406`. Usuń blokadę z tymi samymi ustawieniami połączenia i katalogiem docelowym:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
+npx --yes mydevil-deploy@1.0.0 unlock --force
 ```
 
 Polecenie pokazuje, kto i od kiedy trzymał blokadę. `--force` jest wymagane, bo usuwa też blokadę deployu, który
@@ -172,7 +172,7 @@ Z własnego komputera łatwo wdrożyć pliki, które nigdy nie trafiły do commi
 zamiast tego dokładnie ostatni commit:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --source-git
+npx --yes mydevil-deploy@1.0.0 --source-git
 ```
 
 - `git archive HEAD` zapisuje pliki commita w prywatnym katalogu tymczasowym, który jest wysyłany, a potem usuwany
@@ -192,8 +192,8 @@ a `rollback` przywraca jedno z nich (domyślnie najnowsze starsze od działając
 ustawienia co deploy:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
+npx --yes mydevil-deploy@1.0.0 releases
+npx --yes mydevil-deploy@1.0.0 rollback
 ```
 
 Co dzieje się po podmianie i jak wygląda workflow dla GitHub Actions, opisuje strona [Rollback](rollback.md).
@@ -223,8 +223,11 @@ Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzo
 ```
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --dry-run
+npx --yes mydevil-deploy@1.0.0 --dry-run
 ```
+
+`mydevil-deploy.json` z bieżącego katalogu jest czytany bez `--config` (log o tym mówi); `--config <plik>`
+(`-c`) wskazuje inny plik.
 
 Nieznany klucz to błąd, więc literówka nie wyłączy po cichu żadnego ustawienia. `ssh_private_key` jest w pliku
 odrzucany, bo pliki konfiguracyjne zwykle trafiają do repozytorium; klucz przekaż w jeden ze sposobów opisanych

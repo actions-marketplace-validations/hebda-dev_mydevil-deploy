@@ -15,7 +15,7 @@ import { configHidePatterns } from '../src/rsync.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
-import { describeSettings, presetInfo, resolveSettings } from '../src/config.js';
+import { DEFAULT_CONFIG_FILE, describeSettings, presetInfo, resolveSettings } from '../src/config.js';
 import { runInit } from '../src/init.js';
 import { offlineChecks, remoteChecks, countFindings, formatFindings } from '../src/doctor.js';
 import { chooseLang } from '../src/messages.js';
@@ -78,7 +78,7 @@ async function init(argv) {
     args = parseArgs({
       args: argv,
       options: {
-        output: { type: 'string', short: 'o', default: 'mydevil-deploy.json' },
+        output: { type: 'string', short: 'o', default: DEFAULT_CONFIG_FILE },
         force: { type: 'boolean' },
         yes: { type: 'boolean', short: 'y' },
         'dry-run': { type: 'boolean' },
@@ -146,6 +146,9 @@ async function main() {
     throw new MddError('MDD-118', `config needs print or validate, not "${configCommand ?? ''}"\nRun "mydevil-deploy --help" for usage.`);
   }
   const args = parseCommandLine(process.argv.slice(sub === 'config' ? 4 : sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback', doctor: sub === 'check' || sub === 'doctor' });
+  // As in the action: without --config, ./mydevil-deploy.json is read when it exists.
+  const foundConfig = args.config === undefined && fs.existsSync(DEFAULT_CONFIG_FILE);
+  if (foundConfig) args.config = DEFAULT_CONFIG_FILE;
   if (isUnlock && !args.help && !args.force) {
     throw new MddError('MDD-118', 'unlock removes the lock of another deployment, even a running one; run it with --force');
   }
@@ -166,6 +169,7 @@ async function main() {
     if (JSON_MODE) return void emitJson({ type: 'config_valid', file: where, env: resolved.env });
     return void say(`Settings from ${where}${resolved.env ? ` (environment ${resolved.env})` : ''} are valid.`);
   }
+  if (foundConfig) say(`Config: ${DEFAULT_CONFIG_FILE}${resolved.env ? `, environment ${resolved.env}` : ''} (found in the current directory)`);
   const cwd = process.cwd();
   let sourceDir = resolveSource(accessor(settings).str('source') || '.', cwd, 'the current directory');
   cfg.hide = configHidePatterns(sourceDir, typeof args.config === 'string' ? args.config : '');

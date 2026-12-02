@@ -172,6 +172,34 @@ test('CLI never uploads the config file (default name and the one in use), and r
   }
 });
 
+test('CLI reads ./mydevil-deploy.json without --config, as the action does; --config picks another file', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    const base = { host: 's1.mydevil.net', username: 'login', source: 'dist', strategy: 'sync' };
+    fs.writeFileSync(path.join(d.project, 'mydevil-deploy.json'), JSON.stringify({ ...base, target: 'domains/example.com/public_html' }));
+    fs.writeFileSync(path.join(d.project, 'other.json'), JSON.stringify({ ...base, target: 'domains/other.com/public_html' }));
+
+    const r = cli(d, []);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Config: mydevil-deploy\.json \(found in the current directory\)$/m);
+    assert.equal(fs.readFileSync(path.join(d.remote, 'domains', 'example.com', 'public_html', 'index.html'), 'utf8'), 'hello');
+
+    // config print stays plain JSON (no Config line), from the same file.
+    const print = cli(d, ['config', 'print']);
+    assert.equal(print.status, 0, print.stderr);
+    assert.equal(JSON.parse(print.stdout).target, 'domains/example.com/public_html');
+
+    const other = cli(d, ['-c', 'other.json']);
+    assert.equal(other.status, 0, other.stderr);
+    assert.doesNotMatch(other.stdout, /^Config:/m);
+    assert.ok(fs.existsSync(path.join(d.remote, 'domains', 'other.com', 'public_html', 'index.html')));
+
+    assert.match(cli(d, ['-c', 'missing.json']).stderr, /MDD-115/);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
 test('CLI CI mode (MYDEVIL_SSH_KEY): isolated ssh, temporary key removed, workflow commands blocked', { skip: !hasRsync }, () => {
   const d = setup();
   const noHosts = cli(d, [...BASE], { MYDEVIL_SSH_KEY: FAKE_KEY });

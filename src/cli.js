@@ -37,7 +37,7 @@ const helpFor = (name) => {
 const helpCombined = (/** @type {string[]} */ names) => `  ${names.map((n) => `--${flag(n)}`).join(', ')}`;
 
 const HELP = `Usage: mydevil-deploy --host <host> --username <login> --target <dir> [options]
-       mydevil-deploy --config <file> [options]
+       mydevil-deploy [--config <file>] [options]
        mydevil-deploy init [--output <file>] [--force]
        mydevil-deploy unlock --force --host <host> --username <login> --target <dir>
        mydevil-deploy config print [--show-origin] | config validate [options]
@@ -106,7 +106,7 @@ ${helpEntry('  --to <id>', ['The release to roll back to (see releases)'])}
 ${helpEntry('  --yes, -y', ['Do not ask (needed without a terminal)'])}
 
 Other:
-${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it'])}
+${helpEntry('--config, -c <file>', ['JSON file with the settings above (snake_case keys, e.g. "dry_run");', 'command-line options override it (default: mydevil-deploy.json, read when it exists)'])}
 ${helpEntry('--env <name>', ['Environment of the config file to use (needed when it has several)'])}
 ${helpEntry('--json', ['Print the steps, warnings, errors and a summary as JSON lines on stdout;', 'logs and the output of ssh and rsync go to stderr (format not stable before 1.0)'])}
 ${helpEntry('--help, -h', ['Show this help'])}

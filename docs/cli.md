@@ -160,7 +160,7 @@ and removes it at the end, after a failure and on cancellation. If a deployment 
 lock behind, the next one stops with `MDD-406`. Remove the lock with the same connection settings and target:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 unlock --force --config mydevil-deploy.json
+npx --yes mydevil-deploy@1.0.0 unlock --force
 ```
 
 It prints who held the lock and since when. `--force` is required, because it also removes the lock of a
@@ -173,7 +173,7 @@ build left over from another branch. `--source-git` (`source_git: true` in the a
 uploads exactly the last commit instead:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --source-git
+npx --yes mydevil-deploy@1.0.0 --source-git
 ```
 
 - `git archive HEAD` writes the commit's files into a private temporary directory, which is uploaded and then
@@ -193,8 +193,8 @@ picks another). `rollback` asks before it changes anything; pass `--yes` where n
 take the same settings as a deployment:
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json releases
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
+npx --yes mydevil-deploy@1.0.0 releases
+npx --yes mydevil-deploy@1.0.0 rollback
 ```
 
 See [Rollback](rollback.md) for what runs after the swap and the workflow for GitHub Actions.
@@ -224,8 +224,11 @@ Settings you repeat on every deploy can live in a JSON file, created by `init` o
 ```
 
 ```bash
-npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json --dry-run
+npx --yes mydevil-deploy@1.0.0 --dry-run
 ```
+
+`mydevil-deploy.json` in the current directory is read without `--config` (the log says so); `--config <file>`
+(`-c`) reads another file instead.
 
 An unknown key is an error, so a typo cannot silently turn a setting off. `ssh_private_key` is rejected in
 the file, because config files tend to be committed; pass the key the ways described below. The file can also
