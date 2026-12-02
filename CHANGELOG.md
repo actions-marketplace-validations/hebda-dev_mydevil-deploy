@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+**Before 1.0:** setting names, default values, the order of the steps, error codes, the config file schema and the
+`--json` output may still change, but never silently. A release that changes any of them raises the minor version
+(`0.1.x` → `0.2.0`) and lists every such change under **Breaking**; a renamed setting fails with
+[MDD-122](docs/errors.md#mdd-122) and names the new one. Patch releases change no
+contract. A published preset version (for example `laravel@1`) never changes, also before 1.0.
+
+## [0.1.0] - Unreleased
+
+The first public release: a GitHub Action and a command-line tool (`npx mydevil-deploy`) that deploy to
+MyDevil.net over SSH with rsync. Unofficial; not affiliated with MyDevil.net.
+
+### Added
+
+- **Deployments:** ten named steps (preflight, upload, shared, prepare, migrate, activate, after_activate,
+  restart, health, cleanup), a dry run built from the same steps, a server lock against two deployments at once,
+  and a release marker that tells this tool's directories from others.
+- **Atomic releases** (the default): each deployment is uploaded to `<target>.releases/<id>` and swapped in with
+  two renames; `keep_releases`, `shared` paths linked to `<target>.shared`, `preserve`, an adoption guard for
+  directories that already have files, and `releases` / `rollback` commands. A failed step after the swap rolls
+  back automatically (`rollback_on_failure`).
+- **Health check** after every deployment (`health_url`, `health_expect`), with a short wait and retries on PHP
+  websites, where PHP answers from the previous files for a moment.
+- **Database backup** before migrations (`db_backup`: MySQL or PostgreSQL), with credentials read on the server.
+- **Config file** `mydevil-deploy.json` with environments, a JSON Schema, `config print --show-origin` and
+  `config validate`; the CLI reads it from the current directory, the action from the workspace.
+- **Presets** `static@1`, `php@1`, `node@1`, `laravel@1`, `wordpress-theme@1`, `wordpress-plugin@1`,
+  `django@1`, and `wordpress@1` (not yet verified on a server); `runtime` versions and placeholders such as `{npm}`
+  and `{php}` for MyDevil's numbered binaries.
+- **`init`:** detects the project, asks only what it cannot find out, reads the server, writes the config file and
+  a CI file for GitHub Actions, GitLab CI, Forgejo/Gitea Actions or Bitbucket Pipelines (the last two not yet
+  verified in a real pipeline), and can create a deploy key per environment (`restrict`, valid for 90 days) handed
+  to `gh` or `glab` on stdin.
+- **`check` and `doctor`:** the settings, presets, runtime end-of-life dates and action pins, then read-only
+  checks on the server, in English or Polish.
+- **`source_git` / `--source-git`:** upload the last commit instead of the files on disk.
+- **Upload guard:** files that look like secrets (`.env`, keys, credentials files, database dumps) stop the
+  deployment when they would land in a public directory; `allow_files` lets one through.
+- **Outputs and reports:** `release_id`, `url`, `changed_files` and `db_backup_file` outputs, a job summary, and
+  JSON lines with `--json`.
+- **Error codes:** every error has an `MDD-xxx` code with a documented fix.
+- Documentation in English and Polish at https://mydevil-deploy.hebda.dev.
+
+### Security
+
+- SSH with strict host key checking against a pinned `known_hosts`, no agent or other forwarding; in CI the key is
+  written only to a private temporary directory, masked in the log, and removed also on cancellation.
+- Every value that reaches a script on the server is checked against an allowlist; programs run without a shell
+  and with a minimal environment; output of programs and text read from the server cannot add workflow commands
+  to the GitHub Actions log.
+- `.git` and the config file are never uploaded; no runtime npm dependencies.
+
+[0.1.0]: https://github.com/hebda-dev/mydevil-deploy/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 {
   "name": "mydevil-deploy",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Unofficial: secure deployment to MyDevil.net via rsync over SSH (GitHub Action and CLI), with zero npm dependencies",
   "license": "MIT",
   "homepage": "https://mydevil-deploy.hebda.dev",

@@ -6,6 +6,10 @@
 >
 > **Linki partnerskie:** linki do MyDevil.net w tej dokumentacji są linkami partnerskimi — jeśli zarejestrujesz się
 > przez nie, autor akcji otrzyma prowizję, a Ty otrzymasz 20% zniżki na swoje nowe konto.
+>
+> **Wersja 0.x.** Do wersji 1.0 nazwy ustawień i wartości domyślne mogą się jeszcze zmienić, ale nigdy po cichu:
+> każda taka zmiana jest w [changelogu](CHANGELOG.md) (po angielsku) w sekcji **Breaking**, a ustawienie o zmienionej
+> nazwie kończy się błędem z podpowiedzią nowej nazwy.
 
 Akcja GitHub (Node.js) do bezpiecznego deployu kodu z repozytorium na hosting
 [MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) przez **rsync + SSH**, z opcjonalnymi komendami
