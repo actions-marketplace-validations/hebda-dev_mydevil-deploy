@@ -229,6 +229,32 @@ jobs:
         if: always()
         run: kill "$(cat "$RUNNER_TEMP/it-sshd/sshd.pid")" 2>/dev/null || true
 
+  # The GitLab CI template (ci/gitlab.yml): its job in its pinned image, the key as a file like a File variable,
+  # against the same kind of throwaway server. GitLab itself is checked by hand (M4 plan, task 3).
+  gitlab-template:
+    name: gitlab-template
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start throwaway SSH server
+        id: server
+        run: test/integration/start-sshd.sh
+
+      - name: Run the GitLab job in its image
+        env:
+          IT_PORT: ${{ steps.server.outputs.port }}
+          IT_USER: ${{ steps.server.outputs.user }}
+          IT_KNOWN_HOSTS: ${{ steps.server.outputs.known_hosts }}
+        run: test/integration/gitlab-template.sh
+
+      - name: Stop SSH server
+        if: always()
+        run: kill "$(cat "$RUNNER_TEMP/it-sshd/sshd.pid")" 2>/dev/null || true
+
   verify-logs:
     name: verify-logs
     needs: integration
