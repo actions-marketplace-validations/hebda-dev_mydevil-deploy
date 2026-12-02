@@ -14,7 +14,7 @@ linię nagłówka.
 | 6 | `activate` | tryb atomowy: włącza nowe wydanie dwiema zmianami nazwy | `strategy: sync` (pliki działają od razu po wysłaniu) |
 | 7 | `after_activate` | uruchamia `after_activate_command` (tryb atomowy: w działającym katalogu, po podmianie) | `after_activate_command` nie jest ustawione |
 | 8 | `restart` | `devil www restart <domain>` dla stron Node.js, Python i Ruby (`restart: auto`) | brak `domain`, `restart: false` albo strona, której devil nie restartuje (PHP, statyczna, proxy) |
-| 9 | `health` | odpytuje `health_url` i sprawdza odpowiedź według `health_expect` (5xx i błędy sieci są ponawiane, każda inna niezgodność od razu kończy się błędem) | brak `health_url` i `domain` (z `domain` domyślnie `https://<domain>/`) albo `health_url: off` |
+| 9 | `health` | odpytuje `health_url` i sprawdza odpowiedź według `health_expect` (5xx i błędy sieci są ponawiane, każda inna niezgodność od razu kończy się błędem; na stronie PHP najpierw czeka 3 s i ponawia każdą niezgodność, bo PHP przez chwilę po zmianie plików odpowiada jeszcze z poprzednich) | brak `health_url` i `domain` (z `domain` domyślnie `https://<domain>/`) albo `health_url: off` |
 | 10 | `cleanup` | zwalnia blokadę i podaje wynik | nigdy |
 
 [Rollback](rollback.md) wykonuje te same kroki: `upload`, `shared`, `prepare` i `migrate` są pomijane (wydanie
