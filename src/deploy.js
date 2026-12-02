@@ -670,4 +670,4 @@ async function healthCheck(io, url, expect, { attempts = 3, timeoutMs = 60000, d
   throw new MddError('MDD-403', `Health check failed: ${url} did not answer with ${wanted} after ${attempts} attempts.${certHint}`);
 }
 
-export { readConfig, deploy, unlock, releases, DEFAULT_EXCLUDES };
+export { readConfig, deploy, unlock, releases, setTarget, lockOwner, DEFAULT_EXCLUDES };

@@ -32,6 +32,8 @@ deployment steps are the same everywhere.
 | `src/errors.js` | errors shown to the user | every error is an `MddError` with a code from the catalog, documented in [Error codes](errors.md) |
 | `src/config.js` | the config file and its environments | only registry keys plus `$schema`, `preset`, `runtime` and `environments`; the private key and action-only inputs are rejected; with several environments one must be chosen |
 | `src/presets/` | presets (`static@1`, `php@1`, `node@1`, `laravel@1`, `wordpress@1`, `wordpress-theme@1`, `wordpress-plugin@1`, `django@1`) | frozen data, one file per version; `test/fixtures/presets.lock` pins the hash of each, so a published version cannot change; the website type is checked in preflight |
+| `src/doctor.js` | `check` and `doctor` | nothing is changed: offline checks of the settings, then only reading commands on the server (scripts from `src/remote/doctor.js` and the guard); every finding has a status, an optional error code and a fix |
+| `src/messages.js` | texts of `check` and `doctor` in English and Polish | the same `{names}` in both languages (tested); error codes stay in English |
 | `src/runtime.js` | `runtime` and placeholders in commands | versions checked against `data/mydevil-facts.json` (public facts shipped in the package) before connecting; placeholders become fixed absolute paths, an unknown one is an error |
 | `src/schema.js` | the JSON Schema of the config file | generated from the registry; `schema/v1.json` is checked against it |
 | `src/settings.js` | the list of settings | every setting once: action input, CLI option, short descriptions; `action.yml`, `--help` and the docs are checked against it |

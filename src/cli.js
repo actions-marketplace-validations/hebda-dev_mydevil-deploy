@@ -88,6 +88,11 @@ Config file (see https://mydevil-deploy.hebda.dev/config.html):
 ${helpEntry('config print', ['Print the settings a deployment would use; --show-origin adds where', 'each value comes from (flag, env:<name>, file, default)'])}
 ${helpEntry('config validate', ['Check the config file and the settings without connecting'])}
 
+Checks (nothing is changed; exit code 1 when there is an error):
+${helpEntry('check', ['The settings, preset, runtime versions (end of life) and the action pins', 'in .github/workflows, without connecting'])}
+${helpEntry('doctor', ['All of check, then read-only checks on the server: host key, website and', 'its type, runtime binaries, target, lock, releases, free space'])}
+${helpEntry('  --lang <en|pl>', ['Language of the findings (default: from LANG)'])}
+
 Releases (strategy atomic; take the same settings as a deployment):
 ${helpEntry('releases', ['List the live release and the earlier ones kept on the server'])}
 ${helpEntry('rollback', ['Make an earlier release live again (by default the newest one older', 'than the live release), then run after_activate_command, the restart and', 'the health check; asks for confirmation. Migrations are not reverted'])}
@@ -108,11 +113,11 @@ is ignored — the same isolation as the GitHub Action.
 
 /**
  * @param {string[]} argv
- * @param {{ unlock?: boolean, rollback?: boolean }} [mode] unlock: also accept --force (mydevil-deploy unlock);
- *   rollback: also accept --to and --yes (mydevil-deploy rollback)
+ * @param {{ unlock?: boolean, rollback?: boolean, doctor?: boolean }} [mode] unlock: also accept --force (mydevil-deploy
+ *   unlock); rollback: also accept --to and --yes (mydevil-deploy rollback); doctor: also accept --lang (check, doctor)
  * @returns {Record<string, string | boolean | (string | boolean)[] | undefined>}
  */
-function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
+function parseCommandLine(argv, { unlock = false, rollback = false, doctor = false } = {}) {
   /** @type {Record<string, import('node:util').ParseArgsOptionDescriptor>} */
   const options = {
     identity: { type: 'string', short: 'i' },
@@ -126,6 +131,7 @@ function parseCommandLine(argv, { unlock = false, rollback = false } = {}) {
     'allow-dirty': { type: 'boolean' },
     ...(unlock ? { force: { type: 'boolean' } } : {}),
     ...(rollback ? { to: { type: 'string' }, yes: { type: 'boolean', short: 'y' } } : {}),
+    ...(doctor ? { lang: { type: 'string' } } : {}),
   };
   for (const n of STRING_SETTINGS) options[flag(n)] = { type: 'string' };
   for (const n of BOOLEAN_SETTINGS) options[flag(n)] = { type: 'boolean' };

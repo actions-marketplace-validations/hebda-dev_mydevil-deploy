@@ -171,6 +171,11 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
 
 See [Rollback](rollback.md) for what runs after the swap and the workflow for GitHub Actions.
 
+## Checks
+
+`check` (offline) and `doctor` (read-only on the server) report problems before a deployment runs into them,
+in English or Polish (`--lang`): see [Checks](doctor.md).
+
 ## Config file
 
 Settings you repeat on every deploy can live in a JSON file, created by `init` or by hand. It uses the input names as keys, in

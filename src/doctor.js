@@ -1,0 +1,266 @@
+// @ts-check
+// mydevil-deploy check and doctor (design: m3-config-presets-plan.md §5). check works offline, without a key: the
+// settings, the preset, the runtime versions and the action pins in the workflows. doctor adds read-only checks on
+// the server over the user's SSH connection: the host key, the website and its type, the runtime binaries, the
+// target directory, the lock, the releases and the free space. Nothing here changes anything, locally or remotely.
+// Every finding is ok, warning or error, with an error code where one applies and one sentence on how to fix it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { CODES, MddError } from './errors.js';
+import { t } from './messages.js';
+import { facts, runtimeBinaries } from './runtime.js';
+import { PRESETS, presetId } from './presets/index.js';
+import { parseWwwList, findSite, defaultTarget, PUBLIC_DIR } from './remote/devil.js';
+import { adoptionCheckScript, lockStatusScript } from './remote/guard.js';
+import { releasesListScript, parseReleasesList } from './remote/atomic.js';
+import { binariesScript, sizeScript, freeSpaceScript } from './remote/doctor.js';
+import { setTarget, lockOwner } from './deploy.js';
+
+/**
+ * @typedef {'ok' | 'warning' | 'error'} Status
+ * @typedef {{ status: Status, check: string, code?: string, message: string, fix?: string }} Finding
+ * @typedef {import('./messages.js').Lang} Lang
+ * @typedef {import('./config.js').ResolvedSettings} Resolved
+ */
+
+const DAY = 24 * 60 * 60 * 1000;
+/** A runtime that reaches its end of life within this many days is a warning. */
+const EOL_WARNING_DAYS = 90;
+const ACTION_USE_RE = /^\s*-?\s*uses:\s*['"]?hebda-dev\/mydevil-deploy@([^\s'"#]+)/gm;
+
+/**
+ * An error as a finding: its code, its message without the code, and the fix from the catalog in the language.
+ *
+ * @param {string} check
+ * @param {unknown} err
+ * @param {Lang} lang
+ * @returns {Finding}
+ */
+function errorFinding(check, err, lang) {
+  if (err instanceof MddError) {
+    return { status: 'error', check, code: err.code, message: err.detail, fix: CODES[/** @type {keyof typeof CODES} */ (err.code)].fix[lang] };
+  }
+  throw err;
+}
+
+/**
+ * The checks that need neither the network nor a key. `load` resolves and validates the settings (it throws an
+ * MddError for invalid ones); the other checks need them, so they run only when it succeeds.
+ *
+ * @param {{ load: () => { resolved: Resolved, cfg: any }, where: string, cwd: string, today: Date, lang: Lang }} opts
+ * @returns {{ findings: Finding[], resolved: Resolved | null, cfg: any }}
+ */
+function offlineChecks({ load, where, cwd, today, lang }) {
+  /** @type {Finding[]} */
+  const findings = [];
+  let loaded;
+  try {
+    loaded = load();
+  } catch (err) {
+    findings.push(errorFinding('config', err, lang));
+    return { findings, resolved: null, cfg: null };
+  }
+  const { resolved, cfg } = loaded;
+  findings.push({ status: 'ok', check: 'config', message: t(lang, 'config.ok', { where: resolved.env ? `${where}, ${resolved.env}` : where }) });
+
+  if (resolved.preset) {
+    const id = presetId(resolved.preset);
+    const newest = PRESETS.filter((p) => p.name === resolved.preset?.name).sort((a, b) => b.version - a.version)[0];
+    findings.push(newest.version > resolved.preset.version
+      ? { status: 'warning', check: 'preset', message: t(lang, 'preset.newer', { id, newest: presetId(newest) }), fix: t(lang, 'preset.newer.fix', { id, newest: presetId(newest) }) }
+      : { status: 'ok', check: 'preset', message: t(lang, 'preset.ok', { id }) });
+  }
+
+  for (const [name, version] of Object.entries(resolved.runtime)) findings.push(runtimeFinding(name, version, today, lang));
+  findings.push(...workflowFindings(cwd, lang));
+  return { findings, resolved, cfg };
+}
+
+/**
+ * The end of life of a runtime version (from data/mydevil-facts.json), and the version supported longest.
+ *
+ * @param {string} name
+ * @param {string} version
+ * @param {Date} today
+ * @param {Lang} lang
+ * @returns {Finding}
+ */
+function runtimeFinding(name, version, today, lang) {
+  const f = facts().runtimes[name];
+  const eol = f.eol[version];
+  const newest = f.versions.reduce((best, v) => (f.eol[v] > f.eol[best] ? v : best), version);
+  const days = Math.ceil((Date.parse(`${eol}T00:00:00Z`) - today.getTime()) / DAY);
+  const vars = { name, version, eol, days, newest };
+  if (days < 0) return { status: 'warning', check: 'runtime', message: t(lang, 'runtime.past', vars), fix: t(lang, 'runtime.fix', vars) };
+  if (days <= EOL_WARNING_DAYS) return { status: 'warning', check: 'runtime', message: t(lang, 'runtime.soon', vars), fix: t(lang, 'runtime.fix', vars) };
+  return { status: 'ok', check: 'runtime', message: t(lang, newest === version ? 'runtime.ok' : 'runtime.newer', vars) };
+}
+
+/**
+ * Steps of the project's GitHub workflows that use this action must name a commit SHA, never a tag or a branch.
+ *
+ * @param {string} cwd
+ * @param {Lang} lang
+ * @returns {Finding[]}
+ */
+function workflowFindings(cwd, lang) {
+  const dir = path.join(cwd, '.github', 'workflows');
+  let files;
+  try {
+    files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort();
+  } catch {
+    return [];
+  }
+  /** @type {Finding[]} */
+  const out = [];
+  let pinned = 0;
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    for (const [, ref] of text.matchAll(ACTION_USE_RE)) {
+      if (/^[0-9a-f]{40}$/.test(ref)) {
+        pinned++;
+      } else {
+        const rel = path.posix.join('.github/workflows', file);
+        out.push({ status: 'warning', check: 'workflow', message: t(lang, 'workflow.tag', { file: rel, ref }), fix: t(lang, 'workflow.tag.fix') });
+      }
+    }
+  }
+  if (pinned > 0) out.unshift({ status: 'ok', check: 'workflow', message: t(lang, 'workflow.ok', { count: pinned }) });
+  return out;
+}
+
+/**
+ * Read-only checks on the server. `capture` runs one command over SSH and returns its output (it throws an
+ * MddError when ssh fails). A failed connection ends the checks; any other failure is one error finding.
+ *
+ * @param {{ cfg: any, resolved: Resolved, capture: (cmd: string) => Promise<string>, lang: Lang }} opts
+ * @returns {Promise<Finding[]>}
+ */
+async function remoteChecks({ cfg, resolved, capture, lang }) {
+  /** @type {Finding[]} */
+  const findings = [];
+  /** @param {string} check @param {() => Promise<void>} fn */
+  const guarded = async (check, fn) => {
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      findings.push(errorFinding(check, err, lang));
+      return false;
+    }
+  };
+
+  const connected = await guarded('ssh', async () => {
+    const out = await capture('echo mydevil-deploy-ok');
+    if (!out.includes('mydevil-deploy-ok')) throw new MddError('MDD-401', 'the server did not answer the test command');
+    findings.push({ status: 'ok', check: 'ssh', message: t(lang, 'ssh.ok', { host: cfg.host, user: cfg.user }) });
+  });
+  if (!connected) return findings;
+
+  let siteType = '';
+  if (cfg.domain) {
+    const found = await guarded('site', async () => {
+      const site = findSite(parseWwwList(await capture('devil www list')), cfg.domain);
+      siteType = site.type;
+      if (!cfg.target) setTarget(cfg, defaultTarget(site));
+      if (cfg.preset && site.type !== cfg.preset.siteType) {
+        throw new MddError('MDD-410', `${cfg.domain} is a "${site.type}" website, but preset ${cfg.preset.id} is made for "${cfg.preset.siteType}" websites`);
+      }
+      findings.push({ status: 'ok', check: 'site', message: t(lang, 'site.ok', { domain: cfg.domain, type: site.type, target: cfg.target.replace(/\/+$/, '') }) });
+    });
+    if (!found && !cfg.target) return findings;
+  }
+
+  const binaries = runtimeBinaries(resolved.runtime);
+  if (binaries.length > 0) {
+    await guarded('runtime', async () => {
+      const out = await capture(binariesScript({ dir: facts().bin_dir, names: binaries }));
+      const missing = binaries.filter((b) => !out.split('\n').includes(`yes ${b}`));
+      findings.push(missing.length === 0
+        ? { status: 'ok', check: 'runtime', message: t(lang, 'bin.ok', { list: binaries.join(', ') }) }
+        : { status: 'error', check: 'runtime', code: 'MDD-130', message: t(lang, 'bin.missing', { list: missing.join(', ') }), fix: t(lang, 'bin.missing.fix') });
+    });
+  }
+
+  const live = cfg.target.replace(/\/+$/, '');
+  await guarded('target', async () => {
+    const [state, ...entries] = (await capture(adoptionCheckScript({ live }))).trim().split('\n');
+    if (state === 'MANAGED') {
+      findings.push({ status: 'ok', check: 'target', message: t(lang, 'target.managed', { target: live }) });
+    } else if (state === 'UNMANAGED' && cfg.atomic && !cfg.adopt) {
+      const list = entries.slice(0, 10).join(', ') + (entries.length > 10 ? ', …' : '');
+      findings.push({ status: 'warning', check: 'target', code: 'MDD-407', message: t(lang, 'target.unmanaged', { target: live, entries: list }), fix: CODES['MDD-407'].fix[lang] });
+    } else if (state === 'UNMANAGED') {
+      findings.push({ status: 'ok', check: 'target', message: t(lang, 'target.exists', { target: live }) });
+    } else {
+      findings.push({ status: 'ok', check: 'target', message: t(lang, 'target.new', { target: live }) });
+    }
+  });
+
+  await guarded('lock', async () => {
+    const [state, ...owner] = (await capture(lockStatusScript({ live }))).trim().split('\n');
+    findings.push(state === 'LOCKED'
+      ? { status: 'warning', check: 'lock', code: 'MDD-406', message: t(lang, 'lock.held', { lock: `${live}.lock`, owner: lockOwner(owner) }), fix: t(lang, 'lock.held.fix') }
+      : { status: 'ok', check: 'lock', message: t(lang, 'lock.free') });
+  });
+
+  let releaseKb = 0;
+  if (cfg.atomic) {
+    await guarded('releases', async () => {
+      const list = parseReleasesList(await capture(releasesListScript({ live, releases: cfg.paths.releases })));
+      const kept = list.filter((r) => !r.live);
+      const kb = Number((await capture(sizeScript({ dir: cfg.paths.releases }))).trim()) || 0;
+      releaseKb = kept.length > 0 ? kb / kept.length : 0;
+      findings.push({ status: 'ok', check: 'releases', message: t(lang, 'releases.ok', { count: kept.length, size: Math.round(kb / 1024), dir: cfg.paths.releases }) });
+      const failed = list.filter((r) => r.failed).map((r) => r.id);
+      if (failed.length > 0) findings.push({ status: 'warning', check: 'releases', message: t(lang, 'releases.failed', { ids: failed.join(', ') }), fix: t(lang, 'releases.failed.fix') });
+    });
+  }
+
+  await guarded('disk', async () => {
+    const freeKb = Number((await capture(freeSpaceScript())).trim()) || 0;
+    const liveKb = Number((await capture(sizeScript({ dir: live }))).trim()) || 0;
+    // A deployment writes a full copy of the site (atomic mode), plus room for the build in prepare_command.
+    const needKb = Math.max(liveKb, releaseKb) * 2 + 100 * 1024;
+    const vars = { free: Math.round(freeKb / 1024), need: Math.round(needKb / 1024) };
+    findings.push(freeKb >= needKb
+      ? { status: 'ok', check: 'disk', message: t(lang, 'disk.ok', vars) }
+      : { status: 'warning', check: 'disk', message: t(lang, 'disk.low', vars), fix: t(lang, 'disk.low.fix') });
+  });
+
+  // PHP can read a shared directory only after php_openbasedir lists it, which devil cannot show (M2-D11).
+  const php = siteType ? siteType === 'php' : path.posix.basename(live) === PUBLIC_DIR.php;
+  if (cfg.atomic && cfg.shared.length > 0 && php) {
+    findings.push({ status: 'ok', check: 'shared', message: t(lang, 'shared.php', { dir: `${live}.shared` }) });
+  }
+  return findings;
+}
+
+/**
+ * @param {Finding[]} findings
+ * @returns {Record<Status, number>}
+ */
+function countFindings(findings) {
+  /** @type {Record<Status, number>} */
+  const n = { ok: 0, warning: 0, error: 0 };
+  for (const f of findings) n[f.status]++;
+  return n;
+}
+
+/**
+ * The findings as text lines: a mark, the check, the message, and the fix on the next line.
+ *
+ * @param {Finding[]} findings
+ * @param {Lang} lang
+ * @returns {string}
+ */
+function formatFindings(findings, lang) {
+  const mark = { ok: '[ OK ]', warning: '[WARN]', error: '[FAIL]' };
+  const lines = findings.flatMap((f) => [
+    `${mark[f.status]} ${f.check.padEnd(8)} ${f.code ? `${f.code}: ` : ''}${f.message}`,
+    ...(f.fix ? [`${' '.repeat(16)}→ ${f.fix}`] : []),
+  ]);
+  return `${[...lines, '', t(lang, 'summary', countFindings(findings))].join('\n')}\n`;
+}
+
+export { offlineChecks, remoteChecks, runtimeFinding, workflowFindings, countFindings, formatFindings, EOL_WARNING_DAYS };

@@ -16,6 +16,8 @@ import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
 import { describeSettings, presetInfo } from '../src/config.js';
 import { runInit } from '../src/init.js';
+import { offlineChecks, remoteChecks, countFindings, formatFindings } from '../src/doctor.js';
+import { chooseLang } from '../src/messages.js';
 import { MddError } from '../src/errors.js';
 import { exportGitSource } from '../src/git.js';
 
@@ -102,13 +104,14 @@ async function main() {
   // mydevil-deploy unlock --force <settings>: removes a lock left by a deployment that was killed.
   // mydevil-deploy releases / rollback [--to <id>] [--yes] <settings>: kept releases (strategy atomic).
   // mydevil-deploy config print [--show-origin] | config validate <settings>: no connection.
-  const sub = ['unlock', 'releases', 'rollback', 'config'].includes(process.argv[2]) ? process.argv[2] : '';
+  // mydevil-deploy check [--lang en|pl] <settings>: findings without connecting; doctor: also read-only on the server.
+  const sub = ['unlock', 'releases', 'rollback', 'config', 'check', 'doctor'].includes(process.argv[2]) ? process.argv[2] : '';
   const isUnlock = sub === 'unlock';
   const configCommand = sub === 'config' ? process.argv[3] : '';
   if (sub === 'config' && configCommand !== 'print' && configCommand !== 'validate') {
     throw new MddError('MDD-118', `config needs print or validate, not "${configCommand ?? ''}"\nRun "mydevil-deploy --help" for usage.`);
   }
-  const args = parseCommandLine(process.argv.slice(sub === 'config' ? 4 : sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback' });
+  const args = parseCommandLine(process.argv.slice(sub === 'config' ? 4 : sub ? 3 : 2), { unlock: isUnlock, rollback: sub === 'rollback', doctor: sub === 'check' || sub === 'doctor' });
   if (isUnlock && !args.help && !args.force) {
     throw new MddError('MDD-118', 'unlock removes the lock of another deployment, even a running one; run it with --force');
   }
@@ -118,6 +121,7 @@ async function main() {
     throw new MddError('MDD-121', 'Windows is not supported — run mydevil-deploy from WSL, Linux or macOS');
   }
 
+  if (sub === 'check' || sub === 'doctor') return void (await checks(sub, args));
   const resolved = resolveArgs(args);
   const settings = resolved.values;
   if (configCommand === 'print') return void printConfig(resolved, Boolean(args['show-origin']));
@@ -133,52 +137,7 @@ async function main() {
   let baseDir = cwd;
   if (args['allow-dirty'] && !cfg.sourceGit) throw new MddError('MDD-118', '--allow-dirty needs --source-git');
 
-  // known_hosts from the config file pins the host key; --known-hosts and MYDEVIL_KNOWN_HOSTS override it.
-  const fileKnownHosts = accessor(settings).str('known_hosts');
-  let sshOpts;
-  let interactive = false;
-  const envKey = process.env.MYDEVIL_SSH_KEY;
-  if (envKey) {
-    // CI mode: same isolation as the GitHub Action.
-    if (args.identity) throw new MddError('MDD-119', 'Use either MYDEVIL_SSH_KEY or --identity, not both');
-    if (IN_GITHUB_ACTIONS) setSecret(envKey);
-    const privateKey = normalizePrivateKey(envKey);
-    const knownHostsText = args['known-hosts']
-      ? fs.readFileSync(localFile(args['known-hosts'], 'known_hosts file'), 'utf8')
-      : process.env.MYDEVIL_KNOWN_HOSTS || fileKnownHosts;
-    if (!knownHostsText) throw new MddError('MDD-119', 'MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS, --known-hosts or known_hosts in the config file');
-    const knownHosts = normalizeKnownHosts(knownHostsText);
-    tmpDir = writeKeyFiles(os.tmpdir(), { privateKey, knownHosts });
-    sshOpts = sshOptions({
-      keyFile: path.join(tmpDir, 'id_deploy'),
-      knownHostsFile: path.join(tmpDir, 'known_hosts'),
-      port: cfg.port,
-    });
-  } else {
-    sshOpts = localSshOptions({
-      port: cfg.port,
-      identityFile: args.identity ? localFile(args.identity, 'Identity file') : '',
-      knownHostsFile: args['known-hosts']
-        ? localFile(args['known-hosts'], 'known_hosts file')
-        : fileKnownHosts ? writeKnownHosts(normalizeKnownHosts(fileKnownHosts)) : '',
-    });
-    // Let ssh ask for a key passphrase / confirm an agent key when a person is at the terminal.
-    interactive = Boolean(process.stdin.isTTY);
-  }
-
-  const run = (cmd, cmdArgs, opts = {}) =>
-    runProcess(cmd, cmdArgs, {
-      ...opts,
-      stopCommands: IN_GITHUB_ACTIONS,
-      toStderr: JSON_MODE,
-      interactive,
-      agent: !envKey,
-      onSpawn: (child) => {
-        currentChild = child;
-      },
-    }).finally(() => {
-      currentChild = null;
-    });
+  const { sshOpts, run } = sshSetup(cfg, args, settings);
 
   if (isUnlock) return void (await unlock({ cfg, sshOpts, io: { run, info: say } }));
   if (sub === 'releases') return void showReleases(await releases({ cfg, sshOpts, io: { run, info: say } }));
@@ -229,6 +188,94 @@ async function main() {
     rollback,
   });
   if (result.dbBackupFile) say(`Database backup file: ~/${result.dbBackupFile}`);
+}
+
+/**
+ * The ssh options of this run (CI mode with MYDEVIL_SSH_KEY, or the local ssh setup) and a process runner that
+ * follows the output mode. Temporary key files go into tmpDir, removed by cleanup().
+ */
+function sshSetup(cfg, args, settings) {
+  // known_hosts from the config file pins the host key; --known-hosts and MYDEVIL_KNOWN_HOSTS override it.
+  const fileKnownHosts = accessor(settings).str('known_hosts');
+  let sshOpts;
+  let interactive = false;
+  const envKey = process.env.MYDEVIL_SSH_KEY;
+  if (envKey) {
+    // CI mode: same isolation as the GitHub Action.
+    if (args.identity) throw new MddError('MDD-119', 'Use either MYDEVIL_SSH_KEY or --identity, not both');
+    if (IN_GITHUB_ACTIONS) setSecret(envKey);
+    const privateKey = normalizePrivateKey(envKey);
+    const knownHostsText = args['known-hosts']
+      ? fs.readFileSync(localFile(args['known-hosts'], 'known_hosts file'), 'utf8')
+      : process.env.MYDEVIL_KNOWN_HOSTS || fileKnownHosts;
+    if (!knownHostsText) throw new MddError('MDD-119', 'MYDEVIL_SSH_KEY requires MYDEVIL_KNOWN_HOSTS, --known-hosts or known_hosts in the config file');
+    const knownHosts = normalizeKnownHosts(knownHostsText);
+    tmpDir = writeKeyFiles(os.tmpdir(), { privateKey, knownHosts });
+    sshOpts = sshOptions({
+      keyFile: path.join(tmpDir, 'id_deploy'),
+      knownHostsFile: path.join(tmpDir, 'known_hosts'),
+      port: cfg.port,
+    });
+  } else {
+    sshOpts = localSshOptions({
+      port: cfg.port,
+      identityFile: args.identity ? localFile(args.identity, 'Identity file') : '',
+      knownHostsFile: args['known-hosts']
+        ? localFile(args['known-hosts'], 'known_hosts file')
+        : fileKnownHosts ? writeKnownHosts(normalizeKnownHosts(fileKnownHosts)) : '',
+    });
+    // Let ssh ask for a key passphrase / confirm an agent key when a person is at the terminal.
+    interactive = Boolean(process.stdin.isTTY);
+  }
+
+  const run = (cmd, cmdArgs, opts = {}) =>
+    runProcess(cmd, cmdArgs, {
+      ...opts,
+      stopCommands: IN_GITHUB_ACTIONS,
+      toStderr: JSON_MODE,
+      interactive,
+      agent: !envKey,
+      onSpawn: (child) => {
+        currentChild = child;
+      },
+    }).finally(() => {
+      currentChild = null;
+    });
+  return { sshOpts, run };
+}
+
+/**
+ * mydevil-deploy check / doctor: findings as text (or one JSON object with --json); exit code 1 on an error.
+ */
+async function checks(sub, args) {
+  if (args.lang !== undefined && args.lang !== 'en' && args.lang !== 'pl') throw new MddError('MDD-118', `--lang must be en or pl, not "${args.lang}"`);
+  const lang = chooseLang(typeof args.lang === 'string' ? args.lang : undefined, process.env);
+  const where = typeof args.config === 'string' ? args.config : 'the command line';
+  const { findings, resolved, cfg } = offlineChecks({
+    load: () => {
+      const r = resolveArgs(args);
+      return { resolved: r, cfg: readConfig(accessor(r.values), { allowHostAlias: !process.env.MYDEVIL_SSH_KEY, preset: presetInfo(r.preset) }) };
+    },
+    where,
+    cwd: process.cwd(),
+    today: new Date(),
+    lang,
+  });
+  if (sub === 'doctor' && resolved && cfg) {
+    try {
+      const { sshOpts, run } = sshSetup(cfg, args, resolved.values);
+      const remote = `${cfg.user}@${cfg.host}`;
+      const capture = (command) => run('ssh', [...sshOpts, '-T', '--', remote, command], { capture: true });
+      findings.push(...(await remoteChecks({ cfg, resolved, capture, lang })));
+    } catch (err) {
+      if (!(err instanceof MddError)) throw err;
+      findings.push({ status: 'error', check: 'ssh', code: err.code, message: err.detail });
+    }
+  }
+  const counts = countFindings(findings);
+  if (JSON_MODE) emitJson({ type: sub, lang, findings, summary: counts });
+  else process.stdout.write(formatFindings(findings, lang));
+  if (counts.error > 0) process.exitCode = 1;
 }
 
 /** Writes known_hosts from the config file into a private temporary file for ssh (removed by cleanup). */
