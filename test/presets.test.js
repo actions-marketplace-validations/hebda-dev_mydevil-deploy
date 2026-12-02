@@ -70,7 +70,7 @@ test('findPreset: name@version only; a bare name or a typo gets a hint', () => {
   for (const [raw, msg] of [
     ['node', /MDD-132: preset in f needs a version: "node@1"/],
     ['node@9', /MDD-132: No preset node@9 \(f\); the newest node preset is node@1/],
-    ['nodee@1', /MDD-132: Unknown preset in f: nodee@1 \(did you mean node@1\?\); presets: static@1, php@1, node@1/],
+    ['nodee@1', /MDD-132: Unknown preset in f: nodee@1 \(did you mean node@1\?\); presets: static@1, php@1, node@1, laravel@1, wordpress@1/],
     [1, /MDD-132: preset in f must be a string/],
   ]) {
     assert.throws(() => findPreset(raw, 'f'), msg, String(raw));
@@ -78,7 +78,10 @@ test('findPreset: name@version only; a bare name or a typo gets a hint', () => {
 });
 
 test('detectPresets: each mini-app is recognised as its own preset only', () => {
-  for (const name of ['static', 'php', 'node']) assert.deepEqual(detectPresets(path.join(APPS, name)), [`${name}@1`], name);
+  // A specific preset (laravel, wordpress…) hides the generic ones (php, static, node) that also match.
+  for (const name of ['static', 'php', 'node', 'laravel', 'wordpress', 'wordpress-theme', 'wordpress-plugin']) {
+    assert.deepEqual(detectPresets(path.join(APPS, name)), [`${name}@1`], name);
+  }
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'preset-empty-'));
   try {
     assert.deepEqual(detectPresets(empty), []);
@@ -110,6 +113,17 @@ test('resolveSettings: the preset sits between the defaults and the file; its ru
     assert.equal(r.values.prepare_command, '/usr/local/bin/npm24 ci --omit=dev');
   });
   withFile({ preset: 'node' }, (f) => assert.throws(() => resolveSettings({ file: f }), /MDD-132: preset in .* needs a version: "node@1"/));
+  // A theme or plugin preset needs the user's target: the website's default would be the web root.
+  withFile({ preset: 'wordpress-theme@1', domain: 'example.com' }, (f) => {
+    assert.throws(() => resolveSettings({ file: f }),
+      /MDD-132: preset wordpress-theme@1 needs target like domains\/example\.com\/public_html\/wp-content\/themes\/<name>$/);
+    assert.throws(() => resolveSettings({ file: f, flags: { target: 'domains/example.com/public_html' } }),
+      /MDD-132: preset wordpress-theme@1 needs target like .*, not "domains\/example\.com\/public_html"/);
+    const r = resolveSettings({ file: f, flags: { target: 'domains/example.com/public_html/wp-content/themes/my-theme/' } });
+    assert.equal(r.values.strategy, 'sync');
+  });
+  withFile({ preset: 'wordpress-plugin@1', target: 'domains/example.com/public_html/wp-content/themes/x' }, (f) =>
+    assert.throws(() => resolveSettings({ file: f }), /MDD-132: preset wordpress-plugin@1 needs target like .*plugins\/<name>/));
   withFile({ environments: { prod: { preset: 'node@1' } } }, (f) =>
     assert.throws(() => resolveSettings({ file: f }), /MDD-115: preset can only be set at the top level/));
 });
@@ -123,15 +137,23 @@ test('docs: the table of every preset matches its data (en, pl)', () => {
   for (const [rel, typeLabel] of [['docs/presets.md', 'website type'], ['docs/pl/presets.md', 'typ strony']]) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     for (const p of PRESETS) {
-      const section = text.split(/^## /m).find((s) => s.startsWith(code(presetId(p))));
+      // A section may cover several presets with the same settings (wordpress-theme@1 and wordpress-plugin@1).
+      const section = text.split(/^## /m).find((s) => s.split('\n')[0].includes(code(presetId(p))));
       assert.ok(section, `${rel}: no section for ${presetId(p)}`);
-      const rows = [...section.matchAll(/^\| (.+?) \| (.+) \|$/gm)].map((m) => `${m[1]} = ${m[2]}`).slice(1);
+      const rows = [...section.matchAll(/^\| (.+?) \| (.+) \|$/gm)].map((m) => [m[1], m[2]]).slice(1);
+      const required = Object.keys(p.requires ?? {}).map(code);
       const expected = [
         `${typeLabel} = ${code(p.site_type)}`,
         ...Object.entries(p.runtime).map(([k, v]) => `${code('runtime')} = ${code(k)} ${code(v)}`),
         ...Object.entries(p.settings).map(([k, v]) => `${code(k)} = ${Array.isArray(v) ? v.map(code).join(', ') : code(v)}`),
       ];
-      assert.deepEqual(rows.filter((r) => !r.startsWith('---')), expected, `${rel}: ${presetId(p)}`);
+      assert.deepEqual(rows.filter(([k]) => !required.includes(k)).map(([k, v]) => `${k} = ${v}`), expected, `${rel}: ${presetId(p)}`);
+      // A required setting has its row, and the section shows this preset's example of it.
+      for (const [k, { example }] of Object.entries(p.requires ?? {})) {
+        assert.ok(rows.some(([key]) => key === code(k)), `${rel}: ${presetId(p)} has no row for ${k}`);
+        const localized = rel.includes('/pl/') ? example.replace('<name>', '<nazwa>') : example;
+        assert.ok(section.includes(code(localized)), `${rel}: ${presetId(p)} does not show ${localized}`);
+      }
     }
   }
 });

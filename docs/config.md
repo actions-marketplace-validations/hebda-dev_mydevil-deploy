@@ -49,7 +49,7 @@ PHP 8.3), not the versions your project needs. `runtime` picks the versions, and
 | `{php}` | `runtime.php` | `/usr/local/bin/php84` |
 | `{composer}` | `runtime.php` | `/usr/local/bin/php84 /usr/local/bin/composer` (Composer run by the chosen PHP) |
 | `{python}` | `runtime.python` | `/usr/local/bin/python3.13` |
-| `{pip}` | `runtime.python` | `/usr/local/bin/python3.13 -m pip` |
+| `{pip}` | `runtime.python` | `/usr/local/bin/pip --python /usr/local/bin/python3.13` (the server's pip, installing for the chosen Python: the numbered Pythons have no pip of their own) |
 
 - Versions are strings in quotes (`"8.4"`, not `8.4`). Available: Node.js 16–26, PHP 5.6, 7.0–7.4 and 8.0–8.5,
   Python 2.7 and 3.8–3.15. The list ships with the package (`data/mydevil-facts.json`), so a version MyDevil does

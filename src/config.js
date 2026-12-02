@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { SETTINGS, CONFIG_KEYS, SECRET_KEYS, RENAMED, suggest } from './settings.js';
 import { MddError } from './errors.js';
 import { COMMAND_SETTINGS, expandPlaceholders, validateRuntime } from './runtime.js';
-import { findPreset, presetId } from './presets/index.js';
+import { findPreset, presetId, checkRequired } from './presets/index.js';
 
 /** Keys of the file that are not settings. */
 const STRUCTURAL_KEYS = Object.freeze(['$schema', 'preset', 'runtime', 'environments']);
@@ -124,6 +124,7 @@ function resolveSettings({ file = '', env = '', flags = {} }) {
   apply(data, 'file');
   if (chosen) apply(/** @type {Record<string, Record<string, unknown>>} */ (data.environments)[chosen], `env:${chosen}`);
   apply(flags, 'flag');
+  if (preset) checkRequired(preset, values);
   // Placeholders ({php}, {npm}…) become absolute paths of the runtime versions, whatever layer set the command.
   // The file's runtime overrides the preset's version by version.
   const runtime = { ...preset?.runtime, ...validateRuntime(data.runtime, file) };

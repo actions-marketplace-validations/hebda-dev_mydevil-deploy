@@ -1562,3 +1562,82 @@ test('e2e presets: each mini-app deploys with its preset, pinned runtimes and th
     }
   }
 });
+
+test('e2e presets (Laravel, WordPress): shared paths, commands with pinned PHP, themes synced in place', { skip: !hasRsync }, () => {
+  const APPS = path.join(import.meta.dirname, 'fixtures', 'apps');
+  const empty = {
+    INPUT_SOURCE: '', INPUT_TARGET: '', INPUT_STRATEGY: '', INPUT_EXCLUDE: '', INPUT_DELETE: '', INPUT_DRY_RUN: '',
+    INPUT_HEALTH_URL: 'off',
+  };
+  const deploy = (app, config, inputs = {}) => {
+    const d = setup();
+    fs.rmSync(d.ws, { recursive: true });
+    fs.cpSync(path.join(APPS, app), d.ws, { recursive: true });
+    fs.writeFileSync(path.join(d.ws, 'mydevil-deploy.json'), JSON.stringify({ domain: 'x.pl', ...config }));
+    fs.mkdirSync(path.join(d.remote, 'domains', 'x.pl'), { recursive: true });
+    siteList(d, [['x.pl', 'php']]);
+    return { d, r: () => runAction(d, { ...empty, ...inputs }) };
+  };
+  const pub = (d) => path.join(d.remote, 'domains', 'x.pl', 'public_html');
+  const shared = (d) => path.join(d.remote, 'domains', 'x.pl', 'public_html.shared');
+
+  // Laravel: the whole app in public_html, a root .htaccess into public/, storage/ and .env shared, PHP 8.4.
+  let { d, r } = deploy('laravel', { preset: 'laravel@1' });
+  try {
+    const res = r();
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.equal(fs.readFileSync(path.join(pub(d), '.htaccess'), 'utf8'), 'RewriteEngine On\nRewriteRule ^(?!public/)(.*)$ public/$1 [L]\n');
+    assert.ok(fs.lstatSync(path.join(pub(d), 'storage')).isSymbolicLink());
+    assert.ok(fs.existsSync(path.join(shared(d), 'storage', 'logs', '.gitignore')), 'storage/ seeded from the upload');
+    assert.ok(fs.lstatSync(path.join(pub(d), '.env')).isSymbolicLink());
+    assert.ok(!fs.existsSync(path.join(shared(d), '.env')), 'the local .env is never uploaded');
+    assert.match(res.stdout, /::warning::shared: \.env exists nowhere yet; the release links to \S+\/public_html\.shared\/\.env/);
+    const calls = fs.readFileSync(path.join(d.remote, 'php84.args'), 'utf8').trim().split('\n').map((l) => l.replace(/^\S+ /, ''));
+    assert.deepEqual(calls, [
+      `${d.bin}/composer install --no-dev --optimize-autoloader --no-interaction`,
+      'artisan migrate --force',
+      'artisan config:cache', 'artisan route:cache', 'artisan view:cache', 'artisan queue:restart',
+    ]);
+    // after_activate runs in the live directory, the rest in the new release.
+    const dirs = fs.readFileSync(path.join(d.remote, 'php84.args'), 'utf8').trim().split('\n').map((l) => l.split(' ')[0]);
+    assert.match(dirs[0], /^\d{8}-\d{6}-[0-9a-z]{4}$/);
+    assert.deepEqual(dirs.slice(2), ['public_html', 'public_html', 'public_html', 'public_html']);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+
+  // WordPress: wp-config.php and uploads stay on the server, the local ones are never uploaded.
+  ({ d, r } = deploy('wordpress', { preset: 'wordpress@1' }));
+  try {
+    const res = r();
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.ok(fs.existsSync(path.join(pub(d), 'wp-includes', 'version.php')));
+    assert.ok(fs.lstatSync(path.join(pub(d), 'wp-config.php')).isSymbolicLink());
+    assert.ok(fs.lstatSync(path.join(pub(d), 'wp-content', 'uploads')).isSymbolicLink());
+    assert.ok(!fs.existsSync(path.join(shared(d), 'wp-config.php')), 'the local wp-config.php is never uploaded');
+    assert.deepEqual(fs.readdirSync(path.join(shared(d), 'wp-content', 'uploads')), [], 'local uploads are never uploaded');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+
+  // A theme: synced into its directory of the live site; without that target the preset refuses to run.
+  for (const [app, kind] of [['wordpress-theme', 'themes'], ['wordpress-plugin', 'plugins']]) {
+    const target = `domains/x.pl/public_html/wp-content/${kind}/example`;
+    ({ d, r } = deploy(app, { preset: `${app}@1` }));
+    try {
+      const none = r();
+      assert.equal(none.status, 1);
+      assert.match(none.stdout, new RegExp(`::error::MDD-132: preset ${app}@1 needs target like`));
+      fs.mkdirSync(path.join(d.remote, target), { recursive: true });
+      fs.writeFileSync(path.join(pub(d), 'index.php'), 'site');
+      const res = runAction(d, { ...empty, INPUT_TARGET: target });
+      assert.equal(res.status, 0, res.stdout + res.stderr);
+      assert.ok(fs.existsSync(path.join(d.remote, target, app === 'wordpress-theme' ? 'style.css' : 'example-plugin.php')));
+      assert.equal(fs.readFileSync(path.join(pub(d), 'index.php'), 'utf8'), 'site', 'the rest of the site is untouched');
+      assert.ok(!fs.existsSync(path.join(d.remote, 'domains', 'x.pl', 'public_html.releases')), 'synced in place');
+    } finally {
+      fs.rmSync(d.root, { recursive: true, force: true });
+    }
+  }
+});
+

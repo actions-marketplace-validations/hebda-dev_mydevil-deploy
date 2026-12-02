@@ -9,11 +9,18 @@ import { suggest } from '../settings.js';
 import staticV1 from './static@1.js';
 import phpV1 from './php@1.js';
 import nodeV1 from './node@1.js';
+import laravelV1 from './laravel@1.js';
+import wordpressV1 from './wordpress@1.js';
+import wordpressThemeV1 from './wordpress-theme@1.js';
+import wordpressPluginV1 from './wordpress-plugin@1.js';
 
 /** @typedef {import('./define.js').Preset} Preset */
 
 /** @type {readonly Readonly<Preset>[]} */
-const PRESETS = Object.freeze([staticV1, phpV1, nodeV1]);
+const PRESETS = Object.freeze([staticV1, phpV1, nodeV1, laravelV1, wordpressV1, wordpressThemeV1, wordpressPluginV1]);
+
+/** Presets for any site of their kind: init offers them only when no specific preset (laravel…) matches. */
+const GENERIC = Object.freeze(['static', 'php', 'node']);
 
 /** @param {Preset} p */
 const presetId = (p) => `${p.name}@${p.version}`;
@@ -52,6 +59,21 @@ function findPreset(raw, where) {
 }
 
 /**
+ * Checks the settings a preset needs from the user (`requires`), after all layers are merged.
+ *
+ * @param {Readonly<Preset>} preset
+ * @param {Record<string, unknown>} values
+ */
+function checkRequired(preset, values) {
+  for (const [key, { pattern, example }] of Object.entries(preset.requires ?? {})) {
+    const v = values[key];
+    if (typeof v !== 'string' || !new RegExp(pattern).test(v.trim())) {
+      throw new MddError('MDD-132', `preset ${presetId(preset)} needs ${key} like ${example}${typeof v === 'string' && v ? `, not "${v}"` : ''}`);
+    }
+  }
+}
+
+/**
  * What a preset version commits to, as canonical JSON (sorted keys): the hash of this is what presets.lock pins.
  *
  * @param {Preset} p
@@ -63,7 +85,8 @@ function canonicalPreset(p) {
     Array.isArray(v) ? v.map(sort)
       : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(/** @type {Record<string, unknown>} */ (v)[k])]))
       : v;
-  return JSON.stringify(sort({ runtime: p.runtime, settings: p.settings, site_type: p.site_type }));
+  // `requires` only when a preset has it, so the hashes of the presets without it stay what they were.
+  return JSON.stringify(sort({ runtime: p.runtime, settings: p.settings, site_type: p.site_type, ...(p.requires ? { requires: p.requires } : {}) }));
 }
 
 /**
@@ -73,19 +96,39 @@ function canonicalPreset(p) {
  * @returns {import('./define.js').ProjectProbe}
  */
 function projectProbe(dir) {
+  /** @param {string} rel @returns {any} */
+  const json = (rel) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
+    } catch {
+      return null;
+    }
+  };
   /** @type {any} */
   let pkg;
   return {
     exists: (rel) => fs.existsSync(path.join(dir, rel)),
-    pkg: () => {
-      if (pkg === undefined) {
-        try {
-          pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-        } catch {
-          pkg = null;
-        }
+    pkg: () => (pkg === undefined ? (pkg = json('package.json')) : pkg),
+    json,
+    // The first 8 KiB: enough for the header of a WordPress theme or plugin.
+    head: (rel) => {
+      let fd;
+      try {
+        fd = fs.openSync(path.join(dir, rel), 'r');
+        const buf = Buffer.alloc(8192);
+        return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+      } catch {
+        return '';
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
       }
-      return pkg;
+    },
+    rootFiles: () => {
+      try {
+        return fs.readdirSync(dir);
+      } catch {
+        return [];
+      }
     },
   };
 }
@@ -98,10 +141,11 @@ function projectProbe(dir) {
  */
 function detectPresets(dir) {
   const probe = projectProbe(dir);
-  return [...new Set(PRESETS.map((p) => p.name))]
+  const found = [...new Set(PRESETS.map((p) => p.name))]
     .map((name) => /** @type {Readonly<Preset>} */ (latest(name)))
-    .filter((p) => p.detect(probe))
-    .map(presetId);
+    .filter((p) => p.detect(probe));
+  const specific = found.filter((p) => !GENERIC.includes(p.name));
+  return (specific.length > 0 ? specific : found).map(presetId);
 }
 
-export { PRESETS, presetId, findPreset, canonicalPreset, detectPresets };
+export { PRESETS, presetId, findPreset, checkRequired, canonicalPreset, detectPresets };
