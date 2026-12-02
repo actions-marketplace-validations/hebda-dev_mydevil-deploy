@@ -14,7 +14,7 @@ import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
 import { stepLogger } from '../src/steps.js';
 import { jsonLines } from '../src/report.js';
 import { HELP, parseCommandLine, resolveArgs, accessor, localFile } from '../src/cli.js';
-import { describeSettings, presetInfo } from '../src/config.js';
+import { describeSettings, presetInfo, resolveSettings } from '../src/config.js';
 import { runInit } from '../src/init.js';
 import { offlineChecks, remoteChecks, countFindings, formatFindings } from '../src/doctor.js';
 import { chooseLang } from '../src/messages.js';
@@ -79,6 +79,15 @@ async function init(argv) {
       options: {
         output: { type: 'string', short: 'o', default: 'mydevil-deploy.json' },
         force: { type: 'boolean' },
+        yes: { type: 'boolean', short: 'y' },
+        'dry-run': { type: 'boolean' },
+        preset: { type: 'string' },
+        host: { type: 'string' },
+        username: { type: 'string' },
+        domain: { type: 'string' },
+        env: { type: 'string' },
+        ci: { type: 'string' },
+        lang: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
@@ -88,14 +97,24 @@ async function init(argv) {
     throw new MddError('MDD-118', `${e.message}\nRun "mydevil-deploy --help" for usage.`);
   }
   if (args.help) return void process.stdout.write(HELP);
+  if (args.lang !== undefined && args.lang !== 'en' && args.lang !== 'pl') throw new MddError('MDD-118', `--lang must be en or pl, not "${args.lang}"`);
   await runInit({
     input: process.stdin,
     output: process.stdout,
     cwd: process.cwd(),
     file: args.output,
     force: Boolean(args.force),
+    // Questions only in a terminal: without one (scripts, agents, CI) a missing answer is an error, never a wait.
+    interactive: !args.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    dryRun: Boolean(args['dry-run']),
+    flags: { preset: args.preset, host: args.host, username: args.username, domain: args.domain, env: args.env, ci: args.ci },
+    lang: chooseLang(args.lang, process.env),
+    version: PKG.version,
     // The config is meant for this CLI, which may run in local mode, so a ~/.ssh/config alias is fine.
-    validate: (settings) => readConfig(accessor(settings), { allowHostAlias: true }),
+    validate: (file, env) => {
+      const r = resolveSettings({ file, env });
+      readConfig(accessor(r.values), { allowHostAlias: true, preset: presetInfo(r.preset) });
+    },
   });
 }
 

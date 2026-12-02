@@ -227,6 +227,11 @@ każdy wpis mówi, co poszło nie tak i jak to naprawić. Znaczenie kodu nigdy s
 
 **Nieprawidłowa odpowiedź w kreatorze.** Odpowiedz tak, jak mówi pytanie; kreator zapyta ponownie.
 
+
+### MDD-603
+
+**init potrzebuje więcej odpowiedzi.** Podaj flagi wymienione w komunikacie (np. --preset node --host s1.mydevil.net --username login --domain example.com) albo uruchom init w terminalu.
+
 ## Środowisko i wewnętrzne zabezpieczenia (9xx)
 
 ### MDD-901

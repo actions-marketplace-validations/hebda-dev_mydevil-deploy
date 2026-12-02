@@ -1,22 +1,34 @@
-// `mydevil-deploy init`: asks for each setting with a short explanation and writes a config file
-// for `mydevil-deploy --config`. Every answer is checked with the same validators as a deployment,
-// so the file it writes is accepted by the CLI. Secrets are never asked for or written.
+// @ts-check
+// `mydevil-deploy init` (design: m3-config-presets-plan.md §6): finds out what it can about the project (git
+// platform, preset, build), asks only for the rest (account, environments and their websites, CI platform), then
+// writes mydevil-deploy.json and a CI file for the platform. Nothing on the server is changed (that comes with the
+// deploy key in a later step), and no secret is asked for or written. Without a terminal, or with --yes, it asks
+// nothing: a missing answer is an error that names the flags, never a prompt that waits forever.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { resolveSource, validateDomain, validateExcludes, validateHost, validatePort, validateSshHost, validateTarget, validateUsername, validateHealthUrl } from './validate.js';
-import { atomicPaths, refersToLiveDir, validateAtomicExcludes, validatePreserve } from './remote/atomic.js';
-import { validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
-import { DEFAULT_EXCLUDES } from './deploy.js';
+import { validateDomain, validateSshHost, validateUsername } from './validate.js';
 import { MddError, detailOf } from './errors.js';
+import { readConfigFile } from './config.js';
+import { PRESETS, presetId } from './presets/index.js';
+import { detectProject, CI_PLATFORMS } from './init/detect.js';
+import { SHA_PLACEHOLDER, configObject, ciFiles, codeownersLines } from './init/files.js';
+import { releaseRef } from './init/pins.js';
+import { t } from './messages.js';
 
 /**
  * Line-based prompter. Works on a terminal and on piped input: lines that arrive before the
  * question is asked are queued, not lost. Throws when the input ends before an answer.
+ *
+ * @param {NodeJS.ReadableStream & { isTTY?: boolean }} input
+ * @param {NodeJS.WritableStream & { isTTY?: boolean }} output
  */
 function createPrompter(input, output) {
   const rl = readline.createInterface({ input, output, terminal: Boolean(input.isTTY && output.isTTY) });
+  /** @type {string[]} */
   const lines = [];
+  /** @type {{ resolve: (line: string) => void, reject: (err: Error) => void } | null} */
   let waiting = null;
   let closed = false;
   rl.on('line', (line) => {
@@ -39,8 +51,9 @@ function createPrompter(input, output) {
     if (waiting) waiting.reject(endError());
   });
 
+  /** @returns {Promise<string>} */
   function nextLine() {
-    if (lines.length > 0) return Promise.resolve(lines.shift());
+    if (lines.length > 0) return Promise.resolve(/** @type {string} */ (lines.shift()));
     if (closed) return Promise.reject(endError());
     return new Promise((resolve, reject) => {
       waiting = { resolve, reject };
@@ -52,8 +65,12 @@ function createPrompter(input, output) {
   /**
    * Asks until `check(answer)` accepts it (it returns the value to keep or throws with the reason).
    * An empty answer means `def` (shown in brackets).
+   *
+   * @template T
+   * @param {{ title: string, help: string[], def?: string, check: (v: string) => T }} q
+   * @returns {Promise<T>}
    */
-  async function ask({ title, help, def = '', check = (v) => v }) {
+  async function ask({ title, help, def = '', check }) {
     say();
     say(title);
     for (const l of help) say(`  ${l}`);
@@ -69,6 +86,7 @@ function createPrompter(input, output) {
     }
   }
 
+  /** @param {{ title: string, help: string[], def?: boolean }} q */
   async function yesNo({ title, help, def = false }) {
     return ask({
       title,
@@ -85,250 +103,224 @@ function createPrompter(input, output) {
   return { ask, yesNo, say, close: () => rl.close() };
 }
 
-/** "a, b ,c" -> ["a", "b", "c"]; "-" -> [] (explicitly nothing). */
-function splitList(v) {
-  if (v === '-') return [];
-  return v
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s !== '');
-}
+const ENV_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-/** "domains/example.com/public_nodejs" -> "example.com" (MyDevil layout), otherwise "". */
-function domainFromTarget(target) {
-  const m = /^(?:\/.*\/)?domains\/([^/]+)\/public_[a-z]+\/?$/.exec(target);
-  return m ? m[1] : '';
+/**
+ * A preset as the user may name it: "laravel" (the newest version) or "laravel@1".
+ *
+ * @param {string} v
+ * @returns {string}
+ */
+function presetArg(v) {
+  const found = PRESETS.filter((p) => p.name === v || presetId(p) === v).sort((a, b) => b.version - a.version)[0];
+  if (!found) throw new MddError('MDD-132', `Unknown preset: ${v}; presets: ${[...new Set(PRESETS.map((p) => p.name))].join(', ')}`);
+  return presetId(found);
 }
 
 /**
- * Runs the wizard. `validate(settings)` must throw if the CLI would reject the settings
- * (the CLI passes readConfig over its own accessor). Returns the path of the written file.
+ * "login@server" (or "login@alias"): the username and the host.
+ *
+ * @param {string} v
+ * @returns {{ username: string, host: string }}
  */
-async function runInit({ input, output, cwd, file, force, validate }) {
+function serverArg(v) {
+  const m = /^([^@\s]+)@([^@\s]+)$/.exec(v.trim());
+  if (!m) throw new MddError('MDD-602', 'Write it as login@server, e.g. login@s1.mydevil.net');
+  return { username: validateUsername(m[1]), host: validateSshHost(m[2], { allowAlias: true }) };
+}
+
+/** @param {string} v @returns {string[]} */
+function envsArg(v) {
+  const names = v.split(',').map((s) => s.trim()).filter(Boolean);
+  if (names.length === 0) throw new MddError('MDD-602', 'Name at least one environment, e.g. production');
+  for (const n of names) if (!ENV_RE.test(n)) throw new MddError('MDD-129', `Invalid environment name: "${n}" (lowercase letters, digits, - and _)`);
+  return [...new Set(names)];
+}
+
+/** @param {string} v @returns {string} */
+function ciArg(v) {
+  if (!CI_PLATFORMS.includes(v)) throw new MddError('MDD-602', `CI platform must be one of ${CI_PLATFORMS.join(', ')}, not "${v}"`);
+  return v;
+}
+
+/**
+ * @typedef {{ preset?: string, host?: string, username?: string, domain?: string, env?: string, ci?: string }} InitFlags
+ */
+
+/**
+ * Runs init. `interactive`: ask questions (a terminal, and no --yes). `validate(file, env)` must throw when the
+ * CLI would reject the settings of that environment of the file. Returns the paths it wrote (none in a dry run).
+ *
+ * @param {{
+ *   input: NodeJS.ReadableStream, output: NodeJS.WritableStream, cwd: string, file: string, force: boolean,
+ *   interactive: boolean, dryRun: boolean, flags: InitFlags, lang: import('./messages.js').Lang, version: string,
+ *   validate: (file: string, env: string) => void,
+ * }} opts
+ * @returns {Promise<string[]>}
+ */
+async function runInit({ input, output, cwd, file, force, interactive, dryRun, flags, lang, version, validate }) {
   const p = createPrompter(input, output);
+  const say = p.say;
   try {
     const out = path.resolve(cwd, file);
     if (!fs.statSync(path.dirname(out), { throwIfNoEntry: false })?.isDirectory()) {
       throw new MddError('MDD-120', `Directory for the config file does not exist: ${path.dirname(out)}`);
     }
-    if (fs.existsSync(out) && !force) {
-      const overwrite = await p.yesNo({ title: `${out} already exists. Overwrite it?`, help: [] });
-      if (!overwrite) throw new MddError('MDD-601', 'Nothing written');
-    }
-
-    p.say('Creates a config file for "mydevil-deploy --config". Press Enter to accept the value in [brackets].');
-    p.say('No secrets are asked for: the SSH key comes from ssh-agent, --identity or MYDEVIL_SSH_KEY.');
-
-    const s = {};
-
-    // --- Connection -----------------------------------------------------------------------------
-    s.host = await p.ask({
-      title: 'SSH server (host)',
-      help: [
-        'The MyDevil server your account is on, e.g. s1.mydevil.net,',
-        'or a Host alias from your ~/.ssh/config (local use only, not with MYDEVIL_SSH_KEY).',
-      ],
-      check: (v) => validateSshHost(v, { allowAlias: true }),
-    });
-    const port = await p.ask({
-      title: 'SSH port (port)',
-      help: ['Leave 22 unless your server uses a different one.'],
-      def: '22',
-      check: (v) => (validatePort(v), v),
-    });
-    if (port !== '22') s.port = port;
-    s.username = await p.ask({
-      title: 'Account login (username)',
-      help: ['Your MyDevil login; files are uploaded as this user.'],
-      check: validateUsername,
-    });
-
-    // --- What to upload -------------------------------------------------------------------------
-    const source = await p.ask({
-      title: 'Local directory to upload (source)',
-      help: ['Its contents are uploaded, relative to this directory, e.g. dist for a built site.'],
-      def: '.',
-      check: (v) => (resolveSource(v, cwd, 'the current directory'), v),
-    });
-    if (source !== '.') s.source = source;
-
-    // --- How ------------------------------------------------------------------------------------
-    const atomic = await p.yesNo({
-      title: 'Atomic deployment? (strategy: atomic)',
-      def: true,
-      help: [
-        'The default: uploads a new release into <target>.releases and swaps it in at once; earlier releases stay there',
-        'for a quick rollback. Answer n to upload straight into the target. See https://mydevil-deploy.hebda.dev/atomic.html',
-      ],
-    });
-    if (!atomic) s.strategy = 'sync'; // atomic is the default
-    if (!atomic) {
-      s.delete = await p.yesNo({
-        title: 'Delete server files missing from the source? (delete)',
-        help: ['Keeps the server an exact copy. Excluded paths (next question) are never deleted.'],
-      });
-    }
-
-    const exclude = await p.ask({
-      title: 'Paths to leave out (exclude)',
-      help: [
-        'rsync patterns, comma-separated, e.g. node_modules/, .env, uploads/. "-" for none.',
-        'On the server they are left alone. .git is always excluded.',
-      ],
-      def: DEFAULT_EXCLUDES.join(', '),
-      check: (v) => {
-        const list = splitList(v);
-        const all = validateExcludes(list);
-        if (atomic) validateAtomicExcludes(all);
-        return list;
-      },
-    });
-    if (exclude.join(',') !== DEFAULT_EXCLUDES.join(',')) s.exclude = exclude;
-
-    if (atomic) {
-      const preserve = await p.ask({
-        title: 'Server files that win over the upload (preserve)',
-        help: ['Comma-separated paths relative to the target, e.g. .env. Leave empty for none.'],
-        check: (v) => validatePreserve(splitList(v)),
-      });
-      if (preserve.length > 0) s.preserve = preserve;
-    }
-
-    // --- Where ----------------------------------------------------------------------------------
-    s.target = await p.ask({
-      title: 'Directory on the server (target)',
-      help: [
-        'Relative to your home directory, e.g. domains/example.com/public_html (PHP/static)',
-        'or domains/example.com/public_nodejs (Node.js). It must already exist.',
-      ],
-      check: (v) => {
-        validateTarget(v, { allowDelete: Boolean(s.delete || atomic) });
-        if (atomic) atomicPaths(validateTarget(v));
-        return v;
-      },
-    });
-    const paths = atomic ? atomicPaths(validateTarget(s.target)) : null;
-    const notLiveDir = (name) => (v) => {
-      if (v && paths && refersToLiveDir(v, paths)) {
-        throw new MddError('MDD-113', `In atomic mode ${name} already runs inside ${paths.releases}/<id>; do not cd into ${paths.live}`);
-      }
-      return v;
-    };
-
-    // --- After the upload -----------------------------------------------------------------------
-    s.prepare_command = await p.ask({
-      title: 'Command to run on the server after the upload (prepare_command)',
-      help: [
-        paths
-          ? `Runs inside the new release (in ${paths.releases}) before it goes live, e.g. /usr/local/bin/npm24 ci --omit=dev.`
-          : `Runs in your home directory, e.g. cd ${s.target.replace(/\/+$/, '')} && /usr/local/bin/npm24 ci --omit=dev.`,
-        'Use the npm of the Node.js version chosen for the site in the panel (npm24 for Node.js 24): plain npm is',
-        "MyDevil's default Node.js. Leave empty for none. Never put secrets here: keep them in a .env file on the server.",
-      ],
-      check: notLiveDir('prepare_command'),
-    });
-    s.migrate_command = await p.ask({
-      title: 'Database migration command (migrate_command)',
-      help: ['e.g. /usr/local/bin/npx24 prisma migrate deploy or php artisan migrate --force. Leave empty for none.'],
-      check: notLiveDir('migrate_command'),
-    });
-
-    if (s.migrate_command) {
-      const engine = await p.ask({
-        title: 'Back up the database before migrating? (db_backup)',
-        help: [
-          'none, mysql or postgresql. The password is read on the server from ~/.my.cnf or ~/.pgpass.',
-        ],
-        def: 'none',
-        check: (v) => validateDbEngine(v) ?? 'none',
-      });
-      if (engine !== 'none') {
-        s.db_backup = engine;
-        s.db_host = await p.ask({
-          title: 'Database host (db_host)',
-          help: [`e.g. ${engine === 'mysql' ? 'mysql1.mydevil.net' : 'pgsql1.mydevil.net'}.`],
-          check: validateHost,
-        });
-        s.db_name = await p.ask({
-          title: 'Database name (db_name)',
-          help: ['As shown in the MyDevil panel.'],
-          check: (v) => validateDbIdentifier(v, 'db_name'),
-        });
-        const dbUser = await p.ask({
-          title: 'Database user (db_user)',
-          help: ['Usually the same as the database name.'],
-          def: s.db_name,
-          check: (v) => validateDbIdentifier(v, 'db_user'),
-        });
-        if (dbUser !== s.db_name) s.db_user = dbUser;
-        const dir = await p.ask({
-          title: 'Backup directory (db_backup_dir)',
-          help: ['Relative to your home directory; never inside a public_* web root.'],
-          def: 'mydevil-deploy-backups',
-          check: validateBackupDir,
-        });
-        if (dir !== 'mydevil-deploy-backups') s.db_backup_dir = dir;
-        const keep = await p.ask({
-          title: 'Backups to keep (db_backup_keep)',
-          help: ['Older backups of this database are removed.'],
-          def: '10',
-          check: (v) => (validateBackupKeep(v), v),
-        });
-        if (keep !== '10') s.db_backup_keep = keep;
-      }
-    }
-
-    s.after_activate_command = await p.ask({
-      title: 'Command to run once the new files are live (after_activate_command)',
-      help: [
-        paths
-          ? `Runs in ${paths.live} after the swap, e.g. php artisan queue:restart. Leave empty for none.`
-          : 'Runs in your home directory after the other commands. Leave empty for none.',
-      ],
-    });
-
-    const domain = domainFromTarget(s.target);
-    s.domain = await p.ask({
-      title: 'Website (domain)',
-      help: [
-        'As in the MyDevil panel. Before each deploy the tool checks it with "devil www list",',
-        'restarts Node.js, Python and Ruby apps, and checks https://<domain>/ afterwards. "-" for none.',
-      ],
-      def: domain,
-      check: (v) => (v === '-' ? '' : v ? validateDomain(v) : ''),
-    });
-    s.health_url = await p.ask({
-      title: 'URL to check after deploying (health_url)',
-      help: [
-        'Checked for a 2xx/3xx answer; also spares the first visitor the cold start.',
-        s.domain ? `Leave empty to check https://${s.domain}/, "off" to skip.` : 'Leave empty to skip.',
-      ],
-      check: (v) => (v.toLowerCase() === 'off' ? 'off' : v ? validateHealthUrl(v) : ''),
-    });
-
-    // Drop empty and false values: the file holds only what differs from the defaults.
-    for (const [k, v] of Object.entries(s)) if (v === '' || v === false) delete s[k];
-
-    try {
-      validate(s);
-    } catch (e) {
-      throw new MddError(e instanceof MddError ? e.code : 'MDD-601', `The answers do not form a valid configuration: ${detailOf(e)}`);
-    }
-
-    const json = `${JSON.stringify(s, null, 2)}\n`;
-    p.say();
-    p.say(json.trimEnd());
-    fs.writeFileSync(out, json, { flag: force || fs.existsSync(out) ? 'w' : 'wx' });
     const rel = path.relative(cwd, out) || out;
-    p.say();
-    p.say(`Written to ${rel}. Next:`);
-    p.say(`  1. Make sure ~/.ssh/known_hosts has the verified host key of ${s.host} (https://mydevil-deploy.hebda.dev/getting-started.html).`);
-    p.say(`  2. Preview:  mydevil-deploy --config ${rel} --dry-run`);
-    p.say(`  3. Deploy:   mydevil-deploy --config ${rel}`);
-    return out;
+    const update = fs.existsSync(out) && !force;
+    /** @type {Record<string, any>} */
+    const existing = update ? readConfigFile(out) : {};
+    const detected = detectProject(cwd);
+
+    say(t(lang, 'init.intro'));
+    const facts = [
+      detected.platform !== 'none' ? `git ${detected.platform}` : '',
+      detected.presets.length ? `preset ${detected.presets.join(' / ')}` : '',
+      detected.build ? `${detected.packageManager} run build → ${detected.buildDir}/` : '',
+      update ? rel : '',
+    ].filter(Boolean);
+    say(t(lang, 'init.detected', { what: facts.join(', ') || t(lang, 'init.detected.none') }));
+    if (interactive) say(t(lang, 'init.enter'));
+
+    // Defaults: flags, then the existing file, then what was detected.
+    const existingEnvs = Object.keys(existing.environments ?? {});
+    const firstEnv = flags.env?.split(',')[0]?.trim() || existingEnvs[0] || 'production';
+    /** @type {Record<string, string>} */
+    const defaults = {
+      preset: flags.preset ? presetArg(flags.preset) : existing.preset || (detected.presets.length === 1 ? detected.presets[0] : ''),
+      server: flags.host && flags.username ? `${flags.username}@${flags.host}`
+        : existing.host && existing.username ? `${existing.username}@${existing.host}` : '',
+      envs: flags.env || (existingEnvs.length ? existingEnvs.join(', ') : 'production'),
+      ci: flags.ci ? ciArg(flags.ci) : detected.ci,
+    };
+    // --domain: one per environment, comma-separated in the order of --env.
+    const flagDomains = (flags.domain ?? '').split(',').map((d) => d.trim());
+    const flagEnvs = flags.env ? flags.env.split(',').map((e) => e.trim()) : [firstEnv];
+    const domainOf = (/** @type {string} */ env) => flagDomains[flagEnvs.indexOf(env)] || existing.environments?.[env]?.domain || '';
+
+    /** @type {{ preset: string, username: string, host: string, envs: string[], ci: string }} */
+    let a;
+    /** @type {{ name: string, domain: string }[]} */
+    let envs;
+    if (interactive) {
+      const presetList = [...new Set(PRESETS.map((x) => x.name))].join(', ');
+      const preset = await p.ask({ title: t(lang, 'init.q.preset'), help: [t(lang, 'init.q.preset.help', { list: presetList })], def: defaults.preset, check: presetArg });
+      const server = await p.ask({ title: t(lang, 'init.q.server'), help: [t(lang, 'init.q.server.help')], def: defaults.server, check: serverArg });
+      const names = await p.ask({ title: t(lang, 'init.q.envs'), help: [t(lang, 'init.q.envs.help', { branch: detected.branch })], def: defaults.envs, check: envsArg });
+      envs = [];
+      for (const name of names) {
+        const domain = await p.ask({ title: t(lang, 'init.q.domain', { env: name }), help: [t(lang, 'init.q.domain.help')], def: domainOf(name), check: validateDomain });
+        envs.push({ name, domain });
+      }
+      const ci = await p.ask({ title: t(lang, 'init.q.ci'), help: [t(lang, 'init.q.ci.help')], def: defaults.ci, check: ciArg });
+      a = { preset, ...server, envs: names, ci };
+    } else {
+      // Without questions: every answer must come from a flag, the existing file or detection.
+      const server = flags.host
+        ? { host: validateSshHost(flags.host, { allowAlias: true }), username: flags.username ? validateUsername(flags.username) : existing.username ?? '' }
+        : { host: existing.host ?? '', username: flags.username ? validateUsername(flags.username) : existing.username ?? '' };
+      const names = envsArg(defaults.envs);
+      envs = names.map((name) => ({ name, domain: domainOf(name) }));
+      const missing = [
+        !defaults.preset && `--preset (${detected.presets.length > 1 ? `detected several: ${detected.presets.join(', ')}` : 'nothing detected'})`,
+        !server.host && '--host',
+        !server.username && '--username',
+        envs.some((e) => !e.domain) && '--domain',
+      ].filter(Boolean);
+      if (missing.length > 0) throw new MddError('MDD-603', `init without questions needs: ${missing.join(', ')}`);
+      for (const e of envs) validateDomain(e.domain);
+      a = { preset: defaults.preset, ...server, envs: names, ci: defaults.ci };
+    }
+
+    // static@1 uploads dist/; a build that writes elsewhere sets the source.
+    const source = a.preset.startsWith('static@') && detected.buildDir && detected.buildDir !== 'dist' ? detected.buildDir : undefined;
+    const config = configObject({ preset: a.preset, host: a.host, username: a.username, envs, source, existing });
+    const configText = `${JSON.stringify(config, null, 2)}\n`;
+    checkConfig(configText, envs, validate);
+
+    const { commit } = releaseRef(version);
+    const ci = ciFiles(a.ci, { envs, branch: detected.branch, packageManager: detected.packageManager || 'npm', lockfile: detected.lockfile, build: detected.build, buildDir: detected.buildDir, version, commit });
+    /** @type {{ path: string, content: string, mode: 'new' | 'update' | 'keep' | 'append' }[]} */
+    const plan = [{ path: rel, content: configText, mode: update ? 'update' : 'new' }];
+    for (const f of ci) plan.push({ ...f, mode: fs.existsSync(path.join(cwd, f.path)) && !force ? 'keep' : 'new' });
+    const owners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].find((f) => fs.existsSync(path.join(cwd, f)));
+    if (owners) {
+      const add = codeownersLines(fs.readFileSync(path.join(cwd, owners), 'utf8'), [rel, ...ci.map((f) => f.path)]);
+      if (add) plan.push({ path: owners, content: `${add}\n`, mode: 'append' });
+    }
+
+    say();
+    say(t(lang, 'init.files'));
+    for (const f of plan) say(t(lang, /** @type {any} */ (`init.file.${f.mode}`), { file: f.path }));
+    if (dryRun) {
+      for (const f of plan.filter((x) => x.mode !== 'keep')) {
+        say();
+        say(`--- ${f.path}`);
+        say(f.content.trimEnd());
+      }
+      say();
+      say(t(lang, 'init.dry_run'));
+      return [];
+    }
+    if (interactive && !(await p.yesNo({ title: t(lang, 'init.q.write'), help: [], def: true }))) {
+      throw new MddError('MDD-601', 'Nothing written');
+    }
+
+    const written = [];
+    for (const f of plan) {
+      if (f.mode === 'keep') continue;
+      const target = path.join(cwd, f.path);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (f.mode === 'append') {
+        const current = fs.readFileSync(target, 'utf8');
+        fs.appendFileSync(target, `${current.endsWith('\n') || current === '' ? '' : '\n'}${f.content}`);
+      } else {
+        fs.writeFileSync(target, f.content, { flag: f.mode === 'new' && !force ? 'wx' : 'w' });
+      }
+      written.push(f.path);
+    }
+
+    say();
+    if (!commit && ci.length > 0) say(`! ${t(lang, 'init.no_commit', { placeholder: SHA_PLACEHOLDER })}`);
+    for (const f of ci) if (a.ci === 'forgejo' || a.ci === 'bitbucket') say(`! ${t(lang, 'init.unverified', { file: f.path })}`);
+    const env = envs[0].name;
+    const secret = `init.next.secret.${a.ci}`;
+    const steps = [
+      t(lang, 'init.next.known_hosts', { file: rel, host: a.host }),
+      t(lang, /** @type {any} */ (secret), { env, file: rel }),
+      t(lang, 'init.next.doctor', { file: rel, env }),
+      ...(written.length ? [t(lang, 'init.next.commit', { files: written.join(' ') })] : []),
+    ];
+    say(t(lang, 'init.next'));
+    steps.forEach((s, i) => say(`  ${i + 1}. ${s}`));
+    return written;
   } finally {
     p.close();
   }
 }
 
-export { runInit, domainFromTarget };
+/**
+ * The CLI must accept every environment of the file it writes: checked on a temporary copy.
+ *
+ * @param {string} text
+ * @param {{ name: string }[]} envs
+ * @param {(file: string, env: string) => void} validate
+ */
+function checkConfig(text, envs, validate) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mydevil-deploy-init-'));
+  try {
+    const file = path.join(dir, 'mydevil-deploy.json');
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    for (const e of envs) {
+      try {
+        validate(file, e.name);
+      } catch (err) {
+        throw new MddError(err instanceof MddError ? /** @type {any} */ (err).code : 'MDD-601', `The answers do not form a valid configuration (${e.name}): ${detailOf(err)}`);
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export { runInit, presetArg, serverArg, envsArg };

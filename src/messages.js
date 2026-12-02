@@ -65,6 +65,74 @@ const MESSAGES = Object.freeze({
     en: 'PHP reads {dir} only when php_openbasedir lists it; that cannot be read over SSH (see Shared paths)',
     pl: 'PHP czyta {dir} tylko wtedy, gdy obejmuje go php_openbasedir; tego nie da się odczytać przez SSH (zob. Ścieżki wspólne)',
   },
+  'init.intro': {
+    en: 'Sets up mydevil-deploy for this project: a config file and a CI workflow. Nothing on the server is changed.',
+    pl: 'Konfiguruje mydevil-deploy dla tego projektu: plik konfiguracyjny i workflow CI. Na serwerze nic się nie zmienia.',
+  },
+  'init.enter': { en: 'Press Enter to accept the value in [brackets].', pl: 'Enter przyjmuje wartość w [nawiasach].' },
+  'init.detected': { en: 'Detected: {what}', pl: 'Wykryto: {what}' },
+  'init.detected.none': { en: 'nothing yet', pl: 'na razie nic' },
+  'init.q.preset': { en: 'Kind of site (preset)', pl: 'Rodzaj strony (preset)' },
+  'init.q.preset.help': { en: 'One of: {list}.', pl: 'Jeden z: {list}.' },
+  'init.q.server': { en: 'MyDevil account (login@server)', pl: 'Konto MyDevil (login@serwer)' },
+  'init.q.server.help': {
+    en: 'Your login and server, e.g. login@s1.mydevil.net, or login@alias for a Host in ~/.ssh/config.',
+    pl: 'Twój login i serwer, np. login@s1.mydevil.net, albo login@alias dla Host z ~/.ssh/config.',
+  },
+  'init.q.envs': { en: 'Environments', pl: 'Środowiska' },
+  'init.q.envs.help': {
+    en: 'Comma-separated, e.g. production, staging. The first deploys on every push to {branch}, the others by hand.',
+    pl: 'Po przecinku, np. production, staging. Pierwsze wdraża się przy każdym pushu do {branch}, pozostałe ręcznie.',
+  },
+  'init.q.domain': { en: 'Website of {env} (domain)', pl: 'Strona środowiska {env} (domain)' },
+  'init.q.domain.help': { en: 'As in the MyDevil panel, e.g. example.com.', pl: 'Tak jak w panelu MyDevil, np. example.com.' },
+  'init.q.ci': { en: 'CI platform', pl: 'Platforma CI' },
+  'init.q.ci.help': { en: 'github, gitlab, forgejo, bitbucket or none.', pl: 'github, gitlab, forgejo, bitbucket albo none.' },
+  'init.q.write': { en: 'Write these files?', pl: 'Zapisać te pliki?' },
+  'init.files': { en: 'Files:', pl: 'Pliki:' },
+  'init.file.new': { en: '  create  {file}', pl: '  utwórz      {file}' },
+  'init.file.update': { en: '  update  {file} (other settings are kept)', pl: '  zaktualizuj {file} (pozostałe ustawienia zostają)' },
+  'init.file.keep': { en: '  keep    {file} (exists; --force replaces it)', pl: '  zostaw      {file} (istnieje; --force go zastąpi)' },
+  'init.file.append': { en: '  append  {file}', pl: '  dopisz      {file}' },
+  'init.unverified': {
+    en: '{file} is not yet verified in CI on this platform: check its first run.',
+    pl: '{file} nie jest jeszcze sprawdzony w CI tej platformy: obejrzyj jego pierwsze uruchomienie.',
+  },
+  'init.no_commit': {
+    en: 'This copy of mydevil-deploy was not installed from npm, so it does not know its release commit: replace {placeholder} in the CI file with the commit of the release you trust.',
+    pl: 'Ta kopia mydevil-deploy nie pochodzi z npm, więc nie zna commita swojego wydania: zastąp {placeholder} w pliku CI commitem wydania, któremu ufasz.',
+  },
+  'init.dry_run': { en: 'Dry run: nothing was written.', pl: 'Próba: nic nie zostało zapisane.' },
+  'init.next': { en: 'Next:', pl: 'Dalej:' },
+  'init.next.known_hosts': {
+    en: 'Pin the server\'s host key: add known_hosts to {file} (see Getting started), so CI connects only to {host}.',
+    pl: 'Przypnij klucz hosta serwera: dodaj known_hosts do {file} (zob. Pierwsze kroki), żeby CI łączyło się tylko z {host}.',
+  },
+  'init.next.secret.github': {
+    en: 'Add a deploy key as the secret MYDEVIL_SSH_KEY of the GitHub environment {env} (Settings → Environments).',
+    pl: 'Dodaj klucz wdrożeniowy jako sekret MYDEVIL_SSH_KEY środowiska GitHub {env} (Settings → Environments).',
+  },
+  'init.next.secret.forgejo': {
+    en: 'Add a deploy key as the secret MYDEVIL_SSH_KEY of the repository (Settings → Actions → Secrets).',
+    pl: 'Dodaj klucz wdrożeniowy jako sekret MYDEVIL_SSH_KEY repozytorium (Settings → Actions → Secrets).',
+  },
+  'init.next.secret.gitlab': {
+    en: 'Add a deploy key as the CI/CD variable MYDEVIL_SSH_KEY_FILE, type File, protected, for the environment {env}.',
+    pl: 'Dodaj klucz wdrożeniowy jako zmienną CI/CD MYDEVIL_SSH_KEY_FILE typu File, chronioną, dla środowiska {env}.',
+  },
+  'init.next.secret.bitbucket': {
+    en: 'Add a deploy key, base64-encoded on one line, as the secured deployment variable MYDEVIL_SSH_KEY_B64 of {env}.',
+    pl: 'Dodaj klucz wdrożeniowy zakodowany base64 w jednej linii jako zabezpieczoną zmienną wdrożenia MYDEVIL_SSH_KEY_B64 dla {env}.',
+  },
+  'init.next.secret.none': {
+    en: 'Deploy from this computer: mydevil-deploy -c {file} --env {env} (your ssh-agent key is used).',
+    pl: 'Wdrażaj z tego komputera: mydevil-deploy -c {file} --env {env} (używany jest klucz z ssh-agent).',
+  },
+  'init.next.doctor': {
+    en: 'Check everything before the first deployment: mydevil-deploy doctor -c {file} --env {env}',
+    pl: 'Sprawdź wszystko przed pierwszym deployem: mydevil-deploy doctor -c {file} --env {env}',
+  },
+  'init.next.commit': { en: 'Commit and push: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push', pl: 'Zatwierdź i wypchnij: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push' },
 });
 
 /**
