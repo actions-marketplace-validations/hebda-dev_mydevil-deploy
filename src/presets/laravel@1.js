@@ -1,7 +1,7 @@
 // @ts-check
 // laravel@1: a Laravel application in public_html (decision M3-D9): the whole application is uploaded, and a
 // .htaccess in its root sends every request into public/. storage/ and .env are shared by all releases.
-// Frozen (D16). Not yet verified on a MyDevil server (m3-config-presets-plan.md §7.1).
+// Frozen (D16). Verified on a MyDevil server with Laravel 13 and PHP 8.4 (m3-config-presets-plan.md §7.1).
 import { definePreset } from './define.js';
 
 export default definePreset({

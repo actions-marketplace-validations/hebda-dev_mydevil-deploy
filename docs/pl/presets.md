@@ -87,12 +87,6 @@ wymagany i musi wskazywać katalog motywu albo wtyczki: domyślny katalog strony
 `domains/example.com/public_html/wp-content/plugins/<nazwa>`. Dodaj `delete: true`, żeby usuwać pliki, których
 motyw albo wtyczka już nie ma.
 
-## Jeszcze niezweryfikowane na serwerze
-
-Poniższe presety przechodzą te same lokalne testy end-to-end co pozostałe, ale ich działanie na prawdziwym
-serwerze MyDevil (cała aplikacja Laravel za przekierowaniem do `public/`, odczyt ścieżek wspólnych przez PHP
-po zmianie `php_openbasedir`) nie zostało jeszcze potwierdzone. Wypróbuj je najpierw na subdomenie testowej.
-
 ## `laravel@1`
 
 Aplikacja Laravel w `public_html`. Wysyłana jest cała aplikacja, a `.htaccess` w jej katalogu głównym (tworzony
@@ -120,6 +114,13 @@ Przed pierwszym deployem:
 4. Zbuduj zasoby front-endu (Vite) w workflow przed deployem; `public/build/` jest wysyłany razem z resztą.
 
 Kopię bazy przed migracjami dodasz przez `db_backup` (zob. [Migracje bazy danych](migrations.md)).
+
+## Jeszcze niezweryfikowane na serwerze
+
+Układ `wordpress@1` jest sprawdzony na serwerze MyDevil: pliki wydania i uploady przez link do katalogu wspólnego
+są serwowane, podlinkowany `wp-config.php` nie jest, a PHP czyta katalog wspólny, gdy `php_openbasedir` go
+obejmuje (pokazane na `laravel@1`). Całej strony WordPress nie wdrożono jeszcze tym presetem, więc wypróbuj go
+najpierw na subdomenie testowej.
 
 ## `wordpress@1`
 

@@ -86,12 +86,6 @@ must be the theme's or plugin's directory: the website's default target would be
 `domains/example.com/public_html/wp-content/plugins/<name>`. Add `delete: true` to remove files the theme or
 plugin no longer has.
 
-## Not yet verified on a server
-
-The presets below pass the same local end-to-end tests as the others, but their behaviour on a real MyDevil
-server (a whole Laravel application behind the rewrite into `public/`, PHP reading shared paths after the
-`php_openbasedir` change) has not been confirmed yet. Try them on a test subdomain first.
-
 ## `laravel@1`
 
 A Laravel application in `public_html`. The whole application is uploaded, and a `.htaccess` in its root
@@ -119,6 +113,13 @@ Before the first deployment:
 4. Build front-end assets (Vite) in the workflow before the deployment; `public/build/` is uploaded with the rest.
 
 Add a database backup before the migrations with `db_backup` (see [Database migrations](migrations.md)).
+
+## Not yet verified on a server
+
+The layout of `wordpress@1` is checked on a MyDevil server: files of the release and uploads through the shared
+link are served, the linked `wp-config.php` is not, and PHP reads the shared directory once `php_openbasedir`
+lists it (shown with `laravel@1`). A whole WordPress site has not been deployed with it yet, so try it on a test
+subdomain first.
 
 ## `wordpress@1`
 
