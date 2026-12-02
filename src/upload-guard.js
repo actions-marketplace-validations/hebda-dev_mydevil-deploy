@@ -9,21 +9,28 @@
 import { MddError } from './errors.js';
 
 /**
- * Names that usually hold secrets or data, matched against the file name (the last path segment).
+ * Names that usually hold secrets or data, matched against the file name (the last path segment). Case-insensitive:
+ * the web server serves .ENV or KEY.PEM as readily as their lowercase names.
  *
  * @type {readonly { re: RegExp, what: string }[]}
  */
-// Case-insensitive: the web server serves .ENV or KEY.PEM as readily as their lowercase names.
 const SECRET_RULES = Object.freeze([
   { re: /^\.env(\..*)?$|\.env$/i, what: 'environment file' },
   { re: /\.(pem|key|p12|pfx|kdbx)$/i, what: 'key or certificate' },
   { re: /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/i, what: 'SSH private key' },
   { re: /^\.(npmrc|pypirc|netrc|pgpass|my\.cnf|git-credentials|dockercfg)$/i, what: 'credentials file' },
-  // Composer's auth.json holds repository tokens; Terraform state holds every secret it manages.
-  { re: /^auth\.json$|\.tfstate(\.backup)?$/i, what: 'credentials file' },
+  // Terraform state holds every secret it manages.
+  { re: /\.tfstate(\.backup)?$/i, what: 'credentials file' },
   { re: /\.(sql|sqlite|sqlite3|dump)(\.(gz|bz2|xz|zst|zip))?$/i, what: 'database dump or file' },
   { re: /\.bak$|~$/i, what: 'backup copy' },
 ]);
+
+/**
+ * Composer's auth.json holds repository tokens. It lies next to composer.json, in the project root: only there
+ * (or in the root of the source) is the name a secret, since elsewhere it is common for other data, e.g. the
+ * translations of an "auth" namespace (locales/en/auth.json).
+ */
+const COMPOSER_AUTH_RULE = Object.freeze({ re: /^auth\.json$/i, what: 'credentials file' });
 
 /** Templates meant to be committed: a warning, not an error, even in a public directory. */
 const TEMPLATE_RE = /^\.env\.(example|sample|dist|template)$/i;
@@ -88,10 +95,13 @@ function checkUpload(files, { target, allow }) {
   const scope = publicScope(target);
   /** @type {GuardResult} */
   const result = { blocked: [], warned: [], allowed: [] };
+  const dirOf = (/** @type {string} */ file) => file.slice(0, file.lastIndexOf('/') + 1);
+  const composerDirs = new Set(files.filter((f) => /(^|\/)composer\.json$/i.test(f)).map(dirOf));
   for (const file of files) {
     const name = file.slice(file.lastIndexOf('/') + 1);
     const isPublic = scope !== null && file.startsWith(scope);
-    const rule = SECRET_RULES.find((r) => r.re.test(name));
+    const composerAuth = COMPOSER_AUTH_RULE.re.test(name) && (dirOf(file) === '' || composerDirs.has(dirOf(file)));
+    const rule = SECRET_RULES.find((r) => r.re.test(name)) ?? (composerAuth ? COMPOSER_AUTH_RULE : undefined);
     /** @type {Finding | null} */
     let finding = null;
     let block = false;

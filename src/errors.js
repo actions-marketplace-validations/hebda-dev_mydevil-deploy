@@ -334,6 +334,13 @@ const CODES = Object.freeze({
       pl: 'Wybierz preset dla tego typu strony albo zmień typ w panelu MyDevil (np. strona Node.js dla node@1).',
     },
   },
+  'MDD-411': {
+    title: { en: 'The directory of the target is missing', pl: 'Brak katalogu, w którym leży target' },
+    fix: {
+      en: 'The directory that holds target (e.g. domains/example.com) must exist on the server: check target for a typo, or add the website in the MyDevil panel first.',
+      pl: 'Katalog, w którym leży target (np. domains/example.com), musi istnieć na serwerze: sprawdź, czy w target nie ma literówki, albo najpierw dodaj stronę w panelu MyDevil.',
+    },
+  },
   'MDD-501': {
     title: { en: 'The database backup failed', pl: 'Kopia bazy się nie udała' },
     fix: {

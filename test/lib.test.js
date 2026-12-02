@@ -406,7 +406,8 @@ test('atomic carry-over: allowed pattern characters and generated filters', () =
   }
   const paths = { ...lib.atomicPaths('d/x.pl/public_html/'), next: 'd/x.pl/public_html.releases/20261201-101500-ab12' };
   const script = lib.atomicCarryOverScript({ ...paths, excludes: ['.git', 'uploads/'] });
-  assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs/);
+  // The release marker describes the live release: it is excluded first, before any include.
+  assert.match(script, /if test -d d\/x\.pl\/public_html; then rsync -a --ignore-existing --prune-empty-dirs "--exclude=\/\.mydevil-deploy\/" "--include=\*\/"/);
   assert.match(script, /"--include=uploads\/" "--include=uploads\/\*\*\*" "--exclude=\*" d\/x\.pl\/public_html\/ d\/x\.pl\/public_html\.releases\/20261201-101500-ab12\//);
   assert.doesNotMatch(script, /--link-dest/, 'carried-over files must be copies, not hard links');
 });

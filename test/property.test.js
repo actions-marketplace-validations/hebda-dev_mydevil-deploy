@@ -28,7 +28,8 @@ import { DB_IDENTIFIER_RE, dbBackupScript, validateBackupDir, validateDbIdentifi
 import { sharedEnvScript } from '../src/remote/init.js';
 import { binariesScript, sizeScript } from '../src/remote/doctor.js';
 
-const SEED = Number(process.env.MDD_PROPERTY_SEED) || crypto.randomInt(1, 2 ** 31 - 1);
+const SEED = process.env.MDD_PROPERTY_SEED ? Number(process.env.MDD_PROPERTY_SEED) : crypto.randomInt(1, 2 ** 31 - 1);
+if (!Number.isSafeInteger(SEED)) throw new Error(`MDD_PROPERTY_SEED must be an integer, not "${process.env.MDD_PROPERTY_SEED}"`);
 const RUNS = 2000;
 
 /** mulberry32: small, fast and good enough to spread inputs; the same seed gives the same inputs. */
@@ -154,7 +155,7 @@ test(`property: remote scripts are one single-quoted sh -c argument that sh pars
     const cmd = attempt(build, label);
     if (cmd !== null) scripts.push([label, inner(cmd, label)]);
   };
-  const ids = () => `2026${String(Math.floor(r() * 1e4)).padStart(4, '0')}-${String(Math.floor(r() * 1e6)).padStart(6, '0')}-${crypto.randomBytes(2).toString('hex')}`;
+  const ids = () => `2026${String(Math.floor(r() * 1e4)).padStart(4, '0')}-${String(Math.floor(r() * 1e6)).padStart(6, '0')}-${Math.floor(r() * 0x10000).toString(16).padStart(4, '0')}`;
   for (let i = 0; i < RUNS / 2; i++) {
     const t = attempt(() => validateTarget(randomPath(r)), 'target');
     if (t === null) continue;

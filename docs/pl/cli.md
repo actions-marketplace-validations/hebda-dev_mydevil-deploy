@@ -73,7 +73,9 @@ powstała kopia bazy, na końcu wypisywana jest jej ścieżka (`Database backup 
 ## Wyjście JSON (`--json`)
 
 Dla skryptów i agentów `--json` wypisuje na **stdout** jeden obiekt JSON w każdej linii. Linie logu oraz
-wyjście `ssh` i `rsync` trafiają na **stderr**. Format może się jeszcze zmienić przed 1.0.
+wyjście `ssh` i `rsync` trafiają na **stderr**, podobnie jak komendy workflow w GitHub Actions (`::add-mask::`,
+`::error::`). Workflow może więc zapisać stdout do pliku i klucz nigdy do niego nie trafi. Format może się jeszcze
+zmienić przed 1.0.
 
 | `type` | Pola |
 |---|---|

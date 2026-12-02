@@ -50,6 +50,14 @@ test('checkUpload: secrets in a public directory are blocked, elsewhere and temp
   ]);
   assert.deepEqual(more.warned.map((f) => f.path), ['.ENV.EXAMPLE']);
 
+  // Composer's auth.json only next to composer.json or in the source root; elsewhere the name is common (translations).
+  const composer = checkUpload(
+    ['api/composer.json', 'api/auth.json', 'locales/en/auth.json', 'assets/i18n/AUTH.JSON'],
+    { target: 'domains/example.com/public_html', allow: [] },
+  );
+  assert.deepEqual(composer.blocked.map((f) => f.path), ['api/auth.json']);
+  assert.deepEqual(composer.warned, []);
+
   // In an app directory only public/ is served: secrets elsewhere are a warning, maps outside public/ nothing.
   const app = checkUpload(['.env', 'public/.env', 'public/app.js.map', 'dist/app.js.map'], {
     target: 'domains/example.com/public_nodejs', allow: [],

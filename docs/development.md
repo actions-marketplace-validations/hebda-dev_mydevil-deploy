@@ -60,11 +60,14 @@ Before a release, check the changes since the last one against this list (the M4
 
 - No text from the user, a file or the server reaches a remote script without a validator and
   `assertSafeRemotePath` / `remoteSh`; `npm test` runs the property tests (`test/property.test.js`) on them.
-- Every program runs through `spawn` without a shell, with `childEnv` (no `INPUT_*`, no `MYDEVIL_*`).
+- Every program runs through `spawn` without a shell. `ssh` and `rsync` get `childEnv` (no `INPUT_*`, no
+  `MYDEVIL_*`), also when the lock is released on cancellation; the local tools of `init` (`git`, `gh`) get no
+  `MYDEVIL_*`.
 - Keys exist only in `0600` files in a `0700` directory, removed also on cancellation; never in arguments or
   in the log.
 - In the action, the output of programs (stdout and stderr) is inside `::stop-commands::`, and nothing else
-  printed can start a line with `::`; the job summary escapes every value.
+  printed can start a line with `::`; the job summary escapes every value. Workflow commands go only to a stream
+  the runner reads (`::add-mask::` carries the secret itself): stdout in the action, stderr with the CLI's `--json`.
 - New workflows pin actions to a full SHA, set minimal `permissions`, never use `pull_request_target`, and give
   secrets only to jobs that run no outside code.
 

@@ -60,11 +60,13 @@ Przed wydaniem sprawdź zmiany od poprzedniego według tej listy (pierwszy raz u
 
 - Żaden tekst od użytkownika, z pliku ani z serwera nie trafia do skryptu zdalnego bez walidatora i
   `assertSafeRemotePath` / `remoteSh`; `npm test` sprawdza je testami właściwości (`test/property.test.js`).
-- Każdy program działa przez `spawn` bez powłoki, z `childEnv` (bez `INPUT_*` i `MYDEVIL_*`).
+- Każdy program działa przez `spawn` bez powłoki. `ssh` i `rsync` dostają `childEnv` (bez `INPUT_*` i `MYDEVIL_*`),
+  także przy zwalnianiu blokady po anulowaniu; lokalne narzędzia `init` (`git`, `gh`) nie dostają `MYDEVIL_*`.
 - Klucze istnieją tylko w plikach `0600` w katalogu `0700`, usuwane także przy anulowaniu; nigdy w argumentach
   ani w logu.
 - W akcji wyjście programów (stdout i stderr) jest wewnątrz `::stop-commands::`, a nic innego, co wypisujemy, nie
-  może zacząć linii od `::`; podsumowanie joba escapuje każdą wartość.
+  może zacząć linii od `::`; podsumowanie joba escapuje każdą wartość. Komendy workflow idą tylko do strumienia,
+  który czyta runner (`::add-mask::` niesie sam sekret): stdout w akcji, stderr w CLI z `--json`.
 - Nowe workflow przypinają akcje do pełnego SHA, mają minimalne `permissions`, nigdy nie używają
   `pull_request_target` i dają sekrety tylko jobom, które nie uruchamiają obcego kodu.
 

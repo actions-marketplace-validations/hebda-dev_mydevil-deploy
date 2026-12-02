@@ -11,7 +11,7 @@ import { t } from './messages.js';
 import { facts, runtimeBinaries } from './runtime.js';
 import { PRESETS, presetId } from './presets/index.js';
 import { parseWwwList, findSite, defaultTarget, PUBLIC_DIR } from './remote/devil.js';
-import { adoptionCheckScript, lockStatusScript } from './remote/guard.js';
+import { adoptionCheckScript, guardPaths, lockStatusScript } from './remote/guard.js';
 import { releasesListScript, parseReleasesList } from './remote/atomic.js';
 import { binariesScript, sizeScript, freeSpaceScript } from './remote/doctor.js';
 import { deployKeysScript } from './remote/init.js';
@@ -204,7 +204,9 @@ async function remoteChecks({ cfg, resolved, capture, lang, today = new Date() }
     const [state, ...owner] = (await capture(lockStatusScript({ live }))).trim().split('\n');
     findings.push(state === 'LOCKED'
       ? { status: 'warning', check: 'lock', code: 'MDD-406', message: t(lang, 'lock.held', { lock: `${live}.lock`, owner: lockOwner(owner) }), fix: t(lang, 'lock.held.fix') }
-      : { status: 'ok', check: 'lock', message: t(lang, 'lock.free') });
+      : state === 'NODIR'
+        ? { status: 'error', check: 'lock', code: 'MDD-411', message: t(lang, 'lock.nodir', { dir: guardPaths(live).parent, lock: `${live}.lock` }), fix: CODES['MDD-411'].fix[lang] }
+        : { status: 'ok', check: 'lock', message: t(lang, 'lock.free') });
   });
 
   let releaseKb = 0;

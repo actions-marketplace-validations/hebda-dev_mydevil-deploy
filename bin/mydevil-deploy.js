@@ -9,7 +9,7 @@ import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { info, setFailed, setOutput, setSecret } from '../src/workflow.js';
 import { resolveSource } from '../src/validate.js';
-import { localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
+import { childEnv, localSshOptions, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from '../src/ssh.js';
 import { readConfig, deploy, unlock, releases } from '../src/deploy.js';
 import { configHidePatterns } from '../src/rsync.js';
 import { stepLogger } from '../src/steps.js';
@@ -29,6 +29,9 @@ const IN_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
 const JSON_MODE = process.argv.slice(2).includes('--json');
 const emitJson = jsonLines((text) => process.stdout.write(text));
 const say = JSON_MODE ? (/** @type {string} */ msg) => process.stderr.write(`${msg}\n`) : info;
+// Workflow commands (masks, errors) go where the stop-commands lines go: with --json, stdout is data a workflow
+// may save, and ::add-mask:: carries the key itself.
+const commandStream = JSON_MODE ? process.stderr : process.stdout;
 
 let tmpDir = null;
 /** The commit exported for --source-git (removed at the end and on cancellation). */
@@ -50,7 +53,7 @@ function cleanup() {
 
 function fail(msg, code = '') {
   if (JSON_MODE) emitJson({ type: 'error', code, message: msg.replace(/^MDD-\d{3}: /, '') });
-  if (IN_GITHUB_ACTIONS) setFailed(msg);
+  if (IN_GITHUB_ACTIONS) setFailed(msg, commandStream);
   else process.stderr.write(`mydevil-deploy: error: ${msg}\n`);
   process.exitCode = 1;
 }
@@ -65,7 +68,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       }
     }
     // Release the server lock before a temporary key is removed; bounded, so Ctrl+C never hangs.
-    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000 });
+    // As for every other child: no MYDEVIL_SSH_KEY; the agent only in local mode, as in sshSetup.
+    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000, env: childEnv({ agent: !process.env.MYDEVIL_SSH_KEY }) });
     cleanup();
     fail(`Deployment cancelled (${sig})`);
     process.exit(1);
@@ -242,7 +246,7 @@ function sshSetup(cfg, args, settings) {
   if (envKey) {
     // CI mode: same isolation as the GitHub Action.
     if (args.identity) throw new MddError('MDD-119', 'Use either MYDEVIL_SSH_KEY or --identity, not both');
-    if (IN_GITHUB_ACTIONS) setSecret(envKey);
+    if (IN_GITHUB_ACTIONS) setSecret(envKey, commandStream);
     const privateKey = normalizePrivateKey(envKey);
     const knownHostsText = args['known-hosts']
       ? fs.readFileSync(localFile(args['known-hosts'], 'known_hosts file'), 'utf8')

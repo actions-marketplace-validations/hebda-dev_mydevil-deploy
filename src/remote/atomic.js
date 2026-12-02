@@ -76,7 +76,9 @@ function validateAtomicExcludes(patterns) {
  */
 /**
  * `skip`: paths (relative to the target) that are never carried over, e.g. shared paths, which the release
- * links to instead.
+ * links to instead. The release marker (/.mydevil-deploy/, always excluded) is never carried over either: it
+ * describes the live release, and a copy would make a release that fails before activation look finished (kept,
+ * and picked by rollback) and pass a "failed" mark on to every later release.
  *
  * @param {{ live: string, next: string, excludes: string[], skip?: string[] }} opts
  * @returns {string}
@@ -84,8 +86,8 @@ function validateAtomicExcludes(patterns) {
 function atomicCarryOverScript({ live, next, excludes, skip = [] }) {
   [live, next].forEach(assertSafeRemotePath);
   validateAtomicExcludes(excludes);
-  // rsync uses the first matching rule, so the skipped paths go first.
-  const filters = [...validateShared(skip).map((p) => `"--exclude=/${p}"`), '"--include=*/"'];
+  // rsync uses the first matching rule, so the marker and the skipped paths go first.
+  const filters = ['"--exclude=/.mydevil-deploy/"', ...validateShared(skip).map((p) => `"--exclude=/${p}"`), '"--include=*/"'];
   for (const p of excludes) {
     const base = p.replace(/\/+$/, '');
     filters.push(`"--include=${p}"`, `"--include=${base}/***"`);

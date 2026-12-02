@@ -20,29 +20,34 @@ function safeText(value, what) {
 /** Paths derived from the live directory (a validated target without the trailing slash). */
 function guardPaths(/** @type {string} */ live) {
   assertSafeRemotePath(live);
+  const cut = live.lastIndexOf('/');
   return {
     lock: `${live}.lock`,
     marker: `${live}/.mydevil-deploy`,
     backup: `${live}.pre-mydevil-deploy`,
+    // The directory the target lies in (and the lock next to it): "." for a target directly in $HOME.
+    parent: cut > 0 ? live.slice(0, cut) : cut === 0 ? '/' : '.',
   };
 }
 
 /**
- * Takes the lock: `mkdir` is atomic, so of two deployments only one succeeds. Prints "ACQUIRED", or "LOCKED"
- * followed by the owner file of the deployment that holds it. Always exits 0; the caller decides.
+ * Takes the lock: `mkdir` is atomic, so of two deployments only one succeeds. Prints "ACQUIRED", "LOCKED"
+ * followed by the owner file of the deployment that holds it (if it has one), or "NODIR" when the directory of
+ * the target does not exist, so no lock can be made there. Always exits 0; the caller decides.
  *
  * @param {{ live: string, token: string, owner: string, since: string }} opts
  * @returns {string}
  */
 function lockAcquireScript({ live, token, owner, since }) {
-  const { lock } = guardPaths(live);
+  const { lock, parent } = guardPaths(live);
   safeText(token, 'lock token');
   safeText(owner, 'lock owner');
   safeText(since, 'lock time');
   return remoteSh(
     `if mkdir ${lock} 2>/dev/null; then ` +
       `printf "%s\\n" "token=${token}" "owner=${owner}" "since=${since}" > ${lock}/owner.txt; echo ACQUIRED; ` +
-      `else echo LOCKED; cat ${lock}/owner.txt 2>/dev/null; fi`,
+      `elif test -d ${parent}; then echo LOCKED; cat ${lock}/owner.txt 2>/dev/null || true; ` +
+      'else echo NODIR; fi',
   );
 }
 
@@ -70,14 +75,18 @@ function lockForceReleaseScript({ live }) {
 }
 
 /**
- * Reads the lock without taking it (dry run): prints "FREE", or "LOCKED" followed by the owner file.
+ * Reads the lock without taking it (dry run): prints "FREE", "LOCKED" followed by the owner file (if any), or
+ * "NODIR" when the directory of the target does not exist (a real deployment could not take the lock).
  *
  * @param {{ live: string }} opts
  * @returns {string}
  */
 function lockStatusScript({ live }) {
-  const { lock } = guardPaths(live);
-  return remoteSh(`if test -d ${lock}; then echo LOCKED; cat ${lock}/owner.txt 2>/dev/null; else echo FREE; fi`);
+  const { lock, parent } = guardPaths(live);
+  return remoteSh(
+    `if test -d ${lock}; then echo LOCKED; cat ${lock}/owner.txt 2>/dev/null || true; ` +
+      `elif test -d ${parent}; then echo FREE; else echo NODIR; fi`,
+  );
 }
 
 /**

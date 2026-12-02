@@ -54,11 +54,15 @@ function escapeData(s) {
 }
 
 /**
+ * Masks the value line by line. The command carries the secret itself, so `out` must be a stream the runner
+ * reads, never one a caller saves: the CLI with --json keeps stdout for JSON lines and passes stderr.
+ *
  * @param {unknown} value
+ * @param {NodeJS.WritableStream} [out]
  */
-function setSecret(value) {
+function setSecret(value, out = process.stdout) {
   for (const line of String(value).split(/\r?\n/)) {
-    if (line.trim() !== '') process.stdout.write(`::add-mask::${escapeData(line)}\n`);
+    if (line.trim() !== '') out.write(`::add-mask::${escapeData(line)}\n`);
   }
 }
 
@@ -71,10 +75,11 @@ function info(msg) {
 
 /**
  * @param {string} msg
+ * @param {NodeJS.WritableStream} [out] as in setSecret
  */
-function setFailed(msg) {
+function setFailed(msg, out = process.stdout) {
   process.exitCode = 1;
-  process.stdout.write(`::error::${escapeData(msg)}\n`);
+  out.write(`::error::${escapeData(msg)}\n`);
 }
 
 /**

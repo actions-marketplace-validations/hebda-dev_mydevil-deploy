@@ -8,7 +8,8 @@ każdy deploy to nowe wydanie, przygotowywane obok działającego i podmieniane 
    więc przez sieć idą tylko zmiany.
 2. Wszystko, co pasuje do `exclude` (np. `uploads/`, `node_modules/`, `.env`), jest kopiowane z działającego wydania
    do nowego, więc wykluczone ścieżki należą do serwera dokładnie jak w trybie domyślnym. Ścieżki z `preserve` też są
-   kopiowane, a ich wersja z serwera zastępuje wersję z uploadu.
+   kopiowane, a ich wersja z serwera zastępuje wersję z uploadu. Znacznik wydania (`.mydevil-deploy/`) nigdy nie jest
+   kopiowany: opisuje tylko działające wydanie.
 3. `prepare_command` uruchamia się **wewnątrz nowego wydania**, zanim cokolwiek trafi na produkcję —
    np. `npm ci` nie zmienia już `node_modules` pod działającą aplikacją. Jeśli komenda się nie powiedzie,
    działająca strona pozostaje nietknięta.

@@ -10,7 +10,7 @@ import { atomicCarryOverScript, atomicPaths, atomicPreserveScript, legacyCheckSc
 import { backupTimestamp, dbBackupScript, dbRestoreHint, validateBackupDir, validateBackupKeep, validateDbEngine, validateDbIdentifier } from './remote/db.js';
 import { MddError, detailOf } from './errors.js';
 import { parseWwwList, findSite, defaultTarget, RESTARTABLE } from './remote/devil.js';
-import { lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from './remote/guard.js';
+import { guardPaths, lockAcquireScript, lockReleaseScript, lockForceReleaseScript, lockStatusScript, markerScript, adoptionCheckScript, adoptScript } from './remote/guard.js';
 import { buildListArgs, checkUpload, compileAllowFiles, describe, parseFileList } from './upload-guard.js';
 import { randomToken } from './ssh.js';
 import { previewStep, runSteps, stepLogger } from './steps.js';
@@ -237,16 +237,21 @@ async function deploy({ cfg, sourceDir, baseDir, sshOpts, io, meta = {}, rollbac
       if (atomic) cfg.paths.next = `${cfg.paths.releases}/${releaseId}`;
       await uploadGuard({ cfg, sourceDir, io, stop, warn });
     }
+    // A target whose directory is missing (usually a typo in target) cannot even hold the lock.
+    const noDir = () => `Cannot take the lock ${live()}.lock: ${guardPaths(live()).parent} does not exist on the server. Check target.`;
     if (dryRun) {
       const [state, ...owner] = (await sshCapture(lockStatusScript({ live: live() }))).trim().split('\n');
       if (state === 'LOCKED') {
         stop('MDD-406', `Another deployment holds the lock ${live()}.lock (${lockOwner(owner)}).`);
+      } else if (state === 'NODIR') {
+        stop('MDD-411', noDir());
       }
     } else {
       const token = randomToken();
       const answer = await sshCapture(
         lockAcquireScript({ live: live(), token, owner: safe(meta.owner || 'unknown'), since: now.toISOString() }),
       );
+      if (answer.startsWith('NODIR')) throw new MddError('MDD-411', noDir());
       if (!answer.startsWith('ACQUIRED')) {
         throw new MddError('MDD-406', `Another deployment holds the lock ${live()}.lock (${lockOwner(answer.split('\n'))}). If it is gone, remove the lock with "mydevil-deploy unlock --force".`);
       }

@@ -96,7 +96,7 @@ Before anything changes on the server, `preflight` lists the files the upload wo
 
 | Files | In a public directory | Elsewhere |
 |---|---|---|
-| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` and other SSH private keys, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, `auth.json` (Composer), `*.tfstate`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (also compressed), `*.bak`, `*~`; in any letter case | **error** `MDD-302`, the deployment stops | warning |
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` and other SSH private keys, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, Composer's `auth.json` (next to `composer.json` or in the root of `source`), `*.tfstate`, `*.tfstate.backup`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (also compressed), `*.bak`, `*~`; in any letter case | **error** `MDD-302`, the deployment stops | warning |
 | `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | warning | warning |
 | `*.map` (source maps reveal the source code) | warning | — |
 

@@ -97,7 +97,7 @@ Zanim cokolwiek zmieni się na serwerze, `preflight` ustala listę plików, któ
 
 | Pliki | W katalogu publicznym | Gdzie indziej |
 |---|---|---|
-| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` i inne prywatne klucze SSH, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, `auth.json` (Composer), `*.tfstate`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (także spakowane), `*.bak`, `*~`; bez względu na wielkość liter | **błąd** `MDD-302`, deploy się zatrzymuje | ostrzeżenie |
+| `.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `id_rsa` i inne prywatne klucze SSH, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.my.cnf`, `.git-credentials`, `.dockercfg`, `auth.json` Composera (obok `composer.json` albo w katalogu głównym `source`), `*.tfstate`, `*.tfstate.backup`, `*.sql`, `*.sqlite`, `*.sqlite3`, `*.dump` (także spakowane), `*.bak`, `*~`; bez względu na wielkość liter | **błąd** `MDD-302`, deploy się zatrzymuje | ostrzeżenie |
 | `.env.example`, `.env.sample`, `.env.dist`, `.env.template` | ostrzeżenie | ostrzeżenie |
 | `*.map` (mapy źródeł ujawniają kod) | ostrzeżenie | — |
 

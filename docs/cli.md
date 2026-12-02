@@ -73,7 +73,8 @@ was made, its path is printed at the end (`Database backup file: ~/…`).
 ## JSON output (`--json`)
 
 For scripts and agents, `--json` prints one JSON object per line on **stdout**. Log lines and the output of
-`ssh` and `rsync` go to **stderr**. The format may still change before 1.0.
+`ssh` and `rsync` go to **stderr**, and so do workflow commands in GitHub Actions (`::add-mask::`, `::error::`),
+so a workflow can save stdout without the key ever ending up in that file. The format may still change before 1.0.
 
 | `type` | Fields |
 |---|---|

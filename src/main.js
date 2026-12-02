@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { appendSummary, getInput, info, saveState, setFailed, setOutput, setSecret } from './workflow.js';
 import { resolveSource } from './validate.js';
 import { configHidePatterns } from './rsync.js';
-import { normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
+import { childEnv, normalizeKnownHosts, normalizePrivateKey, runProcess, sshOptions, writeKeyFiles } from './ssh.js';
 import { readConfig, deploy } from './deploy.js';
 import { stepLogger } from './steps.js';
 import { summaryMarkdown } from './report.js';
@@ -52,7 +52,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       }
     }
     // Release the server lock before the key is removed; bounded, as the runner kills the job soon after.
-    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000 });
+    // The same minimal environment as every other child: INPUT_SSH_PRIVATE_KEY is never passed on.
+    if (lockRelease) spawnSync(lockRelease[0], lockRelease[1], { stdio: 'ignore', timeout: 5000, env: childEnv() });
     cleanup();
     setFailed(`Deployment cancelled (${sig})`);
     process.exit(1);

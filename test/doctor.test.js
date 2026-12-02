@@ -131,7 +131,7 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
     if (cmd === 'devil www list') return 'Nazwa domeny  Typ  Katalog / Adres docelowy\n\nexample.com  php  /usr/home/login/domains/example.com\n';
     if (cmd.includes('test -x')) return 'yes php84\nyes composer\n';
     if (cmd.includes('UNMANAGED')) return state.target ?? 'MANAGED\n';
-    if (cmd.includes('LOCKED')) return 'FREE\n';
+    if (cmd.includes('LOCKED')) return state.lock ?? 'FREE\n';
     if (cmd.includes('printf "LIVE "')) return state.releases ?? '';
     if (cmd.includes('du -sk')) return cmd.includes('.releases') ? '204800\n' : '102400\n';
     if (cmd.includes('df -k')) return state.free ?? '50000000\n';
@@ -167,6 +167,12 @@ test('remoteChecks: a fake server answers each read-only command; findings for e
   assert.equal(f.find((x) => x.check === 'target').status, 'ok');
   f = await remoteChecks({ cfg: cfg({ atomic: false, shared: [], preset: null }), resolved: { runtime: {} }, capture: server({ target: 'UNMANAGED\nx\n' }), lang: 'en' });
   assert.deepEqual(statuses(f), ['ssh:ok', 'site:ok', 'target:ok', 'lock:ok', 'disk:ok']);
+
+  // The directory of the target missing (a typo in target): a deployment could not even take the lock.
+  f = await remoteChecks({ cfg: cfg(), resolved, capture: server({ target: 'MISSING\n', lock: 'NODIR\n' }), lang: 'en' });
+  const lock = f.find((x) => x.check === 'lock');
+  assert.deepEqual([lock.status, lock.code], ['error', 'MDD-411']);
+  assert.equal(lock.message, 'domains/example.com does not exist on the server: a deployment could not take the lock domains/example.com/public_html.lock');
 
   // A failed connection ends the checks; a strange answer counts as one too.
   f = await remoteChecks({ cfg: cfg(), resolved, capture: async () => { throw new MddError('MDD-401', 'ssh exited with 255'); }, lang: 'en' });
