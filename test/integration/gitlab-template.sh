@@ -30,6 +30,9 @@ node -e '
   require("node:fs").writeFileSync("mydevil-deploy.json", JSON.stringify(config, null, 2) + "\n");
 ' "$IT_PORT" "$IT_USER" "$IT_KNOWN_HOSTS"
 
+# The website's directory, which MyDevil creates with the website.
+mkdir -p "$HOME/domains/it.example.test"
+
 image=$(node "$root/test/integration/gitlab-job.js" image)
 script=$(node "$root/test/integration/gitlab-job.js" script)
 docker pull -q "$image" >/dev/null
