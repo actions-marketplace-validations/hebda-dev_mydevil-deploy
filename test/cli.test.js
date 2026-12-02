@@ -41,7 +41,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 shift # user@host
-cd '${d.remote}' && HOME='${d.remote}' exec sh -c "$*"
+# /usr/local/bin on the "server" (runtime binaries, as in doctor) is the bin directory of the test.
+cd '${d.remote}' && HOME='${d.remote}' exec sh -c "$(printf '%s' "$*" | sed 's#/usr/local/bin/#${d.bin}/#g')"
 `,
     { mode: 0o755 },
   );
@@ -422,3 +423,64 @@ test('CLI config file v1: environments, config print --show-origin, config valid
     fs.rmSync(d.root, { recursive: true, force: true });
   }
 });
+
+test('CLI check and doctor: findings in English or Polish, JSON, exit code 1 only on an error', { skip: !hasRsync }, () => {
+  const d = setup();
+  try {
+    // A fake devil on the "server" (www list from a file), and two of the three node@1 binaries.
+    fs.writeFileSync(path.join(d.bin, 'devil'), `#!/bin/sh\ncat "$HOME/www-list.txt"\n`, { mode: 0o755 });
+    const sites = (type) => fs.writeFileSync(path.join(d.remote, 'www-list.txt'),
+      `Nazwa domeny                           Typ      Katalog / Adres docelowy\n\nexample.com                            ${type.padEnd(9)}/usr/home/login/domains/example.com\n`);
+    sites('nodejs');
+    for (const b of ['node24', 'npm24']) fs.writeFileSync(path.join(d.bin, b), '#!/bin/sh\n', { mode: 0o755 });
+    const cfg = path.join(d.project, 'mydevil-deploy.json');
+    fs.writeFileSync(cfg, JSON.stringify({ preset: 'node@1', host: 's1.mydevil.net', username: 'login', domain: 'example.com', known_hosts: KNOWN_HOSTS }));
+
+    // check: offline, no ssh at all.
+    const check = cli(d, ['check', '-c', cfg]);
+    assert.equal(check.status, 0, check.stdout + check.stderr);
+    assert.match(check.stdout, /^\[ OK \] config   Settings from .*mydevil-deploy\.json are valid$/m);
+    assert.match(check.stdout, /^\[ OK \] runtime  node 24 is on MyDevil, supported until 2028-04-30/m);
+    assert.equal(fs.existsSync(d.log), false, 'check never connects');
+    const pl = cli(d, ['check', '-c', cfg], { LANG: 'pl_PL.UTF-8' });
+    assert.match(pl.stdout, /^\[ OK \] preset   Preset node@1 to najnowsza wersja$/m);
+    assert.match(cli(d, ['check', '-c', cfg, '--lang', 'en'], { LANG: 'pl_PL.UTF-8' }).stdout, /is the newest version/);
+    assert.match(cli(d, ['check', '--lang', 'de']).stderr, /MDD-118: --lang must be en or pl/);
+
+    // doctor: read-only checks on the server; a missing runtime binary is an error.
+    const doc = cli(d, ['doctor', '-c', cfg]);
+    assert.equal(doc.status, 1, doc.stdout + doc.stderr);
+    assert.match(doc.stdout, /^\[ OK \] ssh      Connected to s1\.mydevil\.net as login; the host key matches$/m);
+    assert.match(doc.stdout, /^\[ OK \] site     Website example\.com: type nodejs, directory domains\/example\.com\/public_nodejs$/m);
+    assert.match(doc.stdout, /^\[FAIL\] runtime  MDD-130: Missing on the server: npx24$/m);
+    assert.match(doc.stdout, /^\[ OK \] target   domains\/example\.com\/public_nodejs does not exist yet or is empty/m);
+    assert.match(doc.stdout, /^\[ OK \] lock     No deployment holds the lock$/m);
+    assert.match(doc.stdout, /^\[ OK \] releases 0 kept release\(s\), 0 MB in domains\/example\.com\/public_nodejs\.releases$/m);
+    assert.match(doc.stdout, /^\[ OK \] disk     \d+ MB free/m);
+
+    // With every binary, a held lock is a warning only (exit 0); a website of the wrong type is an error.
+    fs.writeFileSync(path.join(d.bin, 'npx24'), '#!/bin/sh\n', { mode: 0o755 });
+    fs.mkdirSync(path.join(d.remote, 'domains', 'example.com', 'public_nodejs.lock'));
+    fs.writeFileSync(path.join(d.remote, 'domains', 'example.com', 'public_nodejs.lock', 'owner.txt'), 'token=x\nowner=cli laptop\nsince=2026-12-02T10:00:00Z\n');
+    const json = cli(d, ['doctor', '-c', cfg, '--json']);
+    assert.equal(json.status, 0, json.stdout + json.stderr);
+    const out = JSON.parse(json.stdout);
+    assert.equal(out.type, 'doctor');
+    assert.deepEqual(out.summary, { ok: 9, warning: 1, error: 0 });
+    assert.deepEqual(out.findings.find((f) => f.check === 'lock'), {
+      status: 'warning', check: 'lock', code: 'MDD-406',
+      message: 'domains/example.com/public_nodejs.lock is held (owner=cli laptop, since=2026-12-02T10:00:00Z)',
+      fix: 'Wait for that deployment to end; if it was killed, run mydevil-deploy unlock --force.',
+    });
+    sites('php');
+    const wrong = cli(d, ['doctor', '-c', cfg, '--lang', 'pl']);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stdout, /^\[FAIL\] site     MDD-410: example\.com is a "php" website, but preset node@1 is made for "nodejs" websites$/m);
+    assert.match(wrong.stdout, /^ +→ Wybierz preset dla tego typu strony/m);
+    // Nothing was changed on the server.
+    assert.deepEqual(fs.readdirSync(path.join(d.remote, 'domains', 'example.com')).sort(), ['public_nodejs.lock']);
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+

@@ -172,6 +172,11 @@ npx --yes mydevil-deploy@1.0.0 -c mydevil-deploy.json rollback
 
 Co dzieje się po podmianie i jak wygląda workflow dla GitHub Actions, opisuje strona [Rollback](rollback.md).
 
+## Sprawdzanie
+
+`check` (bez połączenia) i `doctor` (na serwerze, tylko do odczytu) zgłaszają problemy, zanim trafi na nie
+deploy, po angielsku albo po polsku (`--lang`): zob. [Sprawdzanie](doctor.md).
+
 ## Plik konfiguracyjny
 
 Ustawienia powtarzane przy każdym deployu można trzymać w pliku JSON, utworzonym przez `init` albo ręcznie. Kluczami są nazwy parametrów w formie

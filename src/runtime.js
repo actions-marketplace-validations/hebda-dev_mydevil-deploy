@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import { MddError } from './errors.js';
 
 /**
- * @typedef {{ default: string, versions: string[] }} RuntimeFacts
- * @typedef {{ verified: string, source: string, bin_dir: string, runtimes: Record<string, RuntimeFacts> }} Facts
+ * @typedef {{ default: string, versions: string[], eol: Record<string, string> }} RuntimeFacts
+ * @typedef {{ verified: string, source: string, eol_source: string, bin_dir: string, runtimes: Record<string, RuntimeFacts> }} Facts
  */
 
 /** @type {Facts | undefined} */
@@ -94,4 +94,21 @@ function expandPlaceholders(command, runtime, name) {
   });
 }
 
-export { COMMAND_SETTINGS, PLACEHOLDERS, facts, validateRuntime, expandPlaceholders };
+/**
+ * The server binaries the placeholders of a runtime use (e.g. node24, npm24, npx24), for doctor to look for.
+ *
+ * @param {Record<string, string>} runtime
+ * @returns {string[]}
+ */
+function runtimeBinaries(runtime) {
+  const bin = facts().bin_dir;
+  const names = new Set();
+  for (const p of Object.values(PLACEHOLDERS)) {
+    const v = runtime[p.runtime];
+    if (!v) continue;
+    for (const word of p.expand(bin, v).split(' ')) if (word.startsWith(`${bin}/`)) names.add(word.slice(bin.length + 1));
+  }
+  return [...names];
+}
+
+export { COMMAND_SETTINGS, PLACEHOLDERS, facts, validateRuntime, expandPlaceholders, runtimeBinaries };

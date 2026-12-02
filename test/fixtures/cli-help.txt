@@ -66,6 +66,13 @@ Config file (see https://mydevil-deploy.hebda.dev/config.html):
                                each value comes from (flag, env:<name>, file, default)
   config validate              Check the config file and the settings without connecting
 
+Checks (nothing is changed; exit code 1 when there is an error):
+  check                        The settings, preset, runtime versions (end of life) and the action pins
+                               in .github/workflows, without connecting
+  doctor                       All of check, then read-only checks on the server: host key, website and
+                               its type, runtime binaries, target, lock, releases, free space
+    --lang <en|pl>             Language of the findings (default: from LANG)
+
 Releases (strategy atomic; take the same settings as a deployment):
   releases                     List the live release and the earlier ones kept on the server
   rollback                     Make an earlier release live again (by default the newest one older
