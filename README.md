@@ -132,10 +132,10 @@ This action is free and maintained in spare time. If it saves you time, you can 
 - **Star the repository** — it helps other MyDevil users find the action.
 - **Create your MyDevil.net account through [this referral link](https://www.mydevil.net/pp/50Z9OOPPVA).** You get a 20% discount on your new
   account, and the project receives a commission at no extra cost to you.
-- **Report bugs and suggest features** in [Issues](https://github.com/hebda-dev/mydevil-deploy/issues). Security issues go through
-  [private reporting](SECURITY.md) instead.
-- **Contribute:** pull requests are welcome. Run `npm test` before opening one, and keep the project at zero
-  npm dependencies.
+- **Report bugs and suggest features** in [Issues](https://github.com/hebda-dev/mydevil-deploy/issues), and tell
+  how it went with the **Feedback on 0.x** form. Security issues go through [private reporting](SECURITY.md) instead.
+- **Contribute:** pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the rules and how to run the
+  tests.
 - **Share it** with others who deploy to MyDevil.net.
 
 ## License

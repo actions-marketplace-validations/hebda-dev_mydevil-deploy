@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/hebda-dev/mydevil-deploy/security/advisories/new
+    about: Report it privately here, never in a public issue (see SECURITY.md).
+  - name: Documentation
+    url: https://mydevil-deploy.hebda.dev
+    about: Getting started, settings, presets, error codes (MDD-xxx) and their fixes, in English and Polish.

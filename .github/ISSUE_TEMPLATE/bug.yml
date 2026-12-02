@@ -1,0 +1,65 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. You can write in English or Polish.
+
+        **Never paste a private key, a password or a token.** Replace your MyDevil login, server number
+        (`sN.mydevil.net`) and domains with example values (`login`, `s1.mydevil.net`, `example.com`).
+        A security problem goes to [private reporting](https://github.com/hebda-dev/mydevil-deploy/security/advisories/new), not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The CLI version (`npx --yes mydevil-deploy@<version> --version`) or the action's commit SHA and its `# v…` comment.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: How do you run it?
+      options:
+        - GitHub Action
+        - CLI in GitLab CI
+        - CLI in Forgejo or Gitea Actions
+        - CLI in Bitbucket Pipelines
+        - CLI on my computer
+        - Other (say below)
+    validations:
+      required: true
+  - type: input
+    id: preset
+    attributes:
+      label: Preset and strategy
+      description: The `preset` of your config file, if any, and `atomic` or `sync`.
+      placeholder: laravel@1, atomic
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The error code (`MDD-xxx`) and message, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Your config file or workflow inputs (without secrets), and what you ran.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of doctor --json
+      description: "`npx --yes mydevil-deploy@<version> doctor --json` in the project (it only reads). Replace your login, server and domains as above."
+      render: json
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report contains no private key, password or token, and my login, server and domains are replaced.
+          required: true
