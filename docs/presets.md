@@ -41,7 +41,9 @@ earlier step of the job; the contents of `dist/` are uploaded.
 ## `php@1`
 
 A PHP site in `public_html`. When the project has a `composer.json`, its dependencies are installed on the
-server from `composer.lock`, with the chosen PHP, so `vendor/` is never uploaded.
+server from `composer.lock`, with the chosen PHP, so `vendor/` is never uploaded. Choose the same PHP version
+for the website in the MyDevil panel as `runtime.php`: Composer installs packages for that version, and its
+platform check stops the site when the website runs another one.
 
 | Setting | Value |
 |---|---|
@@ -109,11 +111,12 @@ migrations run before the swap, the caches are built after it.
 
 Before the first deployment:
 
-1. Put the production `.env` on the server, at `domains/example.com/public_html.shared/.env` (mode `600`).
+1. Set the website's PHP version in the MyDevil panel to `runtime.php` (8.4), as with `php@1`.
+2. Put the production `.env` on the server, at `domains/example.com/public_html.shared/.env` (mode `600`).
    The local `.env` is never uploaded.
-2. Let PHP read the shared directory: `php_openbasedir`, as described in [Shared paths](atomic.md#shared-paths).
+3. Let PHP read the shared directory: `php_openbasedir`, as described in [Shared paths](atomic.md#shared-paths).
    The first deployment prints the exact command.
-3. Build front-end assets (Vite) in the workflow before the deployment; `public/build/` is uploaded with the rest.
+4. Build front-end assets (Vite) in the workflow before the deployment; `public/build/` is uploaded with the rest.
 
 Add a database backup before the migrations with `db_backup` (see [Database migrations](migrations.md)).
 

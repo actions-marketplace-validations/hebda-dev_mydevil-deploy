@@ -26,7 +26,8 @@ const COMMAND_SETTINGS = Object.freeze(['prepare_command', 'migrate_command', 'a
 
 /**
  * Each placeholder: the runtime it needs and what it becomes, from the binary directory and the version.
- * Composer has no numbered binaries, so it runs with the chosen PHP; pip runs as a module of the chosen Python.
+ * Composer has no numbered binaries, so it runs with the chosen PHP. Only the default Python has pip on MyDevil (the
+ * numbered ones have no pip module), so {pip} is that pip working for the chosen Python (pip --python, pip 22.3+).
  *
  * @type {Readonly<Record<string, { runtime: string, expand: (bin: string, v: string) => string }>>}
  */
@@ -37,7 +38,7 @@ const PLACEHOLDERS = Object.freeze({
   php: { runtime: 'php', expand: (bin, v) => `${bin}/php${v.replace('.', '')}` },
   composer: { runtime: 'php', expand: (bin, v) => `${bin}/php${v.replace('.', '')} ${bin}/composer` },
   python: { runtime: 'python', expand: (bin, v) => `${bin}/python${v}` },
-  pip: { runtime: 'python', expand: (bin, v) => `${bin}/python${v} -m pip` },
+  pip: { runtime: 'python', expand: (bin, v) => `${bin}/pip --python ${bin}/python${v}` },
 });
 
 // {name} in lowercase; ${name} is shell parameter expansion and stays as it is.

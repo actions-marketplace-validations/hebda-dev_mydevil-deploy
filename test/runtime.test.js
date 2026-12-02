@@ -61,7 +61,7 @@ test('expandPlaceholders: absolute paths of the chosen versions; ${var} and othe
   assert.equal(x('{php} artisan migrate --force'), '/usr/local/bin/php84 artisan migrate --force');
   assert.equal(x('{composer} install --no-dev'), '/usr/local/bin/php84 /usr/local/bin/composer install --no-dev');
   assert.equal(x('{python} manage.py migrate'), '/usr/local/bin/python3.13 manage.py migrate');
-  assert.equal(x('{pip} install -r requirements.txt'), '/usr/local/bin/python3.13 -m pip install -r requirements.txt');
+  assert.equal(x('{pip} install -r requirements.txt'), '/usr/local/bin/pip --python /usr/local/bin/python3.13 install -r requirements.txt');
   assert.equal(expandPlaceholders('{php} -v', { php: '5.6' }, 'x'), '/usr/local/bin/php56 -v');
   // Shell syntax that is not a placeholder.
   for (const cmd of ['echo ${HOME} ${foo}', 'cp a.{js,css} b/', 'find . -exec rm {} +', "awk '{ print $1 }' f", 'echo {X}', 'plain']) {

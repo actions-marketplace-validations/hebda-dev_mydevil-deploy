@@ -42,7 +42,9 @@ wcześniejszym kroku joba; wysyłana jest zawartość `dist/`.
 ## `php@1`
 
 Strona PHP w `public_html`. Gdy projekt ma `composer.json`, zależności są instalowane na serwerze z
-`composer.lock`, wybranym PHP, więc `vendor/` nigdy nie jest wysyłany.
+`composer.lock`, wybranym PHP, więc `vendor/` nigdy nie jest wysyłany. W panelu MyDevil ustaw stronie tę samą
+wersję PHP co w `runtime.php`: Composer instaluje pakiety dla tej wersji, a jego sprawdzenie platformy zatrzymuje
+stronę działającą na innej.
 
 | Ustawienie | Wartość |
 |---|---|
@@ -110,11 +112,12 @@ podmianą, cache po niej.
 
 Przed pierwszym deployem:
 
-1. Umieść produkcyjny `.env` na serwerze w `domains/example.com/public_html.shared/.env` (prawa `600`).
+1. Ustaw w panelu MyDevil wersję PHP strony na `runtime.php` (8.4), tak jak przy `php@1`.
+2. Umieść produkcyjny `.env` na serwerze w `domains/example.com/public_html.shared/.env` (prawa `600`).
    Lokalny `.env` nigdy nie jest wysyłany.
-2. Pozwól PHP czytać katalog wspólny: `php_openbasedir`, jak w [Ścieżkach wspólnych](atomic.md#ścieżki-wspólne).
+3. Pozwól PHP czytać katalog wspólny: `php_openbasedir`, jak w [Ścieżkach wspólnych](atomic.md#ścieżki-wspólne).
    Pierwszy deploy wypisze dokładne polecenie.
-3. Zbuduj zasoby front-endu (Vite) w workflow przed deployem; `public/build/` jest wysyłany razem z resztą.
+4. Zbuduj zasoby front-endu (Vite) w workflow przed deployem; `public/build/` jest wysyłany razem z resztą.
 
 Kopię bazy przed migracjami dodasz przez `db_backup` (zob. [Migracje bazy danych](migrations.md)).
 

@@ -49,7 +49,7 @@ a nie te, których potrzebuje projekt. `runtime` wybiera wersje, a placeholdery 
 | `{php}` | `runtime.php` | `/usr/local/bin/php84` |
 | `{composer}` | `runtime.php` | `/usr/local/bin/php84 /usr/local/bin/composer` (Composer uruchamiany wybranym PHP) |
 | `{python}` | `runtime.python` | `/usr/local/bin/python3.13` |
-| `{pip}` | `runtime.python` | `/usr/local/bin/python3.13 -m pip` |
+| `{pip}` | `runtime.python` | `/usr/local/bin/pip --python /usr/local/bin/python3.13` (pip serwera instalujący dla wybranego Pythona: numerowane Pythony nie mają własnego pip) |
 
 - Wersje to napisy w cudzysłowach (`"8.4"`, nie `8.4`). Dostępne: Node.js 16–26, PHP 5.6, 7.0–7.4 i 8.0–8.5,
   Python 2.7 i 3.8–3.15. Lista jest w paczce (`data/mydevil-facts.json`), więc wersja, której MyDevil nie ma, to
