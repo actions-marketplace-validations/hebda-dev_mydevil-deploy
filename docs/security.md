@@ -83,7 +83,7 @@ behind this table are in [Architecture](architecture.md#modules-and-trust-bounda
 | `prepare_command`, `migrate_command`, `after_activate_command` | the same, or a preset | not checked: they are shell commands by design | run any command on the server. Treat them, the workflow and the config file as code |
 | `known_hosts` | the workflow, `MYDEVIL_KNOWN_HOSTS`, the config file, your `known_hosts` | `src/ssh.js`: format; ssh checks the server against it, strictly | point the deployment at another server; the key then logs in there, and your files go there |
 | The files of `source` | the repository or your directory | the [upload guard](#upload-guard), `.git` and the config file never uploaded, `--safe-links` | put any file on the website |
-| Output of the server (`devil`, scripts) | the MyDevil account | `src/remote/devil.js` parses by columns; shown only inside stop-commands | change what the tool reads about the account; never what runs locally |
+| Output of the server (`devil`, scripts) | the MyDevil account | `src/remote/devil.js` and `src/remote/atomic.js` parse it by fixed formats; as it is, it appears in the log only inside stop-commands; the tool quotes parts of it (a lock owner, release ids and times, an error of `mkdir`) in its own messages | change what the tool reads about the account; never what runs locally |
 | The health check answer | the website | status and text only | make a deployment pass or roll back |
 
 Anyone who can change the workflow, the config file or the deployed branch controls the hosting account:

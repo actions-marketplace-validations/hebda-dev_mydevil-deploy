@@ -84,7 +84,7 @@ stojące za tą tabelą są w [Architekturze](architecture.md#moduły-i-granice-
 | `prepare_command`, `migrate_command`, `after_activate_command` | to samo albo preset | niesprawdzane: to z założenia komendy powłoki | uruchomić dowolną komendę na serwerze. Traktuj je, workflow i plik konfiguracyjny jak kod |
 | `known_hosts` | workflow, `MYDEVIL_KNOWN_HOSTS`, plik konfiguracyjny, Twój `known_hosts` | `src/ssh.js`: format; ssh ściśle sprawdza według niego serwer | skierować deploy na inny serwer; klucz loguje się wtedy tam i tam trafiają Twoje pliki |
 | Pliki z `source` | repozytorium albo Twój katalog | [strażnik uploadu](#strażnik-uploadu), `.git` i plik konfiguracyjny nigdy niewysyłane, `--safe-links` | umieścić dowolny plik na stronie |
-| Wyjście serwera (`devil`, skrypty) | konto MyDevil | `src/remote/devil.js` czyta je kolumnami; w logu tylko wewnątrz stop-commands | zmienić to, co narzędzie wie o koncie; nigdy to, co uruchamia się lokalnie |
+| Wyjście serwera (`devil`, skrypty) | konto MyDevil | `src/remote/devil.js` i `src/remote/atomic.js` czytają je według stałych formatów; w surowej postaci trafia do logu tylko wewnątrz stop-commands; narzędzie cytuje jego fragmenty (właściciela blokady, identyfikatory i czasy wydań, błąd `mkdir`) we własnych komunikatach | zmienić to, co narzędzie wie o koncie; nigdy to, co uruchamia się lokalnie |
 | Odpowiedź health checka | strona | tylko status i tekst | przepuścić deploy albo wywołać rollback |
 
 Kto może zmienić workflow, plik konfiguracyjny albo wdrażaną gałąź, ten kontroluje konto hostingowe: chroń je
