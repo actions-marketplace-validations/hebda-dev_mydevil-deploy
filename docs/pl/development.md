@@ -71,16 +71,23 @@ Przed wydaniem sprawdź zmiany od poprzedniego według tej listy (pierwszy raz u
 - Nowe workflow przypinają akcje do pełnego SHA, mają minimalne `permissions`, nigdy nie używają
   `pull_request_target` i dają sekrety tylko jobom, które nie uruchamiają obcego kodu.
 
-1. Ustaw `version` w `package.json` oraz przykłady `npx --yes mydevil-deploy@…` w `docs/cli.md` i
-   `docs/pl/cli.md` na nową wersję (`test/package.test.js` sprawdza, czy się zgadzają) i poczekaj na zielone CI na `main`.
+1. Ustaw `version` w `package.json` oraz przykłady `npx --yes mydevil-deploy@…` w dokumentacji na nową wersję
+   (`test/package.test.js` sprawdza, czy się zgadzają), w `CHANGELOG.md` wpisz w jej sekcji datę wydania zamiast
+   `Unreleased` i poczekaj na zielone CI na `main`.
 2. Opublikuj wydanie na GitHubie z tagiem `v<wersja>` na tym commicie. Żeby trafiło do
    [GitHub Marketplace](https://github.com/marketplace?type=actions), zaznacz w formularzu wydania
-   „Publish this Action to the GitHub Marketplace”.
+   „Publish this Action to the GitHub Marketplace”. Notatki wydania to sekcja tej wersji z `CHANGELOG.md`.
 3. Wydanie uruchamia `.github/workflows/publish.yml`. W środowisku `npm` sprawdza, czy tag zgadza się
    z `package.json`, uruchamia testy i publikuje CLI w npm przez
    [trusted publishing](https://docs.npmjs.com/trusted-publishers): token OIDC zamiast zapisanego tokenu npm
    i automatyczne poświadczenie pochodzenia (provenance). W ustawieniach pakietu na npmjs.com jedynym zaufanym
    wydawcą jest to repozytorium, `publish.yml` i środowisko `npm`, a tokeny są zablokowane.
+
+Do wersji 1.0 wydanie, które zmienia nazwę ustawienia, wartość domyślną, kolejność kroków, kod błędu, schemat
+pliku konfiguracyjnego albo wynik `--json`, podbija wersję minor (`0.1.x` → `0.2.0`) i wymienia każdą taką zmianę
+w sekcji **Breaking** w `CHANGELOG.md`; ustawienie o zmienionej nazwie trafia do `RENAMED` (`src/settings.js`), więc
+stara nazwa kończy się błędem MDD-122. Wydania patch nie zmieniają kontraktu. Opublikowana wersja presetu nie
+zmienia się nigdy.
 
 Użytkownicy przypinają akcję do pełnego SHA commita wydania z komentarzem `# v<wersja>`, dzięki czemu
 Dependabot może proponować aktualizacje. Raz wydany tag nigdy nie jest przesuwany.

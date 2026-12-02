@@ -72,16 +72,22 @@ Before a release, check the changes since the last one against this list (the M4
 - New workflows pin actions to a full SHA, set minimal `permissions`, never use `pull_request_target`, and give
   secrets only to jobs that run no outside code.
 
-1. Set `version` in `package.json` and the `npx --yes mydevil-deploy@…` examples in `docs/cli.md` and
-   `docs/pl/cli.md` to the new version (`test/package.test.js` checks they match), and wait for green CI on `main`.
+1. Set `version` in `package.json` and the `npx --yes mydevil-deploy@…` examples in the docs to the new version
+   (`test/package.test.js` checks they match), give its section in `CHANGELOG.md` the release date instead of
+   `Unreleased`, and wait for green CI on `main`.
 2. Publish a GitHub release with the tag `v<version>` on that commit. For the
    [GitHub Marketplace](https://github.com/marketplace?type=actions), tick "Publish this Action to the
-   GitHub Marketplace" in the release form.
+   GitHub Marketplace" in the release form. The release notes are the version's section of `CHANGELOG.md`.
 3. The release starts `.github/workflows/publish.yml`. In the `npm` environment it checks that the tag
    matches `package.json`, runs the tests and publishes the CLI to npm with
    [trusted publishing](https://docs.npmjs.com/trusted-publishers): an OIDC token instead of a stored npm
    token, and an automatic provenance statement. The package settings on npmjs.com name this repository,
    `publish.yml` and the `npm` environment as the only trusted publisher, and disallow tokens.
+
+Before 1.0, a release that changes a setting name, a default value, the order of the steps, an error code, the
+config file schema or the `--json` output raises the minor version (`0.1.x` → `0.2.0`) and lists every such change
+under **Breaking** in `CHANGELOG.md`; a renamed setting goes into `RENAMED` (`src/settings.js`), so the old name
+fails with MDD-122. Patch releases change no contract. A published preset version never changes.
 
 Users pin the action to the release commit's full SHA with a `# v<version>` comment, which lets Dependabot
 propose updates. A released tag is never moved.

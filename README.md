@@ -6,6 +6,10 @@
 >
 > **Referral links:** links to MyDevil.net in this documentation are referral links — if you sign up through them,
 > the author of this action receives a commission, and you get a 20% discount on your new account.
+>
+> **Version 0.x.** Before 1.0, setting names and default values may still change, but never silently: every such
+> change is listed under **Breaking** in the [changelog](CHANGELOG.md), and a renamed setting fails with an error that
+> names the new one.
 
 A Node.js GitHub Action for securely deploying code from your repository to
 [MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) hosting via **rsync over SSH**, with an optional
