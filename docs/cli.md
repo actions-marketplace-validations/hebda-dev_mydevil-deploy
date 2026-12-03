@@ -13,8 +13,9 @@ npx --yes mydevil-deploy@0.1.0 --help
 
 The package has no dependencies, so `npx` downloads only this project's code. It is published to npm by
 this repository's `publish` workflow when a GitHub release is published, with
-[trusted publishing](https://docs.npmjs.com/trusted-publishers): no npm token exists that could be stolen,
-and the package page on npmjs.com shows a provenance statement linking each version to the commit and the
+[trusted publishing](https://docs.npmjs.com/trusted-publishers): no stored npm token exists that could be
+stolen (only the first version, `0.1.0`, used a token valid for one day, because npm cannot name a trusted
+publisher for a package that does not exist yet), and the package page on npmjs.com shows a provenance statement linking each version to the commit and the
 workflow run that built it. A published version can never be changed, so a pinned version always runs the same code.
 To pin to a commit instead, run it straight from GitHub:
 `npx --yes github:hebda-dev/mydevil-deploy#<full-commit-sha>`.

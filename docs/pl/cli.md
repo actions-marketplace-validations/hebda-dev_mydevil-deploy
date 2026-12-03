@@ -13,8 +13,9 @@ npx --yes mydevil-deploy@0.1.0 --help
 
 Pakiet nie ma zależności, więc `npx` pobiera wyłącznie kod tego projektu. Publikuje go w npm workflow
 `publish` z tego repozytorium, gdy na GitHubie zostanie opublikowane wydanie, przez
-[trusted publishing](https://docs.npmjs.com/trusted-publishers): nie istnieje żaden token npm, który dałoby
-się ukraść, a strona pakietu na npmjs.com pokazuje dla każdej wersji poświadczenie pochodzenia (provenance)
+[trusted publishing](https://docs.npmjs.com/trusted-publishers): nie istnieje żaden zapisany token npm, który
+dałoby się ukraść (tylko pierwsza wersja, `0.1.0`, użyła tokenu ważnego jeden dzień, bo npm nie pozwala wskazać
+zaufanego wydawcy dla pakietu, który jeszcze nie istnieje), a strona pakietu na npmjs.com pokazuje dla każdej wersji poświadczenie pochodzenia (provenance)
 z commitem i uruchomieniem workflow, które ją zbudowały. Opublikowanej wersji nie da się zmienić, więc
 przypięta wersja zawsze uruchamia ten sam kod. Jeśli wolisz przypiąć konkretny commit, uruchom CLI prosto z GitHuba:
 `npx --yes github:hebda-dev/mydevil-deploy#<full-commit-sha>`.

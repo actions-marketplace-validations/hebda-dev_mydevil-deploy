@@ -55,4 +55,10 @@ jobs:
           cat data/release.json
       - name: Package contents
         run: npm pack --dry-run
-      - run: npm publish
+      # The first release only (M4-D4): npm cannot name a trusted publisher for a package that does not exist yet,
+      # so the first version is published with a granular npm token valid for one day, kept as the NPM_TOKEN
+      # secret of the npm environment and deleted right after. npm tries trusted publishing (OIDC) first and uses
+      # the token only when that fails; --provenance gives the token-published version a provenance statement too.
+      - run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
