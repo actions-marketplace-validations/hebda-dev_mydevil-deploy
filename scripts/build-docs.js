@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const STRINGS = {
-  en: { unofficial: 'Unofficial — not affiliated with MyDevil.net.', built: 'Built from', notFound: 'Page not found', back: 'Back to the documentation' },
-  pl: { unofficial: 'Projekt nieoficjalny — niezwiązany z MyDevil.net.', built: 'Zbudowano z', notFound: 'Nie znaleziono strony', back: 'Wróć do dokumentacji' },
+  en: { label: 'unofficial', unofficial: 'Unofficial — not affiliated with MyDevil.net.', built: 'Built from', notFound: 'Page not found', back: 'Back to the documentation' },
+  pl: { label: 'nieoficjalny', unofficial: 'Projekt nieoficjalny — niezwiązany z MyDevil.net.', built: 'Zbudowano z', notFound: 'Nie znaleziono strony', back: 'Wróć do dokumentacji' },
 };
 
 function escapeHtml(s) {
@@ -104,6 +104,13 @@ function pageTitle(markdown, fallback) {
   return m ? m[1].replace(/[`*_]/g, '').trim() : fallback;
 }
 
+// The logo mark (docs/assets/logo.svg without the wordmark), inline so CSS colors it for light and dark mode:
+// the previous release (dashed) and the new one on MyDevil (with horns).
+const LOGO_MARK =
+  '<svg class="logo-mark" viewBox="0 0 68 48" width="34" height="24" aria-hidden="true" focusable="false">' +
+  '<circle class="logo-old" cx="22" cy="28" r="16" stroke-dasharray="5 4.4"/><circle class="logo-new" cx="46" cy="28" r="16"/>' +
+  '<path class="logo-horns" d="M33.6 18.6C29.5 15 29 9 32 3.2C32.6 9 34.6 13 38.6 15.4ZM58.4 18.6C62.5 15 63 9 60 3.2C59.4 9 57.4 13 53.4 15.4Z"/></svg>';
+
 function layout({ lang, langs, site, page, title, body, ref, pageFile }) {
   const t = STRINGS[lang.code] || STRINGS.en;
   const depth = pageFile.split('/').length - 1;
@@ -133,10 +140,12 @@ function layout({ lang, langs, site, page, title, body, ref, pageFile }) {
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>${escapeHtml(page === 'index' ? site.title : `${title} — ${site.title}`)}</title>
 <link rel="stylesheet" href="${root}style.css">
+<link rel="icon" href="${root}favicon.svg" type="image/svg+xml">
 </head>
 <body>
 <header class="top">
-<a class="brand" href="${root}${prefix(lang)}index.html">${escapeHtml(site.title)}</a>
+<a class="brand" href="${root}${prefix(lang)}index.html" aria-label="${escapeHtml(site.title)}">${LOGO_MARK}<span class="brand-name">mydevil<span class="brand-accent">-deploy</span></span></a>
+<span class="unofficial" title="${escapeHtml(t.unofficial)}">${escapeHtml(t.label)}</span>
 <nav class="lang" aria-label="Language">${switcher}</nav>
 </header>
 <div class="layout">
@@ -208,6 +217,7 @@ async function build({ docsDir, outDir, ref, apiUrl, token, log = () => {} }) {
   }
 
   fs.copyFileSync(path.join(import.meta.dirname, 'docs-assets', 'style.css'), path.join(outDir, 'style.css'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'docs', 'assets', 'favicon.svg'), path.join(outDir, 'favicon.svg'));
   // The config file schema, at the address its $id and the docs give (https://<site>/schema/v1.json).
   fs.mkdirSync(path.join(outDir, 'schema'));
   fs.copyFileSync(path.join(import.meta.dirname, '..', 'schema', 'v1.json'), path.join(outDir, 'schema', 'v1.json'));

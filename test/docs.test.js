@@ -64,6 +64,10 @@ test('relative links in the READMEs and docs point to existing files and anchors
   const problems = [];
   for (const file of MD_FILES) {
     const md = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    // Images in HTML (the logo's <picture>): src and srcset must exist too.
+    for (const [, src] of stripCode(md).matchAll(/\s(?:src|srcset)="([^"]+)"/g)) {
+      if (!/^https?:/.test(src) && !fs.existsSync(path.join(ROOT, path.dirname(file), src))) problems.push(`${file}: ${src} (no such file)`);
+    }
     for (const [, href] of stripCode(md).matchAll(/\]\(([^)\s]+)\)/g)) {
       if (/^(https?:|mailto:)/.test(href)) continue;
       const [target, anchor] = href.split('#');
@@ -170,7 +174,7 @@ test('build renders every page through the API and writes a complete static site
     assert.equal(seen.length, 4);
     assert.ok(seen.every((s) => s.url === '/markdown' && s.auth === 'Bearer test-token' && s.mode === 'gfm' && s.context === 'o/r'));
 
-    for (const f of ['index.html', 'guide.html', 'pl/index.html', 'pl/guide.html', 'style.css', '404.html', 'version.txt', 'schema/v1.json']) {
+    for (const f of ['index.html', 'guide.html', 'pl/index.html', 'pl/guide.html', 'style.css', 'favicon.svg', '404.html', 'version.txt', 'schema/v1.json']) {
       assert.ok(fs.existsSync(path.join(out, f)), `${f} missing`);
     }
     const guide = fs.readFileSync(path.join(out, 'guide.html'), 'utf8');
@@ -182,14 +186,28 @@ test('build renders every page through the API and writes a complete static site
     assert.match(guide, /href="pl\/guide\.html" hreflang="pl"/);
     assert.match(guide, /Content-Security-Policy" content="default-src 'none'/);
     assert.ok(!/<script/i.test(guide), 'no scripts on the page');
+    // The logo: an inline mark (no external image, no inline style the CSP would block) and the favicon.
+    assert.match(guide, /<a class="brand" href="index\.html" aria-label="T &amp; Co"><svg class="logo-mark"/);
+    assert.match(guide, /<link rel="icon" href="favicon\.svg" type="image\/svg\+xml">/);
+    // Next to the mark on every page, in the page's language: this is not MyDevil's own product.
+    assert.match(guide, /<span class="unofficial" title="Unofficial — not affiliated with MyDevil\.net\.">unofficial<\/span>/);
+    assert.ok(!/ style="/.test(guide), 'no inline style attributes');
+    // The inline mark draws the same circles and horns as docs/assets/logo.svg (the README logo).
+    const logo = fs.readFileSync(path.join(ROOT, 'docs', 'assets', 'logo.svg'), 'utf8');
+    for (const shape of logo.matchAll(/<circle cx="[\d.]+" cy="[\d.]+" r="[\d.]+"|<path fill="#E14D3A" d="M33[^"]+"/g)) {
+      const geometry = shape[0].replace(/^<path fill="#E14D3A" /, '').replace(/^<circle /, '');
+      assert.ok(guide.includes(geometry), `the site's logo mark lacks ${geometry}`);
+    }
 
     const plGuide = fs.readFileSync(path.join(out, 'pl', 'guide.html'), 'utf8');
     assert.match(plGuide, /<html lang="pl">/);
+    assert.match(plGuide, />nieoficjalny<\/span>/);
     assert.match(plGuide, /href="\.\.\/style\.css"/);
     assert.match(plGuide, /href="\.\.\/guide\.html" hreflang="en"/);
 
     assert.equal(fs.readFileSync(path.join(out, 'version.txt'), 'utf8'), 'deadbeef\n');
     assert.match(fs.readFileSync(path.join(out, '404.html'), 'utf8'), /href="\/style\.css"/);
+    assert.match(fs.readFileSync(path.join(out, '404.html'), 'utf8'), /href="\/favicon\.svg"/);
 
     // A second build into the same, now non-empty, directory is refused.
     const again = await runBuild(['--docs', src, '--out', out], { GITHUB_API_URL: `http://127.0.0.1:${api.address().port}` });

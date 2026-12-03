@@ -1,3 +1,10 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo.svg" alt="mydevil-deploy // rsync ssh atomic releases" width="334" height="57">
+</picture>
+
+<sub>Tworzy i rozwija [hebda.dev](https://hebda.dev).</sub>
+
 # MyDevil Deploy
 
 [English](README.md) | **Polski**

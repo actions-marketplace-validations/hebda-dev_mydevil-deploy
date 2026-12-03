@@ -12,6 +12,9 @@
   --warning: #9a6700;
   --caution: #d1242f;
   --important: #8250df;
+  --logo-fg: #0b1d3a;
+  --logo-old: #8a96a8;
+  --logo-accent: #e14d3a;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -28,6 +31,9 @@
     --warning: #d29922;
     --caution: #f85149;
     --important: #ab7df8;
+    --logo-fg: #e6edf3;
+    --logo-old: #6e7681;
+    --logo-accent: #f06a55;
   }
 }
 
@@ -51,7 +57,23 @@ a:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--border);
   border-top: 3px solid var(--accent);
 }
-.brand { font-weight: 600; font-size: 1.1rem; color: var(--fg); }
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.15rem; color: var(--logo-fg); }
+.brand:hover { text-decoration: none; }
+.brand-accent { color: var(--logo-accent); }
+.unofficial {
+  margin-right: auto;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.logo-mark { flex: none; fill: none; stroke-width: 3.5; }
+.logo-mark .logo-old { stroke: var(--logo-old); }
+.logo-mark .logo-new { stroke: var(--logo-accent); }
+.logo-mark .logo-horns { fill: var(--logo-accent); stroke: none; }
 .lang { font-size: 0.9rem; color: var(--muted); }
 
 .layout { display: flex; max-width: 1200px; margin: 0 auto; }
