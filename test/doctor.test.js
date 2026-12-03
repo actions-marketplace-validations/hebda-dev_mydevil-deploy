@@ -77,6 +77,18 @@ test('workflowFindings: a tag or branch is a warning, a commit SHA is fine; no w
       ['ok', '1 workflow step(s) pin mydevil-deploy to a commit SHA'],
       ['warning', '.github/workflows/a.yml uses mydevil-deploy@main, not a commit SHA'],
     ]);
+
+    // GitLab: the included template must be pinned too (init writes a placeholder when it knows no release).
+    fs.rmSync(path.join(dir, '.github'), { recursive: true });
+    const include = (ref) => `include:\n  - remote: https://raw.githubusercontent.com/hebda-dev/mydevil-deploy/${ref}/ci/gitlab.yml\n`;
+    fs.writeFileSync(path.join(dir, '.gitlab-ci.yml'), include('<full-commit-sha>'));
+    assert.deepEqual(workflowFindings(dir, 'en').map((f) => [f.status, f.message]), [
+      ['warning', '.gitlab-ci.yml uses mydevil-deploy@<full-commit-sha>, not a commit SHA'],
+    ]);
+    fs.writeFileSync(path.join(dir, '.gitlab-ci.yml'), include('v0.1.0'));
+    assert.match(workflowFindings(dir, 'pl')[0].fix, /^Dołącz ci\/gitlab\.yml z pełnym SHA commita/);
+    fs.writeFileSync(path.join(dir, '.gitlab-ci.yml'), include('b'.repeat(40)));
+    assert.deepEqual(workflowFindings(dir, 'en').map((f) => [f.status, f.message]), [['ok', '1 workflow step(s) pin mydevil-deploy to a commit SHA']]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

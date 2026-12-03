@@ -119,22 +119,37 @@ test('init with the server: host key from known_hosts, a restricted deploy key v
 test('init with the server: Laravel gets a private .env and php_openbasedir; GitLab gets a File variable', { skip: !hasTools }, () => {
   const d = setup('laravel', [['shop.example.com', 'php']]);
   try {
+    // A new MyDevil website: the panel's default page in public_html.
+    const live = path.join(d.remote, 'domains', 'shop.example.com', 'public_html');
+    fs.mkdirSync(live);
+    fs.writeFileSync(path.join(live, 'index.html'), '<h1>MyDevil</h1>\n');
     const r = cli(d, ['init', '--yes', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'shop.example.com', '--ci', 'gitlab']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ {2}create domains\/shop\.example\.com\/public_html\.shared\/\.env \(0600\)/m);
+    // The first deployment would stop with MDD-407: init says how to adopt the default page once.
+    assert.match(r.stdout, /^ {2}\d\. The first deployment of production needs adopt once: domains\/shop\.example\.com\/public_html has files this tool did not deploy \(index\.html; .*Add "adopt": true to environments\.production in mydevil-deploy\.json/m);
     const env = path.join(d.remote, 'domains', 'shop.example.com', 'public_html.shared', '.env');
     assert.equal(fs.statSync(env).mode & 0o777, 0o600);
     assert.match(fs.readFileSync(env, 'utf8'), /^# Production settings of this website/);
     assert.match(fs.readFileSync(path.join(d.remote, 'devil.log'), 'utf8'),
       new RegExp(`^devil www options shop\\.example\\.com php_openbasedir ${d.remote}/domains/shop\\.example\\.com/public_html:${d.remote}/domains/shop\\.example\\.com/public_html\\.shared$`, 'm'));
-    assert.match(fs.readFileSync(path.join(d.root, 'glab.args'), 'utf8'), /^variable set MYDEVIL_SSH_KEY_FILE --type file --protected --scope production$/m);
+    assert.match(fs.readFileSync(path.join(d.root, 'glab.args'), 'utf8'), /^variable set MYDEVIL_SSH_KEY_FILE --type file --protected --raw --scope production$/m);
     assert.match(fs.readFileSync(path.join(d.root, 'glab.stdin'), 'utf8'), /^-----BEGIN OPENSSH PRIVATE KEY-----/);
 
     // Run again: nothing is added twice, the .env is kept.
     fs.writeFileSync(env, 'APP_KEY=mine\n');
-    const again = cli(d, ['init', '--yes', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'shop.example.com', '--ci', 'gitlab', '--no-deploy-key']);
+    const again = cli(d, ['init', '--yes', '--force', '--host', 's1.mydevil.net', '--username', 'login', '--domain', 'shop.example.com', '--ci', 'gitlab', '--no-deploy-key']);
     assert.equal(again.status, 0, again.stdout + again.stderr);
-    assert.match(again.stdout, /done {4}exists: domains\/shop\.example\.com\/public_html\.shared\/\.env/);
+    assert.doesNotMatch(again.stdout, /\.env \(0600\)|: domains\/shop\.example\.com\/public_html\.shared\/\.env/, 'an existing .env is not a change');
     assert.equal(fs.readFileSync(env, 'utf8'), 'APP_KEY=mine\n');
+
+    // The suggested config is valid, and with it a deployment adopts the default page (CLI with the key).
+    const cfgPath = path.join(d.project, 'mydevil-deploy.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    cfg.environments.production.adopt = true;
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+    const check = cli(d, ['check']);
+    assert.equal(check.status, 0, check.stdout + check.stderr);
     assert.equal(fs.readFileSync(path.join(d.remote, '.ssh', 'authorized_keys'), 'utf8').trim().split('\n').length, 1);
   } finally {
     fs.rmSync(d.root, { recursive: true, force: true });

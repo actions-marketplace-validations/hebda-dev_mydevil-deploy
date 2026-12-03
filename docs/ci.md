@@ -7,7 +7,7 @@ image in it is pinned to a commit or a digest.
 | Platform | File | Deploy key | Status |
 |---|---|---|---|
 | GitHub Actions | `.github/workflows/deploy-<env>.yml` | environment secret `MYDEVIL_SSH_KEY` | tested |
-| GitLab CI | `.gitlab-ci.yml` | protected File variable `MYDEVIL_SSH_KEY_FILE` | not yet verified in CI |
+| GitLab CI | `.gitlab-ci.yml` | protected File variable `MYDEVIL_SSH_KEY_FILE` | tested |
 | Forgejo / Gitea Actions (Codeberg) | `.forgejo/workflows/deploy-<env>.yml` | secret `MYDEVIL_SSH_KEY` | not yet verified in CI |
 | Bitbucket Pipelines | `bitbucket-pipelines.yml` | secured deployment variable `MYDEVIL_SSH_KEY_B64` | not yet verified in CI |
 
@@ -49,9 +49,10 @@ deploy-production:
 The job runs the CLI from npm (the exact version) in a `node:24-alpine` image pinned by digest, one deployment
 per environment at a time (`resource_group`). GitLab cannot mask a multi-line value, so the key is a **File**
 variable: Settings → CI/CD → Variables → Add variable, type *File*, key `MYDEVIL_SSH_KEY_FILE`, *Protect variable*
-on, environment scope `production`. The job hands it to the CLI as `MYDEVIL_SSH_KEY` for that one command; the CLI
-writes it to a private temporary file and ignores `~/.ssh/config`, as the action does. Protect the default branch,
-so only protected pipelines see the key. A run in GitLab CI is not yet verified: check the first one.
+on, *Expand variable reference* off, environment scope `production` (`init` sets it the same way with `glab`). The job hands it to the CLI as `MYDEVIL_SSH_KEY` for that one command; the CLI
+writes it to a private temporary file and ignores `~/.ssh/config`, as the action does. Protect the default branch
+(GitLab does that for a new project), so only protected pipelines see the key. `doctor` warns when the include
+names a tag or a branch instead of a commit.
 
 ## Forgejo and Gitea Actions
 

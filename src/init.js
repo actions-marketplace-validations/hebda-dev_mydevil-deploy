@@ -11,8 +11,9 @@ import readline from 'node:readline';
 import { validateDomain, validateSshHost, validateUsername } from './validate.js';
 import { localSshOptions } from './ssh.js';
 import { parseWwwList, findSite, defaultTarget } from './remote/devil.js';
-import { appendAuthorizedKeyScript, sharedEnvScript, homeScript } from './remote/init.js';
-import { assertSafeRemotePath } from './remote/sh.js';
+import { appendAuthorizedKeyScript, sharedEnvScript, sharedEnvStateScript, homeScript } from './remote/init.js';
+import { adoptionCheckScript } from './remote/guard.js';
+import { assertSafeRemotePath, printable } from './remote/sh.js';
 import { KEY_DAYS, sshConfig, knownHostLine, newDeployKey, authorizedKeyLine, keyComment } from './init/server.js';
 import { storeSecret, secretTool, writeKeyFile } from './init/secrets.js';
 import { MddError, detailOf } from './errors.js';
@@ -313,6 +314,8 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
     const changes = [];
     /** @type {Record<string, string>} where each environment's key went */
     const stored = {};
+    /** @type {{ env: string, target: string, entries: string }[]} targets the first atomic deployment would refuse (MDD-407) */
+    const adopt = [];
     let keyNote = '';
     if (remote) {
       const expires = new Date(today.getTime() + KEY_DAYS * 24 * 60 * 60 * 1000);
@@ -346,7 +349,17 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
         const site = findSite(remote.sites, env.domain);
         const live = defaultTarget(site).replace(/\/+$/, '');
         const shared = /** @type {readonly string[]} */ (presetData.settings.shared ?? []);
-        if (shared.includes('.env')) {
+        // A new MyDevil website holds the panel's default page, so the first atomic deployment would stop with
+        // MDD-407: say how to adopt it once, before that deployment fails in CI.
+        const strategy = existing.environments?.[env.name]?.strategy ?? existing.strategy ?? presetData.settings.strategy ?? 'atomic';
+        if (strategy === 'atomic') {
+          const [state, ...entries] = (await remote.capture(adoptionCheckScript({ live }))).trim().split('\n');
+          if (state === 'UNMANAGED') {
+            adopt.push({ env: env.name, target: live, entries: entries.slice(0, 5).map(printable).join(', ') + (entries.length > 5 ? ', …' : '') });
+          }
+        }
+        // Only a missing .env is created; an existing one is the user's and stays as it is.
+        if (shared.includes('.env') && (await remote.capture(sharedEnvStateScript({ live }))).trim() !== 'EXISTS') {
           changes.push({
             label: t(lang, 'init.change.env', { file: `${live}.shared/.env`, env: env.name }),
             apply: async () => `${(await remote.capture(sharedEnvScript({ live }))).trim().toLowerCase()}: ${live}.shared/.env`,
@@ -422,6 +435,7 @@ async function runInit({ input, output, cwd, file, force, interactive, dryRun, f
         ? flags.keyFile ? t(lang, 'init.next.keyfile', { file: flags.keyFile }) : t(lang, 'init.next.secret.done', { env: e.name, where: stored[e.name] })
         : t(lang, /** @type {any} */ (`init.next.secret.${ci}`), { env: e.name, file: rel }))),
       ...(doctor && remote ? [] : [t(lang, 'init.next.doctor', { file: rel, env })]),
+      ...adopt.map((a) => t(lang, 'init.next.adopt', { env: a.env, target: a.target, entries: a.entries, file: rel })),
       ...(written.length ? [t(lang, 'init.next.commit', { files: written.join(' ') })] : []),
     ];
     if (doctor && remote) {

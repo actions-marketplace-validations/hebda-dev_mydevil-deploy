@@ -33,7 +33,7 @@ przerywają joba. Opisy błędów z kodem są po angielsku, wskazówki po polsku
 | `config` | plik konfiguracyjny, jego środowisko i wszystkie ustawienia, jak `config validate` |
 | `preset` | czy jest nowsza wersja [presetu](presets.md) |
 | `runtime` | każdą wersję z [runtime](config.md#wersje-runtimeów-i-placeholdery): ostrzeżenie od 90 dni przed końcem wsparcia (daty z endoflife.date, dołączone do paczki) i wersję, którą MyDevil wspiera najdłużej |
-| `workflow` | każdy krok w `.github/workflows/`, który używa tej akcji, musi wskazywać pełne SHA commita, a nie tag ani gałąź |
+| `workflow` | każdy krok w `.github/workflows/`, który używa tej akcji, i dołączenie `ci/gitlab.yml` w `.gitlab-ci.yml` muszą wskazywać pełne SHA commita, a nie tag ani gałąź |
 
 ## `doctor`: sprawdzenia na serwerze, tylko do odczytu
 

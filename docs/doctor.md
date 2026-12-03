@@ -32,7 +32,7 @@ on how to fix it. The exit code is 1 when there is an error and 0 otherwise, so 
 | `config` | the config file, its environment and all settings, as `config validate` |
 | `preset` | whether a newer version of the [preset](presets.md) exists |
 | `runtime` | each [runtime](config.md#runtime-versions-and-placeholders) version: a warning from 90 days before its end of life (dates from endoflife.date, shipped with the package), and the version MyDevil supports longest |
-| `workflow` | every step in `.github/workflows/` that uses this action must name a full commit SHA, not a tag or a branch |
+| `workflow` | every step in `.github/workflows/` that uses this action, and the include of `ci/gitlab.yml` in `.gitlab-ci.yml`, must name a full commit SHA, not a tag or a branch |
 
 ## `doctor`: read-only checks on the server
 

@@ -7,7 +7,7 @@ obraz są w nim przypięte do commita albo skrótu (digest).
 | Platforma | Plik | Klucz wdrożeniowy | Stan |
 |---|---|---|---|
 | GitHub Actions | `.github/workflows/deploy-<env>.yml` | sekret środowiska `MYDEVIL_SSH_KEY` | przetestowane |
-| GitLab CI | `.gitlab-ci.yml` | chroniona zmienna typu File `MYDEVIL_SSH_KEY_FILE` | jeszcze niesprawdzone w CI |
+| GitLab CI | `.gitlab-ci.yml` | chroniona zmienna typu File `MYDEVIL_SSH_KEY_FILE` | przetestowane |
 | Forgejo / Gitea Actions (Codeberg) | `.forgejo/workflows/deploy-<env>.yml` | sekret `MYDEVIL_SSH_KEY` | jeszcze niesprawdzone w CI |
 | Bitbucket Pipelines | `bitbucket-pipelines.yml` | zabezpieczona zmienna wdrożenia `MYDEVIL_SSH_KEY_B64` | jeszcze niesprawdzone w CI |
 
@@ -49,9 +49,11 @@ deploy-production:
 Job uruchamia CLI z npm (dokładną wersję) w obrazie `node:24-alpine` przypiętym skrótem, jeden deploy na
 środowisko naraz (`resource_group`). GitLab nie potrafi maskować wartości wielowierszowych, więc klucz jest
 zmienną typu **File**: Settings → CI/CD → Variables → Add variable, typ *File*, klucz `MYDEVIL_SSH_KEY_FILE`,
-*Protect variable* włączone, zakres środowiska `production`. Job przekazuje go do CLI jako `MYDEVIL_SSH_KEY` tylko
+*Protect variable* włączone, *Expand variable reference* wyłączone, zakres środowiska `production` (`init` ustawia
+ją tak samo przez `glab`). Job przekazuje go do CLI jako `MYDEVIL_SSH_KEY` tylko
 dla tego jednego polecenia; CLI zapisuje go do prywatnego pliku tymczasowego i ignoruje `~/.ssh/config`, tak jak
-akcja. Chroń domyślną gałąź, żeby klucz widziały tylko chronione pipeline'y. Uruchomienie w GitLab CI nie jest jeszcze sprawdzone: obejrzyj pierwsze.
+akcja. Chroń domyślną gałąź (GitLab robi to w nowym projekcie), żeby klucz widziały tylko chronione pipeline'y. `doctor`
+ostrzega, gdy `include` wskazuje tag albo gałąź zamiast commita.
 
 ## Forgejo i Gitea Actions
 

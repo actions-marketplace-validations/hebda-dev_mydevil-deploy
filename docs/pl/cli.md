@@ -122,11 +122,14 @@ Potem pokazuje pliki, które zapisze, i **zmiany na serwerze**, i pyta jeszcze r
   dopiero potem dodawany do `~/.ssh/authorized_keys` jako `restrict,expiry-time="<za 90 dni>" … mydevil-deploy
   <projekt> <data>`. Katalog jest zawsze usuwany. Bez `gh`/`glab` klucz nie powstaje, chyba że `--key-file
   <plik>` poprosi o niego jako nowy plik 0600. [`doctor`](doctor.md) ostrzega dwa tygodnie przed wygaśnięciem.
-- Dla presetów, które współdzielą `.env` (Laravel, Django): `<target>.shared/.env` (0600), jeśli go nie ma.
+- Dla presetów, które współdzielą `.env` (Laravel, Django): `<target>.shared/.env` (0600), tylko gdy jeszcze go
+  nie ma (istniejącego nie ma na liście i zostaje bez zmian).
 - Dla stron PHP ze ścieżkami wspólnymi: `php_openbasedir` strony ustawione na katalog docelowy i jego katalog
   wspólny (zastępuje obecną wartość; PHP widzi ją w ciągu około 5 minut).
 
-Każdą zmianę można bezpiecznie powtórzyć. Na koniec `init` uruchamia `doctor`.
+Każdą zmianę można bezpiecznie powtórzyć. Na koniec `init` uruchamia `doctor`. Gdy w katalogu docelowym są już
+pliki, których nie wdrożyło to narzędzie (nowa strona MyDevil ma domyślny `index.html` z panelu), kolejne kroki
+każą dopisać `"adopt": true` do środowiska na pierwszy deploy i potem je usunąć ([MDD-407](errors.md#mdd-407)).
 
 Bez terminala (skrypty, agenci AI, CI) albo z `--yes` `init` o nic nie pyta i bierze odpowiedzi z flag. Brak
 którejś to błąd z listą potrzebnych flag ([MDD-603](errors.md#mdd-603)), nigdy pytanie, które czeka:

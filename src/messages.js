@@ -31,6 +31,10 @@ const MESSAGES = Object.freeze({
     en: 'Pin the action to a full commit SHA with a "# vX.Y.Z" comment: a tag can be moved to other code.',
     pl: 'Przypnij akcję do pełnego SHA commita z komentarzem „# vX.Y.Z”: tag można przesunąć na inny kod.',
   },
+  'workflow.gitlab.fix': {
+    en: 'Include ci/gitlab.yml at a full commit SHA (the commit of the release you trust): a tag or a branch can be moved to other code.',
+    pl: 'Dołącz ci/gitlab.yml z pełnym SHA commita (commita wydania, któremu ufasz): tag albo gałąź można przesunąć na inny kod.',
+  },
   'ssh.ok': { en: 'Connected to {host} as {user}; the host key matches', pl: 'Połączenie z {host} jako {user}; klucz hosta się zgadza' },
   'site.ok': { en: 'Website {domain}: type {type}, directory {target}', pl: 'Strona {domain}: typ {type}, katalog {target}' },
   'bin.ok': { en: 'Runtime binaries on the server: {list}', pl: 'Binarki runtime’ów na serwerze: {list}' },
@@ -146,6 +150,10 @@ const MESSAGES = Object.freeze({
   'init.next.doctor': {
     en: 'Check everything before the first deployment: mydevil-deploy doctor -c {file} --env {env}',
     pl: 'Sprawdź wszystko przed pierwszym deployem: mydevil-deploy doctor -c {file} --env {env}',
+  },
+  'init.next.adopt': {
+    en: 'The first deployment of {env} needs adopt once: {target} has files this tool did not deploy ({entries}; a new website holds MyDevil\'s default page). Add "adopt": true to environments.{env} in {file} (a copy stays in {target}.pre-mydevil-deploy) and remove it after that deployment.',
+    pl: 'Pierwszy deploy {env} wymaga jednorazowo adopt: {target} zawiera pliki, których nie wdrożył mydevil-deploy ({entries}; nowa strona ma domyślną stronę MyDevil). Dopisz "adopt": true do environments.{env} w {file} (kopia zostanie w {target}.pre-mydevil-deploy) i usuń je po tym deployu.',
   },
   'init.next.commit': { en: 'Commit and push: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push', pl: 'Zatwierdź i wypchnij: git add {files} && git commit -m "Deploy with mydevil-deploy" && git push' },
   'init.server.reading': { en: 'Reading {host} (read only)…', pl: 'Odczyt {host} (tylko do odczytu)…' },

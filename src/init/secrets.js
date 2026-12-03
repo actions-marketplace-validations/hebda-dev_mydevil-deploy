@@ -58,7 +58,8 @@ async function storeSecret({ ci, env, privateKey, cwd }) {
     return `GitHub environment secret MYDEVIL_SSH_KEY (${env})`;
   }
   if (ci === 'gitlab') {
-    await runTool('glab', ['variable', 'set', 'MYDEVIL_SSH_KEY_FILE', '--type', 'file', '--protected', '--scope', env], { cwd, input: privateKey });
+    // --raw: GitLab never expands $VARIABLE references inside the key.
+    await runTool('glab', ['variable', 'set', 'MYDEVIL_SSH_KEY_FILE', '--type', 'file', '--protected', '--raw', '--scope', env], { cwd, input: privateKey });
     return `GitLab File variable MYDEVIL_SSH_KEY_FILE (protected, ${env})`;
   }
   throw new MddError('MDD-605', `No tool stores secrets for ${ci}`);

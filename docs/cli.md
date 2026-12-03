@@ -121,11 +121,15 @@ Then it shows the files it will write and the **changes on the server**, and ask
   `~/.ssh/authorized_keys` as `restrict,expiry-time="<in 90 days>" … mydevil-deploy <project> <date>`. The
   directory is always removed. Without `gh`/`glab` no key is made, unless `--key-file <file>` asks for it as a
   new 0600 file. [`doctor`](doctor.md) warns two weeks before the key expires.
-- For presets that share `.env` (Laravel, Django): `<target>.shared/.env` (0600), unless it exists.
+- For presets that share `.env` (Laravel, Django): `<target>.shared/.env` (0600), only when there is none yet
+  (an existing one is not listed and stays as it is).
 - For PHP websites with shared paths: `php_openbasedir` of the website set to the target and its shared
   directory (it replaces the current value; PHP sees it within about 5 minutes).
 
-Every change can run again safely. At the end `init` runs `doctor`.
+Every change can run again safely. At the end `init` runs `doctor`. When the target already holds files this tool
+did not deploy (a new MyDevil website has the panel's default `index.html`), the next steps say to add
+`"adopt": true` to the environment for the first deployment and remove it afterwards
+([MDD-407](errors.md#mdd-407)).
 
 Without a terminal (scripts, AI agents, CI), or with `--yes`, `init` asks nothing and takes the answers from
 flags. A missing one is an error that lists the flags it needs ([MDD-603](errors.md#mdd-603)), never a prompt

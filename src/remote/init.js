@@ -32,6 +32,17 @@ function sharedEnvScript({ live }) {
 }
 
 /**
+ * Whether the shared directory of a target already has a .env (a file or a link), read only. Prints EXISTS or MISSING.
+ *
+ * @param {{ live: string }} opts
+ * @returns {string}
+ */
+function sharedEnvStateScript({ live }) {
+  const env = assertSafeRemotePath(`${live}.shared/.env`);
+  return remoteSh(`if test -e ${env} || test -L ${env}; then echo EXISTS; else echo MISSING; fi`);
+}
+
+/**
  * The physical path of the home directory (the shared paths in php_openbasedir must be absolute).
  *
  * @returns {string}
@@ -50,4 +61,4 @@ function deployKeysScript() {
   return remoteSh('if test -f .ssh/authorized_keys; then grep -E " mydevil-deploy [A-Za-z0-9._-]+ [0-9-]+$" .ssh/authorized_keys | sed -E "s/ ssh-[a-z0-9]+ [A-Za-z0-9+\\/=]+ / /"; fi; true');
 }
 
-export { appendAuthorizedKeyScript, sharedEnvScript, homeScript, deployKeysScript };
+export { appendAuthorizedKeyScript, sharedEnvScript, sharedEnvStateScript, homeScript, deployKeysScript };

@@ -31,6 +31,8 @@ const KEY_WARNING_DAYS = 14;
 /** A runtime that reaches its end of life within this many days is a warning. */
 const EOL_WARNING_DAYS = 90;
 const ACTION_USE_RE = /^\s*-?\s*uses:\s*['"]?hebda-dev\/mydevil-deploy@([^\s'"#]+)/gm;
+/** The GitLab template included from this repository (ci/gitlab.yml), at a ref. */
+const GITLAB_INCLUDE_RE = /raw\.githubusercontent\.com\/hebda-dev\/mydevil-deploy\/([^\s'"#/]+)\/ci\/gitlab\.yml/g;
 
 /**
  * An error as a finding: its code, its message without the code, and the fix from the catalog in the language.
@@ -101,7 +103,8 @@ function runtimeFinding(name, version, today, lang) {
 }
 
 /**
- * Steps of the project's GitHub workflows that use this action must name a commit SHA, never a tag or a branch.
+ * Steps of the project's GitHub workflows that use this action, and a .gitlab-ci.yml that includes this repository's
+ * GitLab template, must name a commit SHA, never a tag or a branch.
  *
  * @param {string} cwd
  * @param {Lang} lang
@@ -109,11 +112,12 @@ function runtimeFinding(name, version, today, lang) {
  */
 function workflowFindings(cwd, lang) {
   const dir = path.join(cwd, '.github', 'workflows');
-  let files;
+  /** @type {string[]} */
+  let files = [];
   try {
     files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort();
   } catch {
-    return [];
+    // no GitHub workflows
   }
   /** @type {Finding[]} */
   const out = [];
@@ -128,6 +132,16 @@ function workflowFindings(cwd, lang) {
         out.push({ status: 'warning', check: 'workflow', message: t(lang, 'workflow.tag', { file: rel, ref }), fix: t(lang, 'workflow.tag.fix') });
       }
     }
+  }
+  let gitlab = '';
+  try {
+    gitlab = fs.readFileSync(path.join(cwd, '.gitlab-ci.yml'), 'utf8');
+  } catch {
+    // no GitLab CI
+  }
+  for (const [, ref] of gitlab.matchAll(GITLAB_INCLUDE_RE)) {
+    if (/^[0-9a-f]{40}$/.test(ref)) pinned++;
+    else out.push({ status: 'warning', check: 'workflow', message: t(lang, 'workflow.tag', { file: '.gitlab-ci.yml', ref }), fix: t(lang, 'workflow.gitlab.fix') });
   }
   if (pinned > 0) out.unshift({ status: 'ok', check: 'workflow', message: t(lang, 'workflow.ok', { count: pinned }) });
   return out;
