@@ -1,24 +1,32 @@
-# MyDevil Deploy — GitHub Action
+# MyDevil Deploy
 
 [English](README.md) | **Polski**
 
-> **Nieoficjalna akcja.** Projekt nie jest tworzony, rekomendowany ani wspierany przez MyDevil.net.
+> **Projekt nieoficjalny.** Nie jest tworzony, rekomendowany ani wspierany przez MyDevil.net.
 >
 > **Linki partnerskie:** linki do MyDevil.net w tej dokumentacji są linkami partnerskimi — jeśli zarejestrujesz się
-> przez nie, autor akcji otrzyma prowizję, a Ty otrzymasz 20% zniżki na swoje nowe konto.
+> przez nie, autor projektu otrzyma prowizję, a Ty otrzymasz 20% zniżki na swoje nowe konto.
 >
 > **Wersja 0.x.** Do wersji 1.0 nazwy ustawień i wartości domyślne mogą się jeszcze zmienić, ale nigdy po cichu:
 > każda taka zmiana jest w [changelogu](CHANGELOG.md) (po angielsku) w sekcji **Breaking**, a ustawienie o zmienionej
 > nazwie kończy się błędem z podpowiedzią nowej nazwy.
 
-Akcja GitHub (Node.js) do bezpiecznego deployu kodu z repozytorium na hosting
-[MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) przez **rsync + SSH**, z opcjonalnymi komendami
-przed i po włączeniu nowych plików oraz restartem aplikacji (`devil www restart`).
+Bezpieczny deploy na hosting [MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) przez **rsync + SSH**, z
+atomowymi wydaniami, komendami przed i po włączeniu nowych plików oraz restartem aplikacji (`devil www restart`).
+Jedno narzędzie, gdziekolwiek budujesz kod:
 
-**Zero zależności npm.** Akcja używa wyłącznie wbudowanych modułów Node.js oraz
-systemowych `ssh` i `rsync` dostępnych na runnerach `ubuntu-*`. Nie ma kroku budowania
-ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod, który się wykonuje
-(~950 linii).
+- **GitHub Actions:** akcja `hebda-dev/mydevil-deploy` przypięta do commita.
+- **GitLab CI, Forgejo/Gitea Actions i Bitbucket Pipelines:** gotowy plik CI, który uruchamia narzędzie wiersza
+  poleceń ([Platformy CI](docs/pl/ci.md)).
+- **Własny komputer albo dowolne inne CI:** narzędzie wiersza poleceń, `npx mydevil-deploy`
+  ([Narzędzie wiersza poleceń](docs/pl/cli.md)).
+
+Wszystkie przyjmują te same ustawienia, także z jednego pliku `mydevil-deploy.json`, a `mydevil-deploy init`
+przygotowuje projekt dla każdego z nich.
+
+**Zero zależności npm.** Kod używa wyłącznie wbudowanych modułów Node.js oraz systemowych `ssh` i `rsync`. Nie ma
+kroku budowania ani zbundlowanego `dist/`: kod, który audytujesz w `src/`, to dokładnie kod, który się wykonuje,
+zarówno w akcji, jak i w paczce npm.
 
 ## Funkcje
 
@@ -36,8 +44,11 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
   przy okazji oszczędza pierwszemu odwiedzającemu zimny start.
 - **[Deploy z release'ów](docs/pl/releases.md):** przykładowy workflow wdraża po
   opublikowaniu release'u na GitHubie; ponowny deploy starszego tagu to Twój rollback.
-- **[Narzędzie wiersza poleceń](docs/pl/cli.md):** ten sam deployment przez `npx`, z własnego komputera albo innego
-  systemu CI (GitLab, Bitbucket, …).
+- **[Konfiguracja jedną komendą](docs/pl/cli.md#konfiguracja-projektu-przez-init):** `init` rozpoznaje projekt, dobiera
+  [preset](docs/pl/presets.md) (Laravel, WordPress, Django, Node.js, PHP, strony statyczne), zapisuje plik konfiguracyjny
+  i plik CI dla twojej platformy, a do tego może utworzyć ograniczony klucz do deployu i zapisać go jako sekret CI.
+- **[Sprawdzenie przed deployem](docs/pl/doctor.md):** `check` i `doctor` sprawdzają ustawienia, wersje runtime'ów,
+  przypięcia i, tylko do odczytu, serwer.
 - **[Bezpieczeństwo przede wszystkim](docs/pl/security.md):**
   - zero zależności npm,
   - ścisła weryfikacja klucza hosta,
@@ -46,12 +57,22 @@ ani zbundlowanego `dist/` — kod, który audytujesz w `src/`, to dokładnie kod
   - wstrzyknięcie komend workflow przez logi jest zablokowane,
   - każdy parametr jest sprawdzany według listy dozwolonych wartości.
 - **[Testy end-to-end](docs/pl/development.md):** testy jednostkowe, lokalne testy end-to-end z prawdziwym rsync oraz testy
-  integracyjne na prawdziwym runnerze GitHuba, które automatycznie sprawdzają logi pod kątem wycieków.
+  integracyjne na prawdziwym runnerze GitHuba, które automatycznie sprawdzają logi pod kątem wycieków, w tym
+  uruchomienie szablonu GitLab CI w jego własnym obrazie.
 
 ## Użycie
 
-Przed pierwszym uruchomieniem utwórz klucz do deployu, zweryfikuj klucz hosta serwera i zapisz oba jako
-sekrety środowiska: zobacz [Szybki start](docs/pl/getting-started.md). Potem dodaj workflow:
+Najszybszy start, w katalogu projektu: `init` pyta tylko o to, czego nie da się ustalić, odczytuje serwer przez
+twój własny dostęp SSH i pokazuje każdą zmianę, zanim ją wprowadzi.
+
+```bash
+npx --yes mydevil-deploy@0.1.0 init --lang pl
+```
+
+### GitHub Actions
+
+Bez `init`: utwórz klucz do deployu, zweryfikuj klucz hosta serwera i zapisz oba jako sekrety środowiska (zobacz
+[Szybki start](docs/pl/getting-started.md)), potem dodaj workflow:
 
 ```yaml
 # .github/workflows/deploy.yml
@@ -108,6 +129,20 @@ Ruby, a na koniec odpytuje `https://example.com/`. Dla strony statycznej/PHP: `t
 `npm24` oznacza npm tej wersji Node.js, którą wybrałeś dla strony w panelu MyDevil
 ([dlaczego](docs/pl/getting-started.md#używaj-npm-z-wersji-nodejs-twojej-strony)).
 
+### GitLab CI, Forgejo i Bitbucket
+
+`init --ci gitlab` (albo `forgejo`, `bitbucket`) zapisuje plik CI, a klucz do deployu jest chronioną zmienną CI.
+Pliki i ręczna konfiguracja: [Platformy CI](docs/pl/ci.md).
+
+### Z własnego komputera
+
+```bash
+npx --yes mydevil-deploy@0.1.0 --env production
+```
+
+Narzędzie wiersza poleceń czyta `mydevil-deploy.json` i łączy się przez twoją własną konfigurację SSH (agent,
+`~/.ssh/config`): zobacz [Narzędzie wiersza poleceń](docs/pl/cli.md).
+
 Pełna dokumentacja jest w [`docs/pl/`](docs/pl/index.md) i online pod adresem **<https://mydevil-deploy.hebda.dev/pl/>**.
 
 ## Dokumentacja
@@ -122,15 +157,18 @@ Pełna dokumentacja jest w [`docs/pl/`](docs/pl/index.md) i online pod adresem *
 | [Parametry](docs/pl/inputs.md) | wszystkie inputy i outputy, kolejność kroków, ograniczenia |
 | [Narzędzie wiersza poleceń](docs/pl/cli.md) | deploy przez `npx` z własnego komputera albo innego CI, z tą samą walidacją |
 | [Plik konfiguracyjny](docs/pl/config.md) | jeden plik JSON ze środowiskami, schematem dla edytorów i źródłem każdej wartości |
-| [Model bezpieczeństwa](docs/pl/security.md) | co gwarantuje akcja i jak utwardzić klucz do deployu |
+| [Presety](docs/pl/presets.md) | gotowe ustawienia dla Laravela, WordPressa, Django, Node.js, PHP i stron statycznych |
+| [Platformy CI](docs/pl/ci.md) | GitHub Actions, GitLab CI, Forgejo/Gitea Actions i Bitbucket Pipelines |
+| [Sprawdzanie](docs/pl/doctor.md) | `check` i `doctor`: ustawienia, wersje i serwer przed deployem |
+| [Model bezpieczeństwa](docs/pl/security.md) | co gwarantuje narzędzie i jak utwardzić klucz do deployu |
 | [Strona dokumentacji](docs/pl/docs-site.md) | jak ta strona jest budowana i wdrażana samą akcją |
 | [Rozwój](docs/pl/development.md) | testy, testy integracyjne i sprawdzanie wycieków w logach |
 
 ## Wsparcie projektu
 
-Ta akcja jest darmowa i rozwijana w wolnym czasie. Jeśli oszczędza Ci czas, możesz pomóc w jej rozwoju:
+Ten projekt jest darmowy i rozwijany w wolnym czasie. Jeśli oszczędza Ci czas, możesz pomóc w jego rozwoju:
 
-- **Daj gwiazdkę repozytorium** — dzięki temu inni użytkownicy MyDevil łatwiej ją znajdą.
+- **Daj gwiazdkę repozytorium** — dzięki temu inni użytkownicy MyDevil łatwiej go znajdą.
 - **Załóż konto na MyDevil.net przez [ten link partnerski](https://www.mydevil.net/pp/50Z9OOPPVA).** Dostajesz 20% zniżki na nowe konto,
   a projekt otrzymuje prowizję, bez dodatkowych kosztów dla Ciebie.
 - **Zgłaszaj błędy i pomysły** w [Issues](https://github.com/hebda-dev/mydevil-deploy/issues), a formularzem
@@ -138,7 +176,7 @@ Ta akcja jest darmowa i rozwijana w wolnym czasie. Jeśli oszczędza Ci czas, mo
   [prywatnie](SECURITY.md).
 - **Współtwórz projekt:** pull requesty są mile widziane; zasady i sposób uruchamiania testów są w
   [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
-- **Poleć akcję** innym, którzy wdrażają na MyDevil.net.
+- **Poleć projekt** innym, którzy wdrażają na MyDevil.net.
 
 ## Licencja
 

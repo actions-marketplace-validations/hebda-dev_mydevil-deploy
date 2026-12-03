@@ -1,23 +1,31 @@
-# MyDevil Deploy — GitHub Action
+# MyDevil Deploy
 
 **English** | [Polski](README.pl.md)
 
 > **Unofficial.** This project is not created, endorsed, or supported by MyDevil.net.
 >
 > **Referral links:** links to MyDevil.net in this documentation are referral links — if you sign up through them,
-> the author of this action receives a commission, and you get a 20% discount on your new account.
+> the author of this project receives a commission, and you get a 20% discount on your new account.
 >
 > **Version 0.x.** Before 1.0, setting names and default values may still change, but never silently: every such
 > change is listed under **Breaking** in the [changelog](CHANGELOG.md), and a renamed setting fails with an error that
 > names the new one.
 
-A Node.js GitHub Action for securely deploying code from your repository to
-[MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) hosting via **rsync over SSH**, with an optional
-commands before and after the new files go live and application restart (`devil www restart`).
+Secure deployments to [MyDevil.net](https://www.mydevil.net/pp/50Z9OOPPVA) hosting via **rsync over SSH**, with
+atomic releases, commands before and after the new files go live, and application restart (`devil www restart`).
+One tool, wherever your code is built:
 
-**Zero npm dependencies.** The action uses only Node.js built-in modules and the system
-`ssh` and `rsync` binaries available on `ubuntu-*` runners. There is no build step and no
-bundled `dist/` — the code you audit in `src/` is exactly the code that runs (~950 lines).
+- **GitHub Actions:** the action `hebda-dev/mydevil-deploy`, pinned to a commit.
+- **GitLab CI, Forgejo/Gitea Actions and Bitbucket Pipelines:** a ready CI file that runs the command-line tool
+  ([CI platforms](docs/ci.md)).
+- **Your own machine or any other CI:** the command-line tool, `npx mydevil-deploy` ([Command-line tool](docs/cli.md)).
+
+All of them take the same settings, optionally from one `mydevil-deploy.json` file, and `mydevil-deploy init` sets
+up a project for any of them.
+
+**Zero npm dependencies.** The code uses only Node.js built-in modules and the system `ssh` and `rsync` binaries.
+There is no build step and no bundled `dist/`: the code you audit in `src/` is exactly the code that runs, in the
+action and in the npm package alike.
 
 ## Features
 
@@ -35,8 +43,11 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
   that also spares the first visitor the cold start.
 - **[Release-based deploys](docs/releases.md):** an example workflow deploys when you
   publish a GitHub release; redeploying an older tag is your rollback.
-- **[Command-line tool](docs/cli.md):** the same deployment via `npx`, from your own machine or another CI
-  system (GitLab, Bitbucket, …).
+- **[Set up in one command](docs/cli.md#setting-up-a-project-with-init):** `init` detects the project, picks a
+  [preset](docs/presets.md) (Laravel, WordPress, Django, Node.js, PHP, static sites), writes the config file and the CI
+  file for your platform, and can create a restricted deploy key and store it as the CI secret.
+- **[Checks before you deploy](docs/doctor.md):** `check` and `doctor` verify the settings, the runtime versions, the
+  pins and, read-only, the server.
 - **[Security first](docs/security.md):**
   - zero npm dependencies,
   - strict host key checking,
@@ -45,12 +56,22 @@ bundled `dist/` — the code you audit in `src/` is exactly the code that runs (
   - workflow-command injection through logs is blocked,
   - every input is validated against an allowlist.
 - **[Tested end to end](docs/development.md):** unit tests, local end-to-end tests with real rsync, and
-  integration tests on a real GitHub runner that automatically check the logs for leaks.
+  integration tests on a real GitHub runner that automatically check the logs for leaks, including a run of the
+  GitLab CI template in its own image.
 
 ## Usage
 
-Before the first run, create a deploy key, verify the server's host key and store both as environment
-secrets: see [Quick start](docs/getting-started.md). Then add a workflow:
+The quickest start, in your project's directory: `init` asks only what it cannot find out, reads the server over
+your own SSH access and shows every change before making it.
+
+```bash
+npx --yes mydevil-deploy@0.1.0 init
+```
+
+### GitHub Actions
+
+Without `init`: create a deploy key, verify the server's host key and store both as environment secrets (see
+[Quick start](docs/getting-started.md)), then add a workflow:
 
 ```yaml
 # .github/workflows/deploy.yml
@@ -107,6 +128,20 @@ Ruby apps, and requests `https://example.com/` afterwards. For a static/PHP site
 `npm24` stands for the npm of the Node.js version you chose for the site in the MyDevil panel
 ([why](docs/getting-started.md#use-the-npm-of-your-sites-nodejs-version)).
 
+### GitLab CI, Forgejo and Bitbucket
+
+`init --ci gitlab` (or `forgejo`, `bitbucket`) writes the CI file, and the deploy key is a protected CI variable.
+The files and how to set them up by hand: [CI platforms](docs/ci.md).
+
+### From your machine
+
+```bash
+npx --yes mydevil-deploy@0.1.0 --env production
+```
+
+The command-line tool reads `mydevil-deploy.json` and connects with your own SSH setup (agent, `~/.ssh/config`):
+see [Command-line tool](docs/cli.md).
+
 The full documentation is in [`docs/`](docs/index.md) and online at **<https://mydevil-deploy.hebda.dev>**.
 
 ## Documentation
@@ -121,15 +156,18 @@ The full documentation is in [`docs/`](docs/index.md) and online at **<https://m
 | [Inputs](docs/inputs.md) | every input and output, order of steps, limitations |
 | [Command-line tool](docs/cli.md) | `npx` deploys from your machine or another CI, with the same validation |
 | [Config file](docs/config.md) | one JSON file with environments, a schema for editors, and where each value comes from |
-| [Security model](docs/security.md) | what the action guarantees and how to harden the deploy key |
+| [Presets](docs/presets.md) | ready settings for Laravel, WordPress, Django, Node.js, PHP and static sites |
+| [CI platforms](docs/ci.md) | GitHub Actions, GitLab CI, Forgejo/Gitea Actions and Bitbucket Pipelines |
+| [Checks](docs/doctor.md) | `check` and `doctor`: the settings, versions and server before a deployment |
+| [Security model](docs/security.md) | what the tool guarantees and how to harden the deploy key |
 | [Documentation site](docs/docs-site.md) | how this site is built and deployed with the action itself |
 | [Development](docs/development.md) | tests, integration tests and the log-leak check |
 
 ## Supporting the project
 
-This action is free and maintained in spare time. If it saves you time, you can help keep it going:
+This project is free and maintained in spare time. If it saves you time, you can help keep it going:
 
-- **Star the repository** — it helps other MyDevil users find the action.
+- **Star the repository** — it helps other MyDevil users find it.
 - **Create your MyDevil.net account through [this referral link](https://www.mydevil.net/pp/50Z9OOPPVA).** You get a 20% discount on your new
   account, and the project receives a commission at no extra cost to you.
 - **Report bugs and suggest features** in [Issues](https://github.com/hebda-dev/mydevil-deploy/issues), and tell
