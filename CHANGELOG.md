@@ -23,6 +23,9 @@ contract. A published preset version (for example `laravel@1`) never changes, al
   an own `exclude` without `vendor/` in a Laravel project).
 - **`check` and `doctor`** warn when a command runs `composer install` but the source has no `composer.lock`: every
   deployment would then install the newest versions allowed, not the ones you tested.
+- **`init --no-openbasedir`**, and in a terminal a question of its own before `init` sets `php_openbasedir`: the new
+  value replaces the current one, which `devil` cannot show, so directories added by hand would be lost. When it is
+  skipped, the next steps give the command to run yourself.
 
 ## [0.1.1] - 2026-12-04
 
