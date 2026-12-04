@@ -27,6 +27,11 @@ contract. A published preset version (for example `laravel@1`) never changes, al
   value replaces the current one, which `devil` cannot show, so directories added by hand would be lost. When it is
   skipped, the next steps give the command to run yourself.
 
+### Changed
+
+- `prepare_command`, `migrate_command` and `after_activate_command` run with `NO_COLOR=1`, so tools that follow
+  no-color.org (artisan, Composer) leave colour codes out of the CI log.
+
 ## [0.1.1] - 2026-12-04
 
 The first version on npm. The code is the same as in `0.1.0`.
